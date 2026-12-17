@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>工位操作台 - 产线 MES</title>
+  <link rel="icon" href="/web/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/web/shared/theme.css">
+  <link rel="stylesheet" href="/web/workbench/workbench.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <button class="sidebar-toggle" type="button" data-menu-toggle aria-label="折叠侧边栏">
+        <span class="sidebar-toggle__icon" aria-hidden="true">☰</span>
+        <span class="sidebar-toggle__label">折叠导航</span>
+      </button>
+      <div class="sidebar-brand">
+        <span class="brand-mark">M</span>
+        <div class="brand-copy">
+          <strong>产线 MES</strong>
+          <span>制造执行与测试追踪</span>
+        </div>
+      </div>
+
+      <div class="nav-group-label">生产监控</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/dashboard/">
+          <span class="nav-icon">▦</span>
+          <span>测试数据看板</span>
+        </a>
+        <a class="nav-item active" href="/workbench/" aria-current="page">
+          <span class="nav-icon">⌘</span>
+          <span>工位操作台</span>
+        </a>
+        <a class="nav-item" href="/product-query/">
+          <span class="nav-icon">⌕</span>
+          <span>产品查询</span>
+        </a>
+      </nav>
+
+      <div class="nav-group-label">基础配置</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/process-resources/">
+          <span class="nav-icon">⚙</span>
+          <span>工艺与资源</span>
+        </a>
+        <a class="nav-item" href="/variables/">
+          <span class="nav-icon">⌗</span>
+          <span>开放性变量</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div><a class="api-link" href="/docs" target="_blank" rel="noreferrer">FastAPI 接口文档</a></div>
+        <div>工位操作台 · 原生 Web UI</div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <button class="mobile-menu-btn" type="button" data-mobile-menu-toggle aria-label="打开导航">☰</button>
+        <div class="page-heading">
+          <h1>工位操作台</h1>
+          <p>工件入站、在制载具与人工解锁</p>
+        </div>
+        <div class="topbar-spacer"></div>
+        <button id="refresh-workbench" class="btn icon-only" type="button" title="刷新工位数据" aria-label="刷新工位数据">⟳</button>
+        <button id="account-button" class="user-chip" type="button" title="账号登录">
+          <span id="user-avatar" class="user-avatar">访</span>
+          <span id="user-name" class="user-name">访客</span>
+        </button>
+      </header>
+
+      <main class="content workbench-content">
+        <div id="workbench-readonly-notice" class="notice-banner" hidden>
+          <span aria-hidden="true">ℹ</span>
+          <div>
+            <strong>当前为只读模式</strong>
+            <p>操作员角色只能查看工位信息；访客、管理员和工程师可执行入站、下线、解绑与解锁。</p>
+          </div>
+        </div>
+
+        <div class="workbench-tabs-bar">
+          <div class="workbench-tabs" role="tablist" aria-label="工位操作台视图">
+            <button class="workbench-tab active" type="button" role="tab" data-workbench-tab="inbound" aria-selected="true" aria-controls="inbound-panel">工件入站</button>
+            <button class="workbench-tab" type="button" role="tab" data-workbench-tab="active" aria-selected="false" aria-controls="active-panel" tabindex="-1">在制与载具</button>
+            <button class="workbench-tab" type="button" role="tab" data-workbench-tab="unlock" aria-selected="false" aria-controls="unlock-panel" tabindex="-1">工件解锁</button>
+          </div>
+        </div>
+
+        <section id="inbound-panel" class="workbench-panel active" data-workbench-panel="inbound" role="tabpanel">
+          <div id="inbound-alert" class="wb-alert" role="status" hidden></div>
+          <div id="inbound-workspace" class="wb-panel-stack">
+            <section id="inbound-config-card" class="surface wb-card wb-card--input wb-config-card">
+              <div class="wb-config-row">
+                <h2 class="wb-config-row__title">入站参数</h2>
+                <div class="workbench-context" aria-label="入站配置进度">
+                  <button class="wb-context-node" type="button" data-context-node="product" data-context-target="#inbound-product" disabled>
+                    <span class="wb-context-node__marker" aria-hidden="true">
+                      <span class="wb-context-node__num">1</span>
+                      <span class="wb-context-node__check">✓</span>
+                    </span>
+                    <span class="wb-context-node__label">产品型号</span>
+                    <strong class="wb-context-node__value" data-context-value hidden></strong>
+                  </button>
+                  <button class="wb-context-node" type="button" data-context-node="process" data-context-target="#inbound-process" disabled>
+                    <span class="wb-context-node__marker" aria-hidden="true">
+                      <span class="wb-context-node__num">2</span>
+                      <span class="wb-context-node__check">✓</span>
+                    </span>
+                    <span class="wb-context-node__label">工艺</span>
+                    <strong class="wb-context-node__value" data-context-value hidden></strong>
+                  </button>
+                  <button class="wb-context-node" type="button" data-context-node="step" data-context-target="#inbound-step" disabled>
+                    <span class="wb-context-node__marker" aria-hidden="true">
+                      <span class="wb-context-node__num">3</span>
+                      <span class="wb-context-node__check">✓</span>
+                    </span>
+                    <span class="wb-context-node__label">工序</span>
+                    <strong class="wb-context-node__value" data-context-value hidden></strong>
+                  </button>
+                </div>
+                <div class="wb-config-meta">
+                  <button id="inbound-tray-summary" class="wb-tray-summary" type="button" disabled>
+                    <span class="wb-tray-summary__label">当前载具型号</span>
+                    <strong id="inbound-tray-model" class="wb-tray-summary__value">待确定</strong>
+                  </button>
+                  <button id="inbound-config-toggle" class="wb-config-toggle" type="button" aria-expanded="true" aria-controls="inbound-config-body">
+                    <span id="inbound-config-toggle-label">收起配置</span>
+                    <span class="wb-config-chevron" aria-hidden="true">▾</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="inbound-config-body" class="wb-config-body">
+                <div class="inbound-fields">
+                  <label class="field-label">产品型号
+                    <select id="inbound-product"><option value="">加载中...</option></select>
+                  </label>
+                  <label class="field-label">工艺
+                    <select id="inbound-process" disabled><option value="">请先选择产品型号</option></select>
+                  </label>
+                  <label class="field-label">工序
+                    <select id="inbound-step" disabled><option value="">请先选择产品和工艺</option></select>
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <section class="surface wb-card wb-card--scan">
+              <div class="wb-card__header">
+                <div>
+                  <h2>扫描工作台</h2>
+                  <p id="inbound-scan-hint">选择产品、工艺和工序后开始扫描</p>
+                </div>
+                <div id="inbound-columns-control" class="wb-scan-columns" hidden>
+                  <span class="wb-scan-columns__label">每行显示</span>
+                  <div id="inbound-columns" class="wb-segmented" role="group" aria-label="每行显示工件条码输入框数量">
+                    <button class="wb-segmented__item" type="button" data-inbound-columns="1">1</button>
+                    <button class="wb-segmented__item active" type="button" data-inbound-columns="2" aria-pressed="true">2</button>
+                    <button class="wb-segmented__item" type="button" data-inbound-columns="3">3</button>
+                    <button class="wb-segmented__item" type="button" data-inbound-columns="4">4</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="inbound-tray-row" class="wb-tray-row" hidden>
+                <form id="inbound-tray-form" class="wb-tray-form" novalidate>
+                  <label class="field-label">扫描载具号
+                    <input id="inbound-tray" type="text" placeholder="扫描新载具后回车" autocomplete="off">
+                  </label>
+                  <button id="inbound-tray-submit" class="btn" type="submit">载入载具</button>
+                </form>
+                <div id="inbound-tray-status" class="wb-tray-status">等待扫描载具</div>
+              </div>
+
+              <div class="wb-progress">
+                <div class="wb-progress__head">
+                  <span id="inbound-progress-text">已输入 0/0</span>
+                  <span id="inbound-batch-state" class="wb-progress__state">等待选择工序</span>
+                </div>
+                <div id="inbound-progress" class="wb-progress__track" role="progressbar" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                  <span id="inbound-progress-fill"></span>
+                </div>
+              </div>
+
+              <div id="inbound-slots" class="wb-slot-grid" aria-live="polite"></div>
+
+              <div class="wb-scan-footer">
+                <span class="wb-caption">全部启用槽位填入条码后自动入站。</span>
+                <button id="inbound-clear" class="btn" type="button" disabled>清空输入</button>
+              </div>
+              <div id="inbound-error" class="wb-alert is-error" role="alert" hidden></div>
+              <div id="inbound-success" class="wb-alert is-success" role="status" hidden></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="active-panel" class="workbench-panel" data-workbench-panel="active" role="tabpanel" hidden>
+          <section class="surface wb-card wb-card--list">
+            <div class="wb-card__header">
+              <div>
+                <h2>在制与载具</h2>
+                <p id="active-meta">加载中...</p>
+              </div>
+            </div>
+            <div id="active-filter-row" class="wb-filter-row">
+              <div class="field-label">视图
+                <div id="active-view-toggle" class="wb-segmented" role="group" aria-label="在制视图">
+                  <button class="wb-segmented__item active" type="button" data-active-view="workpiece" aria-pressed="true">按工件</button>
+                  <button class="wb-segmented__item" type="button" data-active-view="tray" aria-pressed="false">按载具</button>
+                </div>
+              </div>
+              <label class="field-label">产品
+                <select id="active-product-filter"><option value="all">全部</option></select>
+              </label>
+              <label class="field-label">载具
+                <select id="active-tray-filter"><option value="all">全部</option></select>
+              </label>
+            </div>
+            <div id="active-action-bar" class="wb-action-bar">
+              <span id="active-selection-hint" class="wb-caption">请选择要解绑或下线的工件</span>
+              <button id="workpiece-action-button" class="btn primary" type="button" disabled>解绑工件</button>
+            </div>
+            <div id="active-error" class="wb-alert is-error" role="alert" hidden></div>
+            <div id="active-table"></div>
+          </section>
+        </section>
+
+        <section id="unlock-panel" class="workbench-panel" data-workbench-panel="unlock" role="tabpanel" hidden>
+          <section class="surface wb-card wb-card--scan">
+            <div class="wb-card__header">
+              <div>
+                <h2>扫码解锁</h2>
+                <p>扫描已锁定工件条码，按回车或点击解锁</p>
+              </div>
+            </div>
+            <form id="unlock-scan-form" class="wb-unlock-form" novalidate>
+              <label class="field-label">扫描工件条码
+                <input id="unlock-scan" type="text" placeholder="扫描已锁定工件条码后回车" autocomplete="off">
+              </label>
+              <label class="field-label">解锁后所在工序
+                <select id="unlock-target-step"><option value="">保持当前工序</option></select>
+              </label>
+              <button id="unlock-scan-submit" class="btn primary" type="submit">解锁</button>
+            </form>
+            <p class="wb-caption">解锁原因自动记录为“工位操作台扫码解锁”，操作员取自当前登录账号。</p>
+            <div id="unlock-error" class="wb-alert is-error" role="alert" hidden></div>
+            <div id="unlock-success" class="wb-alert is-success" role="status" hidden></div>
+          </section>
+
+          <section class="surface wb-card wb-card--list">
+            <div class="wb-card__header">
+              <div>
+                <h2>已锁定工件</h2>
+                <p id="locked-meta">加载中...</p>
+              </div>
+              <div class="wb-card__actions">
+                <span id="unlock-selection-hint" class="wb-caption">请选择要解锁的工件</span>
+                <button id="unlock-selected-button" class="btn primary" type="button" disabled>解锁选中工件</button>
+              </div>
+            </div>
+            <div id="locked-error" class="wb-alert is-error" role="alert" hidden></div>
+            <div id="locked-table"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  </div>
+  <script type="module" src="/web/workbench/workbench.js"></script>
+</body>
+</html>

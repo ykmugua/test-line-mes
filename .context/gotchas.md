@@ -1,0 +1,323 @@
+# 避雷点 / 踩坑记录
+
+## 2. Gotcha：程序页面 session-state 结构变更需要迁移旧会话
+处理方式：
+- 使用 `program_data_version=2` 作为结构版本标记。
+- 初始化时保留旧会话中的 programs/program_components，为 programs 补齐 step_no。
+- 删除旧 program_mode 和 program_bindings，再写入新版结构。
+
+## 5. Gotcha：停用工序必须保留历史展示解析
+工序的 enabled 只应控制“新建配置时的下拉候选”，不能从历史解析中删除。程序运行列表中的所属工序使用全部 steps 解析，否则停用工序后旧程序会显示成“未配置工序”。只有上传程序等新建场景使用 enabled_steps。
+
+## 8. Gotcha：产品流程保存使用整产品替换
+product_routes 按 product_model 分组维护。保存时若逐行更新容易残留已删除节点，因此当前实现会先删除该产品的全部旧流程，再写入编辑器返回的新流程。
+
+delete 确认弹窗也会同时清理 products、product_routes、product_step_devices 三处记录，避免孤立数据。
+
+## 9. Gotcha：线体删除必须检查设备引用
+线体是 devices.line_id 的外键式引用。删除线体前必须统计 devices 中同 line_id 的记录；存在引用时保留线体并提示引用数量，不能级联删除设备。
+
+空 lines 与空 enabled steps 是两种独立阻塞条件：新增设备按钮需在二者都非空时启用。
+
+## 10. Gotcha：线体筛选不等于线体级分配
+当前 product_step_devices 不存 line_id。设备选择时虽按“线体+工序”过滤，但保存会删除该 product_model + step_no 的所有旧设备记录。
+
+因此：
+- 在 L1 保存后切到 L2 再保存，会覆盖 L1 的分配结果。
+- 若未来业务要求跨线体独立配置，必须先升级 product_step_devices 并修改删除键。
+
+## Gotcha：uv run 在此环境锁定失败
+`uv run pytest` 报 `Could not acquire lock ... uv\cache\.lock 拒绝访问`；改用 `.venv\Scripts\python.exe -m pytest` 可正常运行（基线 100 passed）。
+
+## 11. Gotcha：SQLAlchemy 2.1 的 on_conflict_do_update 参数变化
+SQLAlchemy 2.1.8 中 `Insert.on_conflict_do_update()` 不再接受 `constraint=` 关键字；改用 `index_elements=["col1", "col2"]`，这样同时兼容 SQLite/PostgreSQL。
+
+## 12. Gotcha：SQLAlchemy 2.x text() 与 ? 占位符、executemany
+- 原生 SQL 字符串通过 `text()` 执行时必须用具名参数 `:p0`；老代码 `?` 占位符需要转换。
+- `conn.execute(insert_stmt, list_of_dicts)` 是 executemany，访问 `inserted_primary_key` 会抛 `InvalidRequestError`；需要捕获异常或改用 `inserted_primary_key_rows`。
+- `union_all(...).order_by(1)` 不被接受；用 `order_by(text('1'))`。
+- `String` 在 SQLite 中映射为 VARCHAR，且 primary key 默认 NOT NULL；要逐字对齐旧 schema（TEXT / PK 可空）需用 `Text` + `primary_key=True, nullable=True` + `sqlite_autoincrement=True` + `server_default`。
+
+## Gotcha：FastAPI 未标注类型的 body 参数被当成 query
+`@router.post` 中若写 `def f(payload):` 而不标注 Pydantic 类型，FastAPI 会把 `payload` 当作 required query 参数，JSON body 被忽略并返回 422。必须写 `payload: BindingsIn` 等具体模型类。
+
+## Gotcha：pytest 系统临时目录权限
+本机 `C:\Users\WL\AppData\Local\Temp\pytest-of-WL` 偶发 `PermissionError [WinError 5]`；用 `--basetemp=<项目内目录>` 可绕过。
+
+## Gotcha：SQLite CHECK 约束变更需重建表
+给 variables.type 的 CHECK 增加 float 时，SQLite 不支持 ALTER 修改约束，需建新表→INSERT SELECT→DROP→RENAME（真实 data/mes.db 已迁移，6 行数据保留）。
+
+### 2026-11-18：PowerShell 7 已可用（长期偏好更新）
+- 用户长期偏好：**优先使用 PowerShell 7 (pwsh)** 执行 PowerShell 脚本/命令，仅当 pwsh 不可用时回退到 Windows PowerShell 5.1。
+- 历史状态：之前 `where pwsh` 指向 WindowsApps 下 0 字节 stub（PS7 实际未装成），当时回退用 5.1。
+- **当前状态（2026-11-18 验证）**：PowerShell 7.6.10 已真正安装，`where pwsh` → `C:\Program Files\PowerShell\7\pwsh.exe`，`pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'` 输出 7.6.10。
+
+### 2026-11-18：pwsh 版本更新（商店版 7.7.0 成为默认）
+- 用户长期偏好：**优先使用 PowerShell 7 (`pwsh`)** 执行 PowerShell 脚本/命令，仅当 `pwsh` 不可用时回退到 Windows PowerShell 5.1。
+- 2026-11-18 再次验证：直接执行 `pwsh` 时，实际进程是 **商店版 PS 7.7.0**：
+  - 真实执行体：`C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.0.0_x64__8wekyb3d8bbwe\pwsh.exe`
+  - `where.exe pwsh` 第一项是 WindowsApps 的别名入口 `C:\Users\WL\AppData\Local\Microsoft\WindowsApps\Microsoft.PowerShell_8wekyb3d8bbwe\pwsh.exe`（0 字节 stub，能正确转发）
+  - `pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'` → `7.7.0`
+- 同时机器上还有传统 MSI 安装：`C:\Program Files\PowerShell\7\pwsh.exe` → **7.6.10**（这就是上一条记录里的版本，并非被卸载，只是不再是 `pwsh` 命令默认指向）。
+
+- **关联**：[2026-11-18：PowerShell 7 已可用（长期偏好更新）]
+
+### 2026-11-18：任务完成后自动 /sync-save
+- 用户明确要求：**每次完成一个明确的开发/修改任务（代码改动并验证通过后），自动执行 `/sync-save`**（调用 sync_push），无需用户再说 /sync-save。
+- 范围：只读操作（查看文件、查询状态等）不触发；必须是改了东西的任务。
+- 已同步写入 AGENTS.md 的“长期偏好”段落。
+
+### 2026-11-18：/sync-save 仅用户主动说时执行（更正上一条）
+- 用户更正：**不要自动执行 `/sync-save`**。只有用户主动说出 /sync-save 时才调用 sync_push。
+- 上一条“任务完成后自动 /sync-save”作废，AGENTS.md 已同步改回。
+
+### 2026-11-18：V1.3 实现踩坑
+- `repositories/base.py` 的 `Conn.execute()` 返回项目自定义 `Result`，只支持 `fetchone()/fetchall()`，**没有 `scalar_one()`**；count 查询用 `int(conn.execute(stmt).fetchone()[0])`（参考 binding_repo.binding_count）。
+- 删除旧接口会让 15 个业务规则测试失败（它们依赖 `/api/test-result`）；用户选择保留旧接口（方案 B），不要物理删除。
+
+### 2026-11-18：主子表插入时取自增 id
+- `repositories.base.Conn.execute()` 返回的包装 Result 没有可靠的 `lastrowid`；SQLAlchemy 2.0 insert 经 Conn 包装后 `result.inserted_primary_key` 也拿不到。
+- 解决：插入主表后用 `conn.lastrowid`（Conn 包装类字段），若为 None 则按唯一键（request_id）`select(id)` 查回。
+- seed.py 在 py_server 包顶层，内部导入必须用 `from .repositories ...` / `from .engine ...`，不能用 `from ..`。
+
+### 2026-11-18：产品查询展示“还是以前那种”的真实原因
+- 现象：代码已改成 JSON 文本框 + details 列表，但页面还是旧表格。
+- 根因1：seed 只写 test_reports 主子表，没写 workpieces 主表，导致新演示工件 SN202611180001~0010 不在查询结果列表里；用户实际选中的是旧工件 WP-xxxx，走“旧单条记录兼容表格”分支，看起来没变。
+- 修复：seed_test_reports 同步写 workpieces（status/当前设备来自整单）；product_query_repo.list_workpieces 也补入“仅在 test_reports 中”的工件，避免真实上报后查不到。
+
+### 2026-11-18：SQLite 表结构变更必须删库重建
+- engine.py 改了 Table 列后，`seed --reset --demo` 只清数据，`create_all()` 不会 ALTER 已有表，旧库仍是旧列 → 报 `table test_reports has no column named componentcode`。
+- 处理：先停掉占用 mes.db 的 API/UI 进程，删除 data/mes.db*（db/wal/shm），再跑 seed --reset --demo 重建表。
+
+### 2026-11-18：动态表名安全与 SQLite 表结构变更
+- 每产品一张明细表时，表名由 `sha256(barcode)[:16]` 派生（`d_` 前缀），避免条码含特殊字符/超长；不要直接用条码拼 SQL。
+- 主库表结构变更后（如删除 test_report_details），必须停服删 mes.db* 再 seed --reset --demo；create_all 不会 ALTER 已有表。
+- 独立详情库 changes 不影响主库：seed 重置时调 report_details_store.drop_all_tables()。
+
+### 2026-11-18：SQLite 动态表名不能以数字开头
+- 纯 16 位 hash 作表名时，如以数字开头（933786...），SQLite 报 `unrecognized token`。
+- 解决：表名用 `SN_<safe条码>_<hash16>`，SQL 中为动态表名加双引号；router 校验 `SN_[0-9A-Za-z_]{1,40}_[0-9a-f]{16}` 防注入。
+- SQLite `sqlite_sequence` 由 AUTOINCREMENT 自动创建；用户要求删除，则主键用 `INTEGER PRIMARY KEY`（仍有 rowid 自增）并在重置时 DROP sqlite_sequence。
+
+### 2026-11-18 data 目录清理与动态明细列
+- data/ 运行时只应保留两个数据库：mes.db + TestReport.db（各带 -shm/-wal），以及 programs/ 目录。之前表结构重建反复 rename 留下的 details_* / mes_* / TestReport_* 备份文件已清理（16 个）。
+- 测试明细页面列不再写死：pd.DataFrame(details) 直接用数据库返回的列；丢弃原 id 列，在最前插入 "序号" 自增列。这样数据库 detail 表加/减字段时页面自动跟随。
+
+### 2026-11-18：多库改造踩坑
+- repos 自定义 Row 不是 SQLAlchemy Row，没有 `_mapping`；需用 dict(row) 访问列名。
+- 批量替换 `with eg.get_details_engine().begin()` 时误把 drop_all_tables 改成 `_engine_for(engine)`，导致 NameError；drop_all_tables 必须固定用默认 details engine。
+- seed 的 station 必须是 devices 表已注册设备，否则 report_route 回退 TestReport.db，不会生成 db_<工序>_<工序名>.db。
+
+### 2026-11-18 产品查询两个交互问题
+- 筛选条码后产品流转应自动聚焦该产品：/api/ui/product/flow-overview 增加 barcode 参数；_render_product_flow(wp_id) 接收当前选中条码过滤，单个匹配时自动选中第一行展示流转表。
+- 选中 ProductFlow lock 但 mes.db 工件未锁时，页面原解锁判断只看 detail.locked 显示“未锁定”。已改为同时检查 product_flow_overview 的 board_status==lock。
+- 解锁用例支持 flow_only：仅当 mes.db 未锁且显式传 target_step 时，跳过领域工件解锁，只写 ProductFlow；否则保持未锁不可重复解锁规则（通过验收测试）。
+
+### 2026-11-18 参数改名要清理全部旧引用
+- 将 list_workpieces 的 status 参数改名 device 时，函数体中仍有 status 过滤导致 NameError（500）。参数改名后用 `Select-String '\bstatus\b'` 全文检查并清理旧引用。
+
+## 15. seed 重建分库数据（2026-11-19）
+- `report_details_store.drop_all_tables()` 只清默认 details engine（TestReport.db），不会清 `db_<工序号>.db` 分库；seed --reset 重建演示数据时若只调它，分库的 report_index 旧行会残留（出现 id 1-10 旧空值 + 11-20 新数据）。已在 seed_test_reports() 中遍历 `config.data_dir().glob("db_*.db")` 逐个 DROP report_index/SN_表 修复。
+- seed 的 report dict 加了 traycode 后，直接传给 report_repo.insert_report 会报 `CompileError: Unconsumed column names: traycode`（主表 test_reports 无该列）；需先用 dict comprehension 剔除 traycode 再写主表。
+
+## 17. 用户协作偏好（2026-11-20）
+- **特别大的改动前，先执行 `/sync-save` 并上传/提交 git 作为检查点**（用户怕改废了），再动手重构。
+- **上传 git 前先整理文件夹**：删掉 `.pytest_tmp*` 等无用临时目录、检查 .gitignore 覆盖，别把无用文件上传。
+- 已清理 45 个 `.pytest_tmpNN` 目录，`.gitignore` 从 `.pytest_tmp/` 改为 `.pytest_tmp*/`。
+
+- 程序注册页当前运行程序列表删除历史版本时，不能只从当前激活版本元数据取 program_id；历史版本可能不是激活版本，必须从该程序名对应的全部程序记录收集 program_id，再按 (program_id, version) 删除 program_versions，避免历史版本删不掉。
+
+- 工位操作台手动入站必须先校验载具是否已占用。演示数据会预先绑定 T02001~T02010；已占用载具不能直接追加新条码，需先在“托盘解绑”或 `/api/ui/workbench/tray-unbind` 解除绑定。
+- 手动入站跨 mes.db 与 ProductFlow.db 两个 SQLite 库，不能依赖单事务原子性；服务层先完整校验产品工艺、载具型号、载荷数量、条码重复与占用，再用 application 用例写入。
+
+
+- 工位操作台页面被 `tests/ui_apps/workbench_app.py` 直接包装测试时不会经过主入口，因此 `render()` 内必须调用 `common.init_session()`；否则 `common.operator()` 为空，解锁接口会因 operator 长度不足返回 422。
+
+
+
+
+- SQLAlchemy `conn.execute(text(...)).fetchone()` 返回 Row；当 SELECT 多列时，不能直接用 `row["column"]` 读取，应使用 `row._mapping["column"]`。2026-11-21 自动解绑逻辑初始化时报 `tuple indices must be integers`，已修正。
+
+
+- 工位操作台扫码焦点脚本不能在每次 rerun 默认聚焦托盘框，也不能在 3 秒内每 100ms 重复 focus。当前只在 `workbench_inbound_focus_key` 明确的扫码流程状态变化时执行，并且成功聚焦一次后立即 clearInterval；浏览器验证数量输入框可保持焦点 1.2 秒不被抢。
+
+- 产品查询是测试结果/产品解锁视图，不能由托盘操作驱动。手动解绑与自动解绑只清 `product_overview.traycode`，不能写 ProductFlow 明细、不能覆盖 `last_report_device` / `last_report_note`；否则产品查询会错误出现“托盘解绑/托盘自动解绑”。历史数据可用 `POST /api/ui/product/repair-tray-report-fields` 修复，产品解锁记录保持不动。
+
+## 21. Gotcha：本机 pytest-of-WL 临时目录可能权限拒绝
+2026-11-23 在 Windows 直接运行 pytest 时，setup 阶段报 `PermissionError: [WinError 5] ... C:\Users\WL\AppData\Local\Temp\pytest-of-WL`。解决：运行 pytest 时传入项目内 `--basetemp`，例如 `--basetemp E:\personal\xqk\my-mini-mes-pyhton\.pytest_tmp_full`。这不是项目代码失败。
+
+## 22. Gotcha：合并测试报告库时必须保留工序来源
+原按工序分库的“工序”信息来自物理文件 db_<step>.db。合并到单库后必须新增/使用 report_index.step_no，否则 query_reports(step_no=...) 无法筛选，筛选框选工序 1 会返回所有工序或空结果。迁移历史数据时可按 station 回填（如 TEST-01→1、TEST-02→2、TEST-03→3），新上报由 upload_test_result_v1 和 seed 显式写入 step_no。
+
+- 托盘解绑不能只清空 `traycode`：那会导致条码仍被重复入站校验拦截。当前正确语义是「结束当前流转 + 写解绑流转历史」，保留产品流转明细和测试数据。
+- `master_data.json` 是 seed 文件，不是 UI 运行时数据；UI 修改写数据库，不会回写 JSON。测试使用 `MES_MASTER_SEED_FILE` 指向旧 fixture，避免生产种子数据影响测试。
+
+- `x-device-sn` 是设备 SN，与 V1.3 请求体 `station` 一致；不要把请求头设置成 barcode。
+- 托盘解绑/扫码解绑以 `mes.db.active_products` 判断当前占用；ProductFlow 历史写一条 `托盘解绑`，当前在制删除，测试报告不清。
+- `station_summary` 缺失不能再把卡片置为禁用；统计数据必须来自 TestReport.db。
+
+- 工位操作台同一载具再次扫描时必须重新开启输入批次：移除 `_handle_tray_change()` 中 `INBOUND_TRAY_KEY == actual_traycode` 的提前 return，避免上一批 `submitted=True` 把条码输入框继续锁定。扫描后重新读取 `active_products` 占用与空槽。
+
+
+SQLite 同库事务组合不要在已开启写事务时再打开第二条连接：会报 `database is locked`。`product_flow_store` 和 `report_details_store` 的写函数现在支持传入同一个 `Conn`/底层连接，station workbench、unlock、V1.3 报告写入都复用同一事务。另：SQLite 不允许 DROP `sqlite_sequence`，重置自增应 `DELETE FROM sqlite_sequence`。
+
+SQLite 结构重建注意：CREATE TABLE IF NOT EXISTS 不会修复已有表的旧列；列顺序/字段变化需显式 PRAGMA table_info 检测、DROP/CREATE 并回填。SQLite 不允许 DROP sqlite_sequence，使用 DELETE FROM sqlite_sequence。
+
+
+- 统一库启用外键后，写入顺序必须遵守：products/processes/steps/stations/devices/trays 等主数据先于 flow_workpieces/test_records；测试报告主表写入前需确保工件档案存在。
+
+- `grill-with-docs`：本次按用户确认的“不做旧兼容、全部按新版 Excel”落地，新增 ADR `docs/adr/0003-single-unified-database.md`；GLOSSARY 更新了载具占用、工件释放、载具缺失值定义。
+
+
+- 程序删除报错根因：新版外键下 programs <- program_versions/process_step_resources，program_versions <- bindings/pull_logs/test_records；旧逻辑直接 DELETE programs 且版本接口按程序 id 删除，会触发 FOREIGN KEY constraint failed 或误删程序全部版本。
+
+- 根目录残留 `progdebug_9v3agk3s` 已移动到 `.pytest_tmp/progdebug_9v3agk3s`；`.gitignore` 增加 `progdebug_*/` 与 `mesdebug_*/` 防止未来污染项目根目录。
+
+
+
+- heartbeat 后仍显示离线的真正根因：无 station_summary 时 summary 为 None，状态计算拿不到 device_id，导致心跳查询用了空设备号。修复 `services.device_status`：始终把 device_id 注入 summary。重启后实测 heartbeat -> status 返回“空闲”，不再离线；test-start 后仍为“测试中”。
+
+SQLite 表重建迁移时，若表被其他表外键引用，ALTER TABLE RENAME 后引用会指向旧表名；必须同时重建子表（如 test_record_details）并恢复外键，最后 PRAGMA foreign_key_check 校验。
+
+上传测试报告失败根因：迁移 test_records 时 SQLite 把 flow_product_route_logs.test_record_id 外键改成 test_records_old，旧表删除后 insert 报 no such table: main.test_records_old。备份 data/backup_before_route_log_fk_fix_20261202_163753 后重建 flow_product_route_logs，外键恢复为 test_records(id)，保留3条历史，fkcheck=[]，重传成功。
+
+工件解锁 500 根因：重建 flow_product_route_logs 后，flow_product_lock_logs.route_log_id 外键仍指向 flow_product_route_logs_old。备份 data/backup_before_lock_log_fk_fix_20261202_165453 后重建 flow_product_lock_logs，外键改回 flow_product_route_logs(id)，fkcheck=[]。实测 POST /api/ui/unlock 返回 200。
+
+SQLite 表迁移经验补充：凡被其他表外键引用的父表重建（test_records、flow_product_route_logs），必须同步检查并重建所有直接子表外键（test_record_details、flow_product_route_logs、flow_product_lock_logs），否则运行时报 no such table: main.<old>。
+
+Excel 文件写入注意事项：不要用 `openpyxl` 读取修改（当前工程 venv 未安装），直接操作 xlsx zip 时用 `with ZipFile` 读出 infos + contents 后再写，不能在写入循环里同时从同一个 ZipFile 对象 `read()`，否则 ZIP 被关闭/元数据被读空导致文件只剩 22 字节。
+
+flow_product_route_logs 托盘字段已存在；问题是 append_route_log 未写入托盘上下文且 list_flow 读取了错误的 tray_code 列名（实际是 traycode）。历史回填只限当前仍在制且历史托盘三列全空的记录。
+
+查询投影必须保留事实快照字段；unit_no 在 test_records 有值但 UI 空，根因是 report_query_store._record_to_row() 未投影 unit_no。
+
+- 程序上传必须同时提交压缩包和 `manifest-sha256.json`；manifest 解析和 `manifestHash` 校验必须在写文件前完成，避免留下无指纹的半上传文件。
+- 发布程序版本时，`program_versions.program_id` 写的是 `programs.program_id` 业务键，不是 `programs.id`；SQL 只能放在 repositories。
+
+- 旧库迁移 `ensure_program_fields()` 会先把 `programs.program_id` 和 `program_versions.program_id` 重命名为 `program_code`，再补齐 manifest_hash 并按新顺序重建 `program_versions`。
+
+- `program_id` 改 `program_code` 后，程序页混用了旧 session/新数据，直接 `prog["program_code"]` 会 KeyError；所有业务编号读取应使用 `.get("program_code", "")`。
+
+
+- `/api/ui/master` 总快照里的 `programs` 必须用 `list_program_masters()` 读程序主表；如果用 `list_programs()`（按 program_versions join），没有版本的新程序会被过滤，表现为新增程序后列表不刷新。
+- UI 新增程序后仅 `master.reload_key("programs")` 依赖 `/api/ui/master/{key}`；当总快照仍读旧列表函数时，页面 rerun 后仍看不到新程序。
+
+- `program_versions.program_id` 的值必须等于 `programs.program_code`，不是 `programs.id`。旧库可能残留 `program_id='1'` 这类旧主键值，导致按程序号筛历史版本为空。迁移逻辑会把不匹配 program_code 但能匹配 programs.id 的旧值改写为 program_code。
+
+## 23. 2026-12-11 模块拆分别名与相对导入
+- 大文件移入更深一层子包后，所有相对导入级别必须增加一层。例如 `ui.workbench_tray_list` 的 `from . import display` 移到 `ui.workbench.tray_list` 时必须改成 `from .. import display`。
+- 架构测试会检查旧别名文件不存在、服务子模块存在，以及程序状态/共享选项位于 `program/state.py` 与 `registry/program_options.py`。
+
+## 24. 2026-12-11 演示数据写入与外键修复
+- `data/mes.db` 的 `test_records.program_version_id` 曾指向不存在的 `program_versions_old_order`，导致新测试报告插入时报 `no such table`。已在在线备份 `data/backup_before_demo_seed_20261211_161708/mes.db` 后，通过 `writable_schema` 将该外键改为 `program_versions(id)`；`PRAGMA foreign_key_check` 为空。
+- 已增量补充演示主数据：产品型号 C100/C101/C102、设备 D100-1/D101-1/D102-1/D103-1/D104-1、监控设备配置，以及 C101/C102 的工艺路线与资源。
+- 已通过 `/api/v1/test-results` 写入 60 条 `DEMO3-*` 最终测试报告，覆盖 2026-12-05 至 2026-12-11；同时清理了早期失败上传留下的 97 个无报告临时工件。
+
+- 统计页工序下拉不能直接展示 `steps` 全部内容；必须排除内置流转端点 START/LOCK/END。统一常量位于 `src/py_server/constants.py`，筛选逻辑位于 `dashboard_statistics_repo.statistics_options()`。
+
+
+
+- SQLite `ALTER TABLE ADD COLUMN` 会把新列追加到末尾，不能保证与设计字段顺序一致。`test_record_details` 新增 `measure_unit` 采用在线重建表迁移，当前库与 xlsx/ORM 顺序一致。
+- 本项目 xlsx 没有 openpyxl 依赖；修改工作表必须按 ZIP/XML 方式重写，并从 `ZipInfo.filename` 建立内容映射，不能把 `ZipInfo` 对象直接当 `dict` key 使用。
+
+- 测试报告明细表按用户要求直接使用数据库列名展示：`test_item`、`test_step`、`standard_value`、`upper_value`、`lower_value`、`measure_value`、`measure_unit`、`test_result`、`test_begin_time`、`test_end_time`。不要再做中文列名映射或额外插入“序号”列。
+
+- 测试记录明细表的 `id` 是当前明细列表的排序编号，必须从 1 开始连续生成；数据库真实主键仍由 API 返回并用于底层关联，不在 UI 直接展示。
+
+CSV 模板行只要引用明细上下文字段（包括 id、record_id 或任一 test_record_details 字段），就必须按每条明细展开；否则会只输出一行或错误使用报告头上下文。模板输出统一为逗号分隔的 UTF-8 BOM CSV，即使源模板使用 Tab 分列；中文测量单位 measure_unit 必须原样输出。
+
+CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的时间串；Python 的 datetime/time parser 可能把裸数字当作日期/时间，导致普通数值加减被误判。时间差输出 HH:MM:SS[.mmm]，超过 24 小时保留总小时数；无效时间运算回退默认值。
+
+
+并行 pytest 不能让多个 worker 共享同一 pytest basetemp；Windows 上会导致 SQLite mes.db 被占用和 PermissionError。conftest 必须按进程 PID 分配独立 basetemp；若测试仍报数据库锁，先怀疑 worker 临时目录冲突，而不是业务事务。
+
+## 25. CSS Grid 详情面板被宽表格撑破
+- 2026-12-15 产品查询测试履历的 16 列测试记录表在 `.detail-stack` / `.detail-panel` 默认隐式 `auto` 轨道中把整个详情区撑宽，产生 72px 页面横向溢出；仅给外层 `.trace-inspector` 设置 `min-width: 0` 不足以约束内部 Grid。
+- 修复：给 `.detail-stack`、`.detail-panel`、`.history-record-detail`、`.history-record-panel` 显式设置 `grid-template-columns: minmax(0, 1fr)`，并给网格直接子项和 `.trace-inspector .data-table-block` 设置 `min-width: 0`，让 `.table-scroll` 承担横向滚动。
+- 验证：Edge 1440px 选中测试履历后 `document.documentElement.scrollWidth === window.innerWidth`，无页面横向溢出。
+
+## 26. 2026-12-15 原生工艺与资源页面
+- 保存程序主数据（`POST /api/ui/master/programs`）时，前端只提交程序主数据行、不携带版本字段；后端 `replace_programs()` 必须保留该程序既有活动版本，不能因整表保存把版本清空。
+- 路线行没有可用工序时，前端必须在 `<select>` 中显式渲染空值占位“请选择工序”；否则浏览器会视觉上默认选中第一个启用工序，而草稿仍是空值，保存时出现“请选择工序”但界面看起来已选择。
+- `replace_process_step_resources()` 与多选型号依赖 `_first_present()` 保留数组值；若把列表转成字符串，`device_models`、`needle_bed_models`、`tray_models` 会在往返中损坏。
+- 程序版本 DELETE 接口在版本未被测试报告引用且是程序最后一个活动版本时，会同时软删除程序；原生页面测试需按此行为断言，而不是假定程序仍存在。
+- 无头 UI 验证时，连续操作不要仅凭 toast 文本判断完成；旧 toast 可能仍在 DOM 中导致提前继续。应在每次动作前清空 toast 栈，或等待新的 toast 计数。
+
+## 27. 2026-12-15 原生页面样式与搜索迁移
+- 无头 Edge 验证静态 JS 改动时必须禁用缓存或执行 ignoreCache 重载，否则会继续运行旧 JS；曾出现旧版无表单 submit 监听时点击“搜索”触发原生 GET 跳转到 `?`，并非新代码问题。
+- 产品查询的快速搜索迁入各自视图后，必须删除原 `heroForm` / `heroInput` 共享同步，并在 `FlowQueryView`、`ReportQueryView` 内分别绑定 `quickForm` 的 submit；否则按 Enter/点击搜索会触发表单默认提交。
+- 去掉页面级浅蓝填充时，除大 hero 外还要检查选中行、步骤页签、类型徽标、只读提示、预览代码等使用 `--primary-soft` 或 `info-soft` 的小区域，避免视觉上仍残留浅蓝色块。
+
+## 28. 2026-12-15 状态按钮与可选中行
+- 启用状态切换不能调用 `app.reload()`：`refreshAll()` 会重置所有视图草稿，导致其他未保存编辑丢失；应只更新当前 `store.data` 行、当前视图草稿和按钮 DOM。
+- 工艺/程序行内含输入框、下拉框和按钮，整行点击选择必须忽略 `input/select/textarea/button/a/label` 上的事件，避免编辑或删除时误切换详情。
+- `data-table--selectable` 的行背景有 0.12s transition；无头验证选中行样式时应等待约 250ms，否则会读到过渡初态的透明背景。
+- 资源页签、模式页签和步骤页签的 active 态必须使用足够深的实底；仅 `#f1f5f9` 浅灰底在白卡片上对比不足。
+
+## 29. 2026-12-15 切换控件与容器语义色统一
+- 工艺与资源切换控件最终对齐产品查询：灰色分段容器 + 白色选中项 + 主蓝文字；此前深蓝灰实底方案已弃用。顶部资源导航不再使用白色外卡。
+- 容器顶部三色语义固定为：主蓝 `#2563eb` = 筛选/新增/输入；墨色 `#17212b` = 列表/结果；青绿 `#0f8b7a` = 详情/检查器。开放性变量统计卡也沿用该三色；提示、嵌套树和 API 卡片保持中性。
+- 可选中行必须支持再次点击或 Enter/空格取消选中；取消后清空选中态并显示详情占位。产品查询的工件流转/测试报告结果表与工艺/程序列表均已实现。
+- 开放性变量的 `.variables-hero` 已删除，但筛选/摘要功能不能丢，已迁入 `.variable-filter-card`，`#variable-filter` 与 `#variable-summary` 保持可用。
+
+## 30. 2026-12-15 开放性变量页面精简与列表对齐
+- 开放性变量移除 `#variable-filter`、`#variable-summary`、`#stat-total`/`#stat-groups`/`#stat-updated` 后，必须同步移除 `variables.js` 中对应的 `state.filter`、元素引用、筛选函数和统计渲染函数；否则会留下不可达死代码。
+- 只读提示已迁入 `.variable-list-card` 头部，不能再放回新增变量上方；只读角色隐藏新增卡后，第一块内容必须是变量列表。
+- 变量列表行内控件居中依赖 `.variable-table td { vertical-align: middle; }`，不要改回 `vertical-align: top`；验证时比较同一行 path/type/input/updated/delete 的中心坐标。
+- 2026-12-15 起开放性变量不再提供路径筛选；根 README 和 `web_ui/README.md` 已同步移除“路径筛选”描述。
+
+## 31. 2026-12-15 原生工位操作台迁移
+- 工位操作台权限不是原生配置页的 `admin/engineer` 规则：旧版 `guest` 默认可操作、`operator` 只读；实现必须沿用 `guest/admin/engineer` 可操作，否则现场访客会失去入站能力。
+- `InboundView._applyStepSelection()` 在非保留分支会先调用 `_resetBatch()`，该函数会把 `trayMode` / `allowedTrayModels` 清空；重置后必须重新写回本次工序的 `trayMode` 与允许载具型号，否则托盘行一直隐藏。
+- 托盘模式在扫描载具前只展示预览容量，槽位输入和启用勾选应保持禁用；扫描有效载具后才启用空仓位，已占用仓位保持锁定并显示占用。
+- 确认框取消后扫码字段已被清空，重试扫码解锁需要重新输入/扫描条码；这是旧版的清空语义，不是验证脚本可以复用的状态。
+- 现有 `unlock_workpiece()` 对仍有在制行的工件会保留 overview 的 `current_step`（`active_product_repo.upsert()` 不更新 overview），保持旧版行为；原生 UI 仍会把所选 `target_step` 传给 `/api/ui/unlock`。
+- `notice-banner` 不在 `shared/theme.css` 中，工位操作台 CSS 必须自行定义；否则只读提示会退化为纯文本。
+
+## 32. 2026-12-16 吸顶切换条与空列表壳
+- 三个页面切换条的吸顶位置依赖共享顶栏 `--topbar-height: 68px` 和顶栏 `z-index: 30`；切换条使用 `z-index: 20` 与 `background: var(--bg)`，否则滚动内容会从空隙或半透明区域透出。
+- 工艺与资源移动端页签必须保持 `display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))` 才能形成 4+3 两行；不要回退为 `flex: 1 1 calc(50% - 4px)`，否则会变成 2 列 4 行。
+- 工件解锁空态不能再调用 `renderEmpty()` 或插入 `.empty-state`；必须保留 12 列表头并在 `tbody` 使用 `.wb-empty-cell` 行，且加载、空、错误三态都要让 `#unlock-selected-button` 保持禁用。
+- 工件入站无可用产品时不要重新设置 `workspace.hidden`；只关闭/禁用控件。列数切换按钮在 `!available` 时禁用，但在有可用产品、只读角色下仍可切换布局，不要误加 `!canOperate()`。
+- 工位操作台页签保存在 `sessionStorage.mes_workbench_tab`；Edge 无头验证不同空态前要显式设置该键，否则首次加载可能直接激活上次的解锁页签并提前请求 `/api/ui/workpieces/locked`。
+
+## 33. 2026-12-16 入站配置进度与载具载荷
+- 不要在 `_applyStepSelection()` 或 `_clearBatch()` 中按允许载具型号预览最大载荷槽位；托盘模式在 `!activeTray` 时必须保持 `capacity = 0`、`slots = []`，真实槽位只在 `_scanTray()` 成功拿到载具后按该载具载荷生成。
+- “每行显示 1–4”控件在扫描工作台头部，不在入站参数卡片；实际列数是 `min(this.columns, this.capacity)`，无载具、无可用产品或 `<=760px` 单列布局时不能暴露一个与实际布局不符的可配置控件。
+- 进度节点与输入框固定映射：product/process/step/tray 分别对应 `#inbound-product/#inbound-process/#inbound-step/#inbound-tray`；`skipped`（无载具）和待前置节点不可点击。跳转只滚动并聚焦，不要强制打开原生 `<select>`。
+- 统一折叠只隐藏 `#inbound-config-body`，`#inbound-config-toggle` 摘要行必须保留且单行省略；折叠后扫描工作台仍在下方可用。无可用产品时摘要显示维护提示、进度为 `0/4`，参数与进度节点保持禁用。
+- `docs/GLOSSARY.md` 的规范术语是 **载具载荷**，避免再使用“容量”“载荷数量”作为 UI 文案；旧字段名 `capacity` 可保留在接口和代码中。
+- Edge 无头脚本在 `about:blank` 上不能读写 `sessionStorage`，必须先导航到同源页面再设置 `mes_workbench_tab`。
+
+## 34. 2026-12-16 入站紧凑配置头与折叠进度节点
+- `.wb-config-card` 第一行必须同时保留 3 个进度节点、`#inbound-tray-summary` 和 `#inbound-config-toggle`；不要再恢复 `.wb-config-summary`、`.inbound-setup`、4 卡竖排或 `#inbound-route-info`/`.wb-field-stack`。
+- 当前载具型号不是已扫描载具号：在选中托盘工序时显示路线要求的 `allowedTrayModels`（如 `T100`），未选工序显示 `待确定`，无载具工序显示 `无载具`；无载具/前置不足/忙碌时禁用，点击只跳转到扫描工作台 `#inbound-tray`，不要改变配置折叠状态。
+- 折叠状态必须保留第一行中的进度节点且节点可点击；点击可点击节点时先把 `configExpanded` 置 true 并 render，再聚焦对应 select。不要用整块摘要替换进度节点。
+- 进度节点为 auto-width 胶囊（约 60–90px），只显示标记和步骤名；连接线依赖 `.workbench-context` 的 14px gap 与 `::after` 14px 宽线。`<=760px` 允许换行并隐藏连接线。
+- `.inbound-fields` 桌面为三列；`<=760px` 必须单列。验证网格列数不要直接 split `grid-template-columns`，单列 `minmax(0px, 1fr)` 也含空格；用各 select 的 `top` 统计行数。
+- 无载具模式仍由 `trayMode=false` 驱动：隐藏托盘行/每行列数控件，`#inbound-tray-model` 显示 `无载具`，`inbound-tray-summary` 禁用。
+
+## 35. 2026-12-16 进度卡显示选中内容
+- 进度卡的值必须与下方下拉框展示一致：从当前选项数据用 `productLabel` / `processLabel` / `stepLabel` 生成，不要只显示内部编码；找不到记录时才回退编码。
+- `[data-context-value]` 未选中时必须 `hidden = true`，选中后填写并 `hidden = false`；否则 `::before` 的 `·` 分隔符或空文本会破坏胶囊布局。
+- `.wb-context-node__value` 限定 `max-width: 180px` 并省略溢出，完整内容通过 `aria-label`/`title` 提供；不要在卡片里恢复编码+宽状态徽标的多行布局。
+- 值为空时卡片仍由 marker + label + 状态色表达进度；选中后显示 `label · value`，卡片保持 auto-width 胶囊，避免撑破头部。
+
+## 36. 2026-12-16 入站草稿与补位/工件释放
+- `sessionStorage` 草稿必须在 `setMaster()` 完成主数据校验后再恢复；`render()` 持久化要跳过 `processLoading/routeLoading/trayLoading/submitting`，否则异步加载中的部分状态会覆盖完整草稿。槽位/托盘输入和启用勾选不走完整 render，需在事件内显式 `_persistDraft()`。
+- 账号切换：`syncPermissions()` 比较 `currentOperator()`，变化时删除旧账号 key、递增 token 并清空内存状态，避免旧账号草稿或异步请求串入新账号。
+- 补位触发只在输入/提交载具码并完成 `active-products?traycode=...` 查询后判断：`activeRows.length > 0 && slots.filter(enabled && !occupied).length > 0`。不要只看 capacity，也不要把用户取消启用或已占用仓位算成可用。
+- `_scanTray()` 对同一载具、同容量保留“旧仓位仍空闲且未占用”的 enabled/value 草稿，但旧 occupied=true 的已释放仓位必须恢复为空且启用，避免解绑后的仓位仍被旧条码占用。
+- 补位入口在扫描工作台，不在按工件页弹窗；按工件解绑后用户手动切到工件入站，并重新输入载具码触发占用检查。
+- 单个工件释放使用 `/api/ui/workbench/workpiece-release`，不是无载具下线 `/workpiece-downline`，也不是整盘 `/tray-unbind`。系统动作“工件释放”在流转日志里以 `event_type=OFFLINE`、`note=工件释放` 体现，`device_code` 为空，断言不要误查 `device_code`。
+- 锁定工件按当前决定允许单个释放，但不改变 `flow_workpieces.is_locked`；释放后仍为锁定状态，必须走工件解锁。
+
+## 37. 2026-12-16 在制与载具空列表壳
+- 不要在 `ActiveView.render()` 的 loading/empty/error 分支 `return` 或调用 `renderEmpty()`；否则筛选栏和表头会消失。统一走表头 + `emptyTableRow()`。
+- 状态判断顺序必须保持：loading（仅无行时）→ error（无行时）→ loaded empty → initial waiting；之前 `loaded` 优先会把刷新失败误显示为空列表。
+- 空表 `colspan` 必须取当前视图的表头数：按工件 11 列；按载具编辑态 5 列（只读态 4 列）。不要把 `操作` 列写死到所有角色。
+- 空表必须带 `wb-table--empty` 去掉宽数据表最小宽度；否则空列表时仍会出现横向滚动条。800px 下宽表仍由 `.wb-table-scroll` 内部滚动，不要产生页面级横向溢出。
+- 按载具视图不显示 workpiece action bar；否则会保留上一个选中工件的操作状态。按工件视图无论有无数据都保留 action bar，但无选中/只读/加载/失败时必须禁用。
+
+## 38. 2026-12-17 工序资源双字段保存优先级
+`replace_process_step_resources()` 目前优先读取 `device_models_json / tray_models_json / needle_bed_models_json`，其次才读取 CSV 列表字段 `device_models / tray_models / needle_bed_models`。若通过 `GET /api/ui/master/process_step_resources` 的原始行修改列表字段，必须删除对应的 `*_json` 键，否则旧 JSON 值会覆盖修改。原生 Web 工艺页发送规范化后的列表字段，不受影响。

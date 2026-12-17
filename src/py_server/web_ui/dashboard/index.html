@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>测试数据看板 - 产线 MES</title>
+  <link rel="icon" href="/web/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/web/shared/theme.css">
+  <link rel="stylesheet" href="/web/dashboard/dashboard.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <button class="sidebar-toggle" type="button" data-menu-toggle aria-label="折叠侧边栏">
+        <span class="sidebar-toggle__icon" aria-hidden="true">☰</span>
+        <span class="sidebar-toggle__label">折叠导航</span>
+      </button>
+      <div class="sidebar-brand">
+        <span class="brand-mark">M</span>
+        <div class="brand-copy">
+          <strong>产线 MES</strong>
+          <span>制造执行与测试追踪</span>
+        </div>
+      </div>
+
+      <div class="nav-group-label">生产监控</div>
+      <nav class="nav-list">
+        <a class="nav-item active" href="/dashboard/" aria-current="page">
+          <span class="nav-icon">▦</span>
+          <span>测试数据看板</span>
+        </a>
+        <a class="nav-item" href="/workbench/">
+          <span class="nav-icon">⌘</span>
+          <span>工位操作台</span>
+        </a>
+        <a class="nav-item" href="/product-query/">
+          <span class="nav-icon">⌕</span>
+          <span>产品查询</span>
+        </a>
+      </nav>
+
+      <div class="nav-group-label">基础配置</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/process-resources/">
+          <span class="nav-icon">⚙</span>
+          <span>工艺与资源</span>
+        </a>
+        <a class="nav-item" href="/variables/">
+          <span class="nav-icon">⌗</span>
+          <span>开放性变量</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div><a class="api-link" href="/docs" target="_blank" rel="noreferrer">FastAPI 接口文档</a></div>
+        <div>测试数据看板 · 原生 Web UI</div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <button class="mobile-menu-btn" type="button" data-mobile-menu-toggle aria-label="打开导航">☰</button>
+        <div class="page-heading">
+          <h1>测试数据看板</h1>
+          <p>实时掌握产线设备状态、今日产出与工序统计</p>
+        </div>
+        <div class="topbar-spacer"></div>
+        <div id="live-clock" class="live-clock"></div>
+        <div id="ws-status" class="ws-pill" data-state="connecting">连接中</div>
+        <button id="refresh-dashboard" class="btn icon-only" type="button" title="刷新看板" aria-label="刷新看板">⟳</button>
+        <button id="account-button" class="user-chip" type="button" title="账号登录">
+          <span id="user-avatar" class="user-avatar">访</span>
+          <span id="user-name" class="user-name">访客</span>
+        </button>
+      </header>
+
+      <main class="content">
+        <section class="kpi-grid" aria-label="今日总览">
+          <div class="kpi-card">
+            <span class="kpi-card__label">监控设备</span>
+            <strong id="kpi-devices" class="kpi-card__value">0</strong>
+            <span id="kpi-online" class="kpi-card__hint">在线 0 · 测试中 0</span>
+          </div>
+          <div class="kpi-card accent-blue">
+            <span class="kpi-card__label">今日测试</span>
+            <strong id="kpi-total" class="kpi-card__value">0</strong>
+            <span class="kpi-card__hint">最终测试报告</span>
+          </div>
+          <div class="kpi-card accent-green">
+            <span class="kpi-card__label">今日合格</span>
+            <strong id="kpi-pass" class="kpi-card__value">0</strong>
+            <span class="kpi-card__hint">一次通过 + 复测通过</span>
+          </div>
+          <div class="kpi-card accent-amber">
+            <span class="kpi-card__label">今日良率</span>
+            <strong id="kpi-yield" class="kpi-card__value">--</strong>
+            <span class="kpi-card__hint">目标 98%</span>
+          </div>
+          <div class="kpi-card accent-red">
+            <span class="kpi-card__label">今日失败</span>
+            <strong id="kpi-fail" class="kpi-card__value">0</strong>
+            <span class="kpi-card__hint">需重点关注</span>
+          </div>
+        </section>
+
+        <section id="dashboard-workspace" class="dashboard-workspace">
+          <section class="dashboard-tabs-bar" aria-label="看板视图">
+            <div class="dashboard-tabs" role="tablist">
+              <button class="dashboard-tab active" type="button" role="tab" data-tab="devices" aria-selected="true">设备页</button>
+              <button class="dashboard-tab" type="button" role="tab" data-tab="steps" aria-selected="false">工序页</button>
+              <button class="dashboard-tab" type="button" role="tab" data-tab="statistics" aria-selected="false">统计页</button>
+            </div>
+            <div class="dashboard-tabs-actions">
+              <button id="fullscreen-toggle" class="btn small" type="button">全屏</button>
+            </div>
+          </section>
+
+          <section class="tab-view active" data-panel="devices">
+            <div class="view-toolbar">
+              <span class="view-toolbar__hint"><span class="drag-grip" aria-hidden="true">⋮⋮</span> 拖动卡片本身调整监控顺序</span>
+              <button id="open-device-manager" class="btn" type="button">监控设备管理</button>
+            </div>
+            <div id="device-grid" class="device-grid"><div class="empty-state">正在加载设备状态...</div></div>
+          </section>
+
+        <section class="tab-view" data-panel="steps">
+          <div id="steps-content"></div>
+        </section>
+
+        <section class="tab-view" data-panel="statistics">
+          <div id="statistics-root" class="statistics-root">
+            <div class="statistics-head">
+              <div>
+                <h2>生产总览</h2>
+                <p id="stats-meta">选择日期与筛选条件后查询</p>
+              </div>
+              <button id="stats-refresh" class="btn" type="button">刷新数据</button>
+            </div>
+
+            <div class="stats-toolbar surface">
+              <div class="preset-group" role="group" aria-label="时间快捷筛选">
+                <button class="preset-btn" type="button" data-preset="今日">今日</button>
+                <button class="preset-btn" type="button" data-preset="昨日">昨日</button>
+                <button class="preset-btn active" type="button" data-preset="近7天">近7天</button>
+                <button class="preset-btn" type="button" data-preset="近30天">近30天</button>
+                <button class="preset-btn" type="button" data-preset="自定义">自定义</button>
+              </div>
+              <label class="field-label">开始日期
+                <input id="stats-start-date" type="date">
+              </label>
+              <label class="field-label">结束日期
+                <input id="stats-end-date" type="date">
+              </label>
+              <label class="field-label">工艺
+                <select id="stats-process"></select>
+              </label>
+              <label class="field-label">产品型号
+                <select id="stats-component"></select>
+              </label>
+              <label class="field-label">工序
+                <select id="stats-step"></select>
+              </label>
+              <label class="field-label">设备
+                <select id="stats-device"></select>
+              </label>
+            </div>
+
+            <div id="stats-overview">
+              <div id="stats-kpis" class="stats-kpi-grid"></div>
+
+              <div class="stats-chart-grid">
+                <section class="surface chart-panel">
+                  <div class="section-heading"><div><h3>产品型号占比</h3><p>按最终报告产量统计</p></div><button class="btn small" type="button" data-open-detail="products">查看详情</button></div>
+                  <div id="chart-product-pie" class="chart chart-sm"></div>
+                </section>
+                <section class="surface chart-panel">
+                  <div class="section-heading"><div><h3>设备产量排行</h3><p>按最终报告产量统计</p></div><button class="btn small" type="button" data-open-detail="devices">查看详情</button></div>
+                  <div id="chart-device-bar" class="chart chart-sm"></div>
+                </section>
+                <section class="surface chart-panel">
+                  <div class="section-heading"><div><h3>不良原因统计</h3><p>失败步骤 TOP 8</p></div><button class="btn small" type="button" data-open-detail="failures">查看详情</button></div>
+                  <div id="chart-failure-bar" class="chart chart-sm"></div>
+                </section>
+              </div>
+
+              <section class="surface chart-panel chart-panel--wide">
+                <div class="section-heading"><div><h3>生产趋势分析</h3><p id="stats-trend-hint">每日总生产、合格与不良数量</p></div></div>
+                <div id="chart-trend" class="chart chart-lg"></div>
+              </section>
+            </div>
+            <div id="stats-detail" class="stats-detail" hidden></div>
+          </div>
+        </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script src="/web/assets/echarts/echarts.min.js"></script>
+  <script type="module" src="/web/dashboard/dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>产品查询 - 产线 MES</title>
+  <link rel="icon" href="/web/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/web/shared/theme.css">
+  <link rel="stylesheet" href="/web/product-query/product-query.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <button class="sidebar-toggle" type="button" data-menu-toggle aria-label="折叠侧边栏">
+        <span class="sidebar-toggle__icon" aria-hidden="true">☰</span>
+        <span class="sidebar-toggle__label">折叠导航</span>
+      </button>
+      <div class="sidebar-brand">
+        <span class="brand-mark">M</span>
+        <div class="brand-copy">
+          <strong>产线 MES</strong>
+          <span>制造执行与测试追踪</span>
+        </div>
+      </div>
+      <div class="nav-group-label">生产监控</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/dashboard/">
+          <span class="nav-icon">▦</span>
+          <span>测试数据看板</span>
+        </a>
+        <a class="nav-item" href="/workbench/">
+          <span class="nav-icon">⌘</span>
+          <span>工位操作台</span>
+        </a>
+        <a class="nav-item active" href="/product-query/" aria-current="page">
+          <span class="nav-icon">⌕</span>
+          <span>产品查询</span>
+        </a>
+      </nav>
+      <div class="nav-group-label">基础配置</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/process-resources/">
+          <span class="nav-icon">⚙</span>
+          <span>工艺与资源</span>
+        </a>
+        <a class="nav-item" href="/variables/">
+          <span class="nav-icon">⌗</span>
+          <span>开放性变量</span>
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div><a class="api-link" href="/docs" target="_blank" rel="noreferrer">FastAPI 接口文档</a></div>
+        <div>产品查询 · 原生 Web UI</div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <button class="mobile-menu-btn" type="button" data-mobile-menu-toggle aria-label="打开导航">☰</button>
+        <div class="page-heading">
+          <h1>产品查询</h1>
+          <p>工件流转追溯、测试履历与测试报告查询</p>
+        </div>
+        <div class="topbar-spacer"></div>
+        <button id="refresh-product-query" class="btn icon-only" type="button" title="刷新当前查询" aria-label="刷新当前查询">⟳</button>
+        <button id="account-button" class="user-chip" type="button" title="账号登录">
+          <span id="user-avatar" class="user-avatar">访</span>
+          <span id="user-name" class="user-name">访客</span>
+        </button>
+      </header>
+
+      <main class="content product-query-content">
+
+        <section class="query-tabs-bar" aria-label="产品查询视图">
+          <div class="query-tabs" role="tablist">
+            <button class="query-tab active" type="button" role="tab" data-pq-tab="flow" aria-selected="true">工件流转查询</button>
+            <button class="query-tab" type="button" role="tab" data-pq-tab="report" aria-selected="false">测试报告查询</button>
+          </div>
+        </section>
+
+        <section class="query-panel active" data-pq-panel="flow">
+          <div class="trace-workspace">
+            <aside class="trace-side">
+              <section class="surface trace-filters">
+                <div class="section-heading"><div><h2>筛选条件</h2><p>精确定位流转记录</p></div></div>
+                <form id="flow-quick-search-form" class="filter-quick-search">
+                  <label class="filter-search-label" for="flow-quick-search">快速搜索</label>
+                  <div class="filter-search-control">
+                    <span class="filter-search-glyph" aria-hidden="true">⌕</span>
+                    <input id="flow-quick-search" type="search" placeholder="输入工件条码、关键词或表达式" title="支持模糊匹配和表达式搜索" autocomplete="off">
+                    <button class="btn" type="submit">搜索</button>
+                  </div>
+                  <span class="filter-search-hint">支持 barcode=、component_code!= 等表达式</span>
+                </form>
+                <div class="query-grid">
+                  <label class="field-label">工件条码<select id="flow-barcode"></select></label>
+                  <label class="field-label">产品型号<select id="flow-component"></select></label>
+                  <label class="field-label">工艺<select id="flow-process"></select></label>
+                  <label class="field-label">载具号<select id="flow-tray"></select></label>
+                </div>
+                <div class="query-actions">
+                  <button id="flow-query-button" class="btn primary" type="button">应用筛选</button>
+                  <button id="flow-reset-button" class="btn" type="button">清空条件</button>
+                </div>
+              </section>
+
+              <section class="surface trace-results">
+                <div class="section-heading"><div><h2>结果台账</h2><p id="flow-results-meta">加载中...</p></div><span class="trace-hint">选中行查看详情</span></div>
+                <div id="flow-results-table"></div>
+              </section>
+            </aside>
+
+            <section class="surface trace-inspector">
+              <div id="flow-inspector-empty" class="trace-inspector__empty">
+                <div class="trace-inspector__icon" aria-hidden="true">⌕</div>
+                <strong>选择一条工件</strong>
+                <p>左侧选中结果后，可分别查看工件流转明细与测试履历。</p>
+              </div>
+              <div id="flow-detail-area" class="detail-stack" hidden>
+                <div class="detail-header">
+                  <div class="detail-header__copy">
+                    <span class="detail-header__eyebrow">当前工件</span>
+                    <h2 id="flow-detail-barcode">--</h2>
+                  </div>
+                  <div class="detail-tabs" role="tablist" aria-label="工件详情视图">
+                    <button id="flow-detail-tab" class="detail-tab active" type="button" role="tab" data-flow-detail-tab="flow" aria-selected="true" aria-controls="flow-detail-panel">
+                      <span>工件流转明细</span>
+                      <span id="flow-detail-count" class="detail-tab__count">0</span>
+                    </button>
+                    <button id="flow-history-tab" class="detail-tab" type="button" role="tab" data-flow-detail-tab="history" aria-selected="false" aria-controls="flow-history-panel" tabindex="-1">
+                      <span>测试履历</span>
+                      <span id="flow-history-count" class="detail-tab__count">0</span>
+                    </button>
+                  </div>
+                </div>
+                <section id="flow-detail-panel" class="detail-panel active" role="tabpanel" aria-labelledby="flow-detail-tab" data-flow-detail-panel="flow">
+                  <div class="section-heading"><div><h3>工件流转明细</h3><p id="flow-detail-meta"></p></div></div>
+                  <div id="flow-detail-table"></div>
+                </section>
+                <section id="flow-history-panel" class="detail-panel" role="tabpanel" aria-labelledby="flow-history-tab" data-flow-detail-panel="history" hidden>
+                  <div class="section-heading"><div><h3>测试履历</h3><p id="flow-history-meta"></p></div></div>
+                  <div id="flow-history-steps" class="step-tabs"></div>
+                  <div id="flow-history-table"></div>
+                  <div id="flow-history-record-detail" class="history-record-detail">
+                    <div id="flow-history-record-empty" class="empty-state compact">选择一条测试履历查看测试记录明细</div>
+                    <div id="flow-history-record-panel" class="history-record-panel" hidden>
+                      <div class="section-heading"><div><h3>测试记录总览</h3><p id="flow-history-record-meta"></p></div></div>
+                      <div id="flow-history-overview"></div>
+                      <div class="csv-toolbar">
+                        <label class="field-label">CSV模板
+                          <select id="flow-history-csv-template" disabled></select>
+                        </label>
+                        <button id="flow-history-csv-download" class="btn primary" type="button" disabled>下载 CSV</button>
+                        <span id="flow-history-csv-hint" class="csv-hint"></span>
+                      </div>
+                      <div class="section-heading history-detail-heading"><div><h3>测试记录明细</h3><p id="flow-history-details-meta"></p></div></div>
+                      <div id="flow-history-details"></div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="query-panel" data-pq-panel="report" hidden>
+          <div class="trace-workspace">
+            <aside class="trace-side">
+              <section class="surface trace-filters">
+                <div class="section-heading"><div><h2>筛选条件</h2><p>精确定位测试报告</p></div></div>
+                <form id="report-quick-search-form" class="filter-quick-search">
+                  <label class="filter-search-label" for="report-quick-search">快速搜索</label>
+                  <div class="filter-search-control">
+                    <span class="filter-search-glyph" aria-hidden="true">⌕</span>
+                    <input id="report-quick-search" type="search" placeholder="输入工件条码、产品型号、关键词或表达式" title="支持模糊匹配和表达式搜索" autocomplete="off">
+                    <button class="btn" type="submit">搜索</button>
+                  </div>
+                  <span class="filter-search-hint">支持 barcode=、component_code!= 等表达式</span>
+                </form>
+                <div class="query-grid">
+                  <label class="field-label">工件条码<select id="report-barcode"></select></label>
+                  <label class="field-label">产品型号<select id="report-component"></select></label>
+                  <label class="field-label">工艺<select id="report-process"></select></label>
+                  <label class="field-label">治具<select id="report-fixture"></select></label>
+                </div>
+                <div class="query-actions">
+                  <button id="report-query-button" class="btn primary" type="button">应用筛选</button>
+                  <button id="report-reset-button" class="btn" type="button">清空条件</button>
+                </div>
+              </section>
+
+              <section class="surface trace-results">
+                <div class="section-heading"><div><h2>结果台账</h2><p id="report-results-meta">加载中...</p></div><span class="trace-hint">选中报告查看详情</span></div>
+                <div id="report-results-table"></div>
+              </section>
+            </aside>
+
+            <section class="surface trace-inspector">
+              <div id="report-inspector-empty" class="trace-inspector__empty">
+                <div class="trace-inspector__icon" aria-hidden="true">⌁</div>
+                <strong>选择一份测试报告</strong>
+                <p>这里显示记录总览、测试明细和模板 CSV。</p>
+              </div>
+              <div id="report-detail-card" class="detail-stack" hidden>
+                <section class="detail-section">
+                  <div class="section-heading"><div><h2>记录总览</h2><p>选中测试报告的业务快照与模板下载</p></div></div>
+                  <div id="report-overview"></div>
+                  <div class="csv-toolbar">
+                    <label class="field-label">CSV模板
+                      <select id="report-csv-template" disabled></select>
+                    </label>
+                    <button id="report-csv-download" class="btn primary" type="button" disabled>下载 CSV</button>
+                    <span id="report-csv-hint" class="csv-hint"></span>
+                  </div>
+                  <div class="section-heading detail-sub-heading"><div><h2>测试记录明细</h2><p>按数据库字段展示该报告的全部测试项</p></div></div>
+                  <div id="report-details-table"></div>
+                </section>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script type="module" src="/web/product-query/product-query.js"></script>
+</body>
+</html>

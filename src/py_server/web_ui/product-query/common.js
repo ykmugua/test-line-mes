@@ -1,0 +1,51 @@
+/** 产品查询共用的报告总览与明细表渲染。 */
+import { escapeHtml } from "../shared/format.js";
+import { renderDataTable } from "../shared/data-table.js";
+import { REPORT_DETAIL_COLUMNS } from "./columns.js";
+
+function normalizedResult(value) {
+  const text = String(value || "");
+  if (text.toLowerCase() === "true") return "PASS";
+  if (text.toLowerCase() === "false") return "FAIL";
+  return text || "-";
+}
+
+export function renderReportOverview(container, report) {
+  if (!container) return;
+  if (!report) {
+    container.innerHTML = '<div class="empty-state compact">请选择一条测试记录</div>';
+    return;
+  }
+  const items = [
+    ["工件条码", report.barcode || "-"],
+    ["产品型号", report.component_code || "-"],
+    ["工艺", report.process_code || "-"],
+    ["工序", report.step_no || "-"],
+    ["设备", report.device_code || "-"],
+    ["治具", report.fixture_code || "-"],
+    ["单元", report.unit_no || "-"],
+    ["程序名", report.program_name || "-"],
+    ["程序版本", report.program_version || "-"],
+    ["测试时间", report.test_execute_time || "-"],
+    ["测试耗时", report.test_long_time || "-"],
+    ["结果", normalizedResult(report.result)],
+    ["最终报告", String(report.is_final_report || "").toLowerCase() === "true" ? "是" : "否"],
+    ["失败数", report.fail_count ?? 0],
+    ["失败步骤", Array.isArray(report.fail_test_steps) ? report.fail_test_steps.join("、") : (report.fail_test_steps || "-")],
+    ["创建时间", report.create_time || "-"],
+  ];
+  container.innerHTML = `<div class="info-grid">${items.map(([label, value]) => `
+    <div class="info-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}</div>`;
+}
+
+export function renderDetailsTable(container, details, filename) {
+  if (!container) return;
+  const rows = (details || []).map((row, index) => ({ ...row, seq: index + 1 }));
+  renderDataTable(container, {
+    columns: REPORT_DETAIL_COLUMNS,
+    rows,
+    filename,
+    searchPlaceholder: "搜索测试记录明细...",
+    emptyText: "该报告暂无明细",
+  });
+}

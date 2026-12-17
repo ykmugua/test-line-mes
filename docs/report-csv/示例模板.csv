@@ -1,0 +1,16 @@
+serial number:,<barcode>,,,,,,,
+component number:,<component_code>,,,,,,,
+process number:,<process_code>,,,,,,,
+step number:,<step_no>,,,,,,,
+device:,<device_code>,,,,,,,
+fixture:,<fixture_code>,,,,,,,
+unit:,<unit_no>,,,,,,,
+program:,<program_name>,,,,,,,
+program version:,<program_version>,,,,,,,
+test start time:,<test_execute_time|/|date:YYYY-MM-DD HH:mm:ss>,,,,,,,
+test elapsed time:,<test_long_time>,,,,,,,
+result:,<result>,,,,,,,
+is final:,<is_final_report|/|bool:yes/no>,,,,,,,
+,,,,,,,,
+test group,test name,test status,standard,lower limit,upper limit,unit,start,end
+<test_item>,<test_step>,<test_result|/|bool:pass/fail>,<standard_value>,<lower_value>,<upper_value>,<measure_unit>,<test_begin_time|/>,<test_end_time|/>

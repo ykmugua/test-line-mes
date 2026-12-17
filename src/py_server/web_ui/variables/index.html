@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>开放性变量 - 产线 MES</title>
+  <link rel="icon" href="/web/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/web/shared/theme.css">
+  <link rel="stylesheet" href="/web/variables/variables.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <button class="sidebar-toggle" type="button" data-menu-toggle aria-label="折叠侧边栏">
+        <span class="sidebar-toggle__icon" aria-hidden="true">☰</span>
+        <span class="sidebar-toggle__label">折叠导航</span>
+      </button>
+      <div class="sidebar-brand">
+        <span class="brand-mark">M</span>
+        <div class="brand-copy">
+          <strong>产线 MES</strong>
+          <span>制造执行与测试追踪</span>
+        </div>
+      </div>
+
+      <div class="nav-group-label">生产监控</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/dashboard/">
+          <span class="nav-icon">▦</span>
+          <span>测试数据看板</span>
+        </a>
+        <a class="nav-item" href="/workbench/">
+          <span class="nav-icon">⌘</span>
+          <span>工位操作台</span>
+        </a>
+        <a class="nav-item" href="/product-query/">
+          <span class="nav-icon">⌕</span>
+          <span>产品查询</span>
+        </a>
+      </nav>
+
+      <div class="nav-group-label">基础配置</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/process-resources/">
+          <span class="nav-icon">⚙</span>
+          <span>工艺与资源</span>
+        </a>
+        <a class="nav-item active" href="/variables/" aria-current="page">
+          <span class="nav-icon">⌗</span>
+          <span>开放性变量</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div><a class="api-link" href="/docs" target="_blank" rel="noreferrer">FastAPI 接口文档</a></div>
+        <div>开放性变量 · 原生 Web UI</div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <button class="mobile-menu-btn" type="button" data-mobile-menu-toggle aria-label="打开导航">☰</button>
+        <div class="page-heading">
+          <h1>开放性变量</h1>
+          <p>最多三层的组/子组/键结构，设备按完整路径读写</p>
+        </div>
+        <div class="topbar-spacer"></div>
+        <button id="refresh-variables" class="btn icon-only" type="button" title="刷新变量" aria-label="刷新变量">⟳</button>
+        <button id="account-button" class="user-chip" type="button" title="账号登录">
+          <span id="user-avatar" class="user-avatar">访</span>
+          <span id="user-name" class="user-name">访客</span>
+        </button>
+      </header>
+
+      <main class="content variables-content">
+        <section id="variable-create-card" class="surface variable-create" hidden>
+          <div class="section-heading">
+            <div>
+              <h2>新增变量</h2>
+              <p>路径最多三层，例如 <code>line1.status.ready</code>；值使用 JSON 格式。</p>
+            </div>
+          </div>
+          <form id="variable-create-form" class="variable-create-form">
+            <label class="field-label">路径
+              <input id="variable-create-path" type="text" placeholder="line1.status.ready" autocomplete="off" required>
+            </label>
+            <label class="field-label">JSON 值
+              <input id="variable-create-value" type="text" placeholder='例如 "AUTO" / 12 / true / [1,2]' autocomplete="off">
+            </label>
+            <button id="variable-create-submit" class="btn primary" type="submit">新增变量</button>
+          </form>
+          <div id="variable-create-preview" class="variable-create__preview"></div>
+          <div id="variable-create-error" class="form-error" role="alert"></div>
+        </section>
+
+        <section class="surface variable-list-card">
+          <div class="section-heading variable-list-heading">
+            <div>
+              <h2>变量列表</h2>
+              <p id="variable-list-meta">加载中...</p>
+            </div>
+            <div class="variable-list-actions">
+              <button id="variable-reset-edits" class="btn" type="button" hidden>取消修改</button>
+              <button id="variable-save-edits" class="btn primary" type="button" disabled>保存修改</button>
+            </div>
+          </div>
+          <div id="variable-readonly-notice" class="notice-banner" hidden>
+            <span aria-hidden="true">ℹ</span>
+            <div>
+              <strong>当前为只读模式</strong>
+              <p>访客和操作员可以查看变量；新增、修改和删除需要管理员或工程师账号。</p>
+            </div>
+          </div>
+          <div id="variable-table"></div>
+          <div id="variable-list-error" class="form-error" role="alert"></div>
+        </section>
+
+        <section class="surface variable-inspector">
+          <div class="variable-tabs" role="tablist" aria-label="变量视图">
+            <button id="variable-tree-tab" class="variable-tab active" type="button" role="tab" data-variable-tab="tree" aria-selected="true" aria-controls="variable-tree-panel">变量层级视图（JSON）</button>
+            <button id="variable-api-tab" class="variable-tab" type="button" role="tab" data-variable-tab="api" aria-selected="false" aria-controls="variable-api-panel" tabindex="-1">接口示例</button>
+          </div>
+          <section id="variable-tree-panel" class="variable-panel active" role="tabpanel" aria-labelledby="variable-tree-tab" data-variable-panel="tree">
+            <div id="variable-tree" class="variable-tree"><div class="empty-state compact">正在加载变量...</div></div>
+          </section>
+          <section id="variable-api-panel" class="variable-panel" role="tabpanel" aria-labelledby="variable-api-tab" data-variable-panel="api" hidden>
+            <div class="variable-api-grid">
+              <div class="variable-api-card">
+                <div class="section-heading">
+                  <div><h3>查询变量</h3><p>按路径读取叶子、子树或完整 JSON</p></div>
+                  <button class="btn small" type="button" data-copy-api="query">复制</button>
+                </div>
+                <pre><code id="variable-api-query"></code></pre>
+              </div>
+              <div class="variable-api-card">
+                <div class="section-heading">
+                  <div><h3>写入 / 删除变量</h3><p>一次请求可批量设置和删除</p></div>
+                  <button class="btn small" type="button" data-copy-api="update">复制</button>
+                </div>
+                <pre><code id="variable-api-update"></code></pre>
+              </div>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script type="module" src="/web/variables/variables.js"></script>
+</body>
+</html>

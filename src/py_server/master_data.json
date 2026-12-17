@@ -1,0 +1,224 @@
+{
+  "steps": [
+    {
+      "step_no": "1",
+      "step_name": "ICT_Process",
+      "enabled": true,
+      "remark": "ICT工序"
+    },
+    {
+      "step_no": "2",
+      "step_name": "FCT_Process",
+      "enabled": true,
+      "remark": "FCT工序"
+    },
+    {
+      "step_no": "3",
+      "step_name": "NG_Process",
+      "enabled": false,
+      "remark": "NG工序"
+    }
+  ],
+  "devices": [
+    {
+      "device_id": "FCT-01",
+      "device_name": "测试站-1",
+      "device_model": "FCT",
+      "enabled": true,
+      "remark": "FCT测试站1号机台"
+    },
+    {
+      "device_id": "FCT-02",
+      "device_name": "测试站-2",
+      "device_model": "FCT",
+      "enabled": true,
+      "remark": "FCT测试站2号机台"
+    },
+    {
+      "device_id": "FCT-03",
+      "device_name": "测试站-3",
+      "device_model": "FCT",
+      "enabled": true,
+      "remark": "FCT测试站3号机台"
+    },
+    {
+      "device_id": "FCT-04",
+      "device_name": "测试站-4",
+      "device_model": "FCT",
+      "enabled": true,
+      "remark": "FCT测试站4号机台"
+    },
+    {
+      "device_id": "FCT-05",
+      "device_name": "测试站-5",
+      "device_model": "FCT",
+      "enabled": true,
+      "remark": "FCT测试站5号机台"
+    },
+    {
+      "device_id": "ICT-01",
+      "device_name": "ICT站-1",
+      "device_model": "ICT",
+      "enabled": true,
+      "remark": "ICT测试站1号机台"
+    },
+    {
+      "device_id": "NG-01",
+      "device_name": "NG台",
+      "device_model": "NG",
+      "enabled": true,
+      "remark": "NG缓存台"
+    }
+  ],
+  "trays": [
+    {
+      "traycode": "T02001",
+      "tray_name": "01号载具",
+      "tray_model": "16-Tray",
+      "capacity": 2,
+      "enabled": true,
+      "remark": "16线DIP托盘"
+    },
+    {
+      "traycode": "T02002",
+      "tray_name": "02号载具",
+      "tray_model": "16-Tray",
+      "capacity": 2,
+      "enabled": true,
+      "remark": "16线DIP托盘"
+    },
+    {
+      "traycode": "T02003",
+      "tray_name": "03号载具",
+      "tray_model": "20-Tray",
+      "capacity": 4,
+      "enabled": true,
+      "remark": "20线DIP托盘"
+    }
+  ],
+  "programs": [
+    {
+      "program_code": "FCT_Program",
+      "program_name": "FCT_Program",
+      "program_version": "v2.0.1",
+      "version_description": "ICT测试程序",
+      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
+      "step_no": "2",
+      "enabled": 1
+    },
+    {
+      "program_code": "ICT_Program",
+      "program_name": "ICT_Program",
+      "program_version": "v1.0.0",
+      "version_description": "FCT测试程序",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip",
+      "step_no": "3",
+      "enabled": 1
+    }
+  ],
+  "program_versions": [
+    {
+      "program_version": "v1.9.0",
+      "version_description": "首版多型号功能测试程序",
+      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
+      "program_id": "FCT_Program"
+    },
+    {
+      "program_version": "v2.0.0",
+      "version_description": "优化整包比对流程",
+      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
+      "program_id": "FCT_Program"
+    },
+    {
+      "program_version": "v2.0.1",
+      "version_description": "修复型号切换后的参数缓存",
+      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
+      "program_id": "FCT_Program"
+    },
+    {
+      "program_version": "v0.9.0",
+      "version_description": "终检程序试运行版本",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip",
+      "program_id": "ICT_Program"
+    },
+    {
+      "program_version": "v1.0.0",
+      "version_description": "正式终检参数模板",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip",
+      "program_id": "ICT_Program"
+    }
+  ],
+  "needle_beds": [],
+  "components": [
+    {
+      "component_code": "LITE",
+      "component_name": "ADCU-LITE",
+      "remark": "智驾单元的LITE型号",
+      "enabled": 1
+    },
+    {
+      "component_code": "MAX",
+      "component_name": "ADCU-MAX",
+      "remark": "智驾单元的MAX型号",
+      "enabled": 1
+    }
+  ],
+  "processes": [
+    {
+      "process_code": "MAX-TEST",
+      "process_name": "MAX测试",
+      "enabled": true,
+      "remark": "MAX的测试工艺",
+      "component_no": "MAX"
+    }
+  ],
+  "process_routes": [
+    {
+      "process_code": "MAX-TEST",
+      "sequence_no": 1,
+      "step_no": "1",
+      "success_next_step": "2",
+      "fail_next_step": "LOCK"
+    },
+    {
+      "process_code": "MAX-TEST",
+      "sequence_no": 2,
+      "step_no": "2",
+      "success_next_step": "END",
+      "fail_next_step": "LOCK"
+    }
+  ],
+  "process_step_resources": [
+    {
+      "process_code": "MAX-TEST",
+      "step_no": "1",
+      "program_name": "ICT_Program",
+      "device_models_json": [
+        "ICT"
+      ],
+      "tray_models_json": [
+        "16-Tray"
+      ],
+      "needle_bed_models_json": []
+    },
+    {
+      "process_code": "MAX-TEST",
+      "step_no": "2",
+      "program_name": "FCT_Program",
+      "device_models_json": [
+        "FCT"
+      ],
+      "tray_models_json": [
+        "16-Tray"
+      ],
+      "needle_bed_models_json": []
+    }
+  ]
+}

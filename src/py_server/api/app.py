@@ -1,0 +1,115 @@
+"""FastAPI 应用实例：异常处理、静态目录挂载、路由注册。"""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from .. import config, db
+from .websocket.dashboard import dashboard_websocket, run_dashboard_broadcaster
+from .routers.common import interlock
+from .routers.device import control, program, test_result, workpiece_check_in
+from .routers.device import open_variables
+from .routers.ui import dashboard, dashboard_devices, master_data, product_query, users
+from ..services.common import ServiceError
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """初始化数据库并启动看板 WebSocket 广播任务。"""
+    db.init_db()
+    config.program_dir()
+    broadcaster = asyncio.create_task(run_dashboard_broadcaster())
+    try:
+        yield
+    finally:
+        broadcaster.cancel()
+        await asyncio.gather(broadcaster, return_exceptions=True)
+
+
+app = FastAPI(
+    title="旁路式小型 MES · 设备接口",
+    version="0.1.0",
+    description="设备乙方内部使用：程序下发、测试结果上报、工序锁、开放变量。",
+    lifespan=lifespan,
+    docs_url=None,
+)
+
+app.mount("/static/swagger", StaticFiles(directory=config.swagger_static_dir()), name="swagger_static")
+app.mount("/web", StaticFiles(directory=config.web_ui_dir(), html=True), name="web_ui")
+app.add_api_websocket_route("/ws/dashboard", dashboard_websocket)
+
+
+@app.get("/", include_in_schema=False)
+def root_redirect() -> RedirectResponse:
+    """默认进入原生测试数据看板。"""
+    return RedirectResponse(url="/dashboard/")
+
+
+@app.get("/dashboard/", include_in_schema=False)
+def dashboard_page() -> FileResponse:
+    """返回原生测试数据看板 HTML。"""
+    return FileResponse(config.web_ui_dir() / "dashboard" / "index.html")
+
+
+@app.get("/workbench/", include_in_schema=False)
+def workbench_page() -> FileResponse:
+    """返回原生工位操作台 HTML。"""
+    return FileResponse(config.web_ui_dir() / "workbench" / "index.html")
+
+
+@app.get("/product-query/", include_in_schema=False)
+def product_query_page() -> FileResponse:
+    """返回原生产品查询 HTML。"""
+    return FileResponse(config.web_ui_dir() / "product-query" / "index.html")
+
+
+@app.get("/variables/", include_in_schema=False)
+def variables_page() -> FileResponse:
+    """返回原生开放性变量 HTML。"""
+    return FileResponse(config.web_ui_dir() / "variables" / "index.html")
+
+
+@app.get("/process-resources/", include_in_schema=False)
+def process_resources_page() -> FileResponse:
+    """返回原生工艺与资源 HTML。"""
+    return FileResponse(config.web_ui_dir() / "process-resources" / "index.html")
+
+
+@app.get("/docs", include_in_schema=False)
+def swagger_docs():
+    """本地 Swagger UI；JS/CSS/favicon 均由本服务提供，不依赖外网 CDN。"""
+    return get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title=f"{app.title} - Swagger UI",
+        swagger_js_url="/static/swagger/swagger-ui-bundle.js",
+        swagger_css_url="/static/swagger/swagger-ui.css",
+        swagger_favicon_url="/static/swagger/favicon.png",
+    )
+
+
+@app.exception_handler(ServiceError)
+async def service_error_handler(_: Request, exc: ServiceError) -> JSONResponse:
+    """执行 service_error_handler。"""
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+# 设备接口
+app.include_router(control.router)
+app.include_router(program.router)
+app.include_router(test_result.router)
+app.include_router(workpiece_check_in.router)
+# 共同接口
+app.include_router(interlock.router)
+app.include_router(open_variables.router)
+# UI 接口
+app.include_router(dashboard.router)
+app.include_router(dashboard_devices.router)
+app.include_router(master_data.router)
+app.include_router(product_query.router)
+app.include_router(users.router)

@@ -1,0 +1,39 @@
+{
+  "barcode": "123",
+  "componentcode": "C100",
+  "devicecode": "D100-1",
+  "fixturecode": "F100-1",
+  "testunit": "1",
+  "programname": "Test_MAX_Program",
+  "programversion": "v0.0.0.1",
+  "testexecutetime": "2025/4/22 13:55:35.123",
+  "testlongtime": "00:00:06.300",
+  "result": "FAIL",
+  "details": [
+    {
+      "TestItem": "测试温度",
+      "TestStep": "SOC_HW_ID1",
+      "StandardValue": "1.10",
+      "UpperValue": "1.20",
+      "LowerValue": "0.90",
+      "MeasureValue": "1.12",
+      "MeasureUnit": "℃",
+      "TestResult": "true",
+      "TestBeginTime": "13:55:35.123",
+      "TestEndTime": "13:55:37.123"
+    },
+    {
+      "TestItem": "测试温度",
+      "TestStep": "SOC_HW_ID2",
+      "StandardValue": "1.10",
+      "UpperValue": "1.20",
+      "LowerValue": "0.90",
+      "MeasureValue": "1.22",
+      "MeasureUnit": "℃",
+      "TestResult": "false",
+      "TestBeginTime": "13:55:38.423",
+      "TestEndTime": "13:55:41.423"
+    }
+  ],
+  "isfinalreport": "true"
+}

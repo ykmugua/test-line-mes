@@ -1,0 +1,545 @@
+/** 统计页：筛选、总览、六个详情钻取、ECharts 与表格 CSV 下载。 */
+import { api } from "../shared/api.js";
+import { debounce, escapeHtml, formatIsoDate, formatInt, formatPercent } from "../shared/format.js";
+import {
+  disposeChartsIn,
+  renderHorizontalBar,
+  renderLineChart,
+  renderMultiLineChart,
+  renderPieChart,
+  renderStatisticsCharts,
+} from "./charts.js";
+import { renderDataTable } from "../shared/data-table.js";
+
+const DETAIL_TITLES = {
+  production: "总生产数详情",
+  pass: "合格数量详情",
+  fail: "不良数量详情",
+  products: "产品型号占比详情",
+  devices: "设备产量排行详情",
+  failures: "不良原因统计详情",
+};
+
+function addDays(date, days) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+function metricCards(cards) {
+  return cards.map(({ label, value, hint = "", modifier = "", detail = "" }) => {
+    const clickable = detail ? " is-clickable" : "";
+    const attrs = detail ? ` data-open-detail="${detail}" role="button" tabindex="0"` : "";
+    return `
+      <div class="kpi-card${clickable} ${modifier}"${attrs}>
+        <span class="kpi-card__label">${escapeHtml(label)}</span>
+        <strong class="kpi-card__value">${escapeHtml(value)}</strong>
+        <span class="kpi-card__hint">${escapeHtml(hint)}</span>
+      </div>`;
+  }).join("");
+}
+
+function chartPanel(title, subtitle, chartId, extraClass = "chart-sm") {
+  return `
+    <section class="surface chart-panel">
+      <div class="section-heading"><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(subtitle)}</p></div></div>
+      <div id="${chartId}" class="chart ${extraClass}"></div>
+    </section>`;
+}
+
+function percent(metrics) {
+  return formatPercent(metrics?.yield_rate);
+}
+
+export class StatisticsView {
+  constructor(root, { onError } = {}) {
+    this.root = root;
+    this.onError = onError;
+    this.loaded = false;
+    this.optionsLoaded = false;
+    this.loading = false;
+    this.requestId = 0;
+    this.currentView = "overview";
+    this.stats = {};
+    this.filters = null;
+    this.debouncedRefresh = debounce(() => this.refresh(), 650);
+    this.elements = {
+      presetButtons: [...root.querySelectorAll("[data-preset]")],
+      startDate: root.querySelector("#stats-start-date"),
+      endDate: root.querySelector("#stats-end-date"),
+      process: root.querySelector("#stats-process"),
+      component: root.querySelector("#stats-component"),
+      step: root.querySelector("#stats-step"),
+      device: root.querySelector("#stats-device"),
+      refresh: root.querySelector("#stats-refresh"),
+      meta: root.querySelector("#stats-meta"),
+      kpis: root.querySelector("#stats-kpis"),
+      overview: root.querySelector("#stats-overview"),
+      detail: root.querySelector("#stats-detail"),
+      charts: {
+        productPie: root.querySelector("#chart-product-pie"),
+        deviceBar: root.querySelector("#chart-device-bar"),
+        failureBar: root.querySelector("#chart-failure-bar"),
+        trend: root.querySelector("#chart-trend"),
+      },
+    };
+    this._bind();
+  }
+
+  _bind() {
+    this.elements.presetButtons.forEach((button) => {
+      button.addEventListener("click", () => this._setPreset(button.dataset.preset, true));
+    });
+    this.elements.refresh?.addEventListener("click", () => this.refresh());
+    for (const input of [this.elements.startDate, this.elements.endDate]) {
+      input?.addEventListener("change", () => this._markCustom());
+    }
+    this.root.addEventListener("click", (event) => {
+      const trigger = event.target.closest("[data-open-detail]");
+      if (!trigger || !this.root.contains(trigger)) return;
+      event.preventDefault();
+      const view = trigger.dataset.openDetail;
+      if (view === "overview") this._showOverview();
+      else this._showDetail(view);
+    });
+    this.root.addEventListener("keydown", (event) => {
+      if (!["Enter", " "].includes(event.key)) return;
+      const trigger = event.target.closest(".kpi-card.is-clickable[data-open-detail]");
+      if (!trigger) return;
+      event.preventDefault();
+      this._showDetail(trigger.dataset.openDetail);
+    });
+  }
+
+  _markCustom() {
+    this.elements.presetButtons.forEach((button) => {
+      button.classList.toggle("active", button.dataset.preset === "自定义");
+    });
+  }
+
+  _setPreset(name, refresh = false) {
+    const today = new Date();
+    let start = today;
+    let end = today;
+    if (name === "昨日") {
+      start = end = addDays(today, -1);
+    } else if (name === "近7天") {
+      start = addDays(today, -6);
+    } else if (name === "近30天") {
+      start = addDays(today, -29);
+    } else if (name === "自定义") {
+      this._markCustom();
+      return;
+    }
+    this.elements.startDate.value = formatIsoDate(start);
+    this.elements.endDate.value = formatIsoDate(end);
+    this.elements.presetButtons.forEach((button) => {
+      button.classList.toggle("active", button.dataset.preset === name);
+    });
+    if (refresh) this.refresh();
+  }
+
+  async ensureLoaded() {
+    if (this.loaded) return;
+    if (!this.elements.startDate.value) this._setPreset("近7天", false);
+    if (!this.optionsLoaded) await this._loadOptions();
+    await this.refresh();
+  }
+
+  async _loadOptions() {
+    try {
+      const options = await api.get("/api/ui/dashboard/statistics/options");
+      this._populate(this.elements.process, options.process_codes || []);
+      this._populate(this.elements.component, options.component_codes || []);
+      this._populate(
+        this.elements.step,
+        (options.steps || []).map((item) => ({
+          value: item.step_no,
+          label: `${item.step_no} · ${item.step_name || ""}`.replace(/ ·$/, ""),
+        })),
+      );
+      this._populate(
+        this.elements.device,
+        (options.devices || []).map((item) => ({
+          value: item.device_code,
+          label: `${item.device_name || item.device_code} (${item.device_code})`,
+        })),
+      );
+      this.optionsLoaded = true;
+    } catch (error) {
+      this.onError?.(`读取统计筛选项失败：${error.message || error}`);
+    }
+  }
+
+  _populate(select, items) {
+    if (!select) return;
+    select.innerHTML = '<option value="">全部</option>' + items.map((item) => {
+      if (typeof item === "string") return `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`;
+      return `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`;
+    }).join("");
+  }
+
+  _filters() {
+    return {
+      start: this.elements.startDate.value,
+      end: this.elements.endDate.value,
+      process_code: this.elements.process.value || null,
+      component_code: this.elements.component.value || null,
+      step_no: this.elements.step.value || null,
+      device_code: this.elements.device.value || null,
+    };
+  }
+
+  async refresh() {
+    const filters = this._filters();
+    if (!filters.start || !filters.end) {
+      this.onError?.("请选择统计开始日期和结束日期");
+      return;
+    }
+    if (filters.end < filters.start) {
+      this.onError?.("结束日期不能早于开始日期");
+      return;
+    }
+    const requestId = ++this.requestId;
+    this.loading = true;
+    this.elements.refresh?.setAttribute("disabled", "disabled");
+    this.elements.meta.textContent = "正在加载统计数据...";
+    try {
+      const stats = await api.get("/api/ui/dashboard/statistics", {
+        monthly_start_year: Number(filters.start.slice(0, 4)),
+        monthly_end_year: Number(filters.end.slice(0, 4)),
+        daily_start_date: filters.start,
+        daily_end_date: filters.end,
+        hourly_date: filters.end,
+        process_code: filters.process_code,
+        component_code: filters.component_code,
+        step_no: filters.step_no,
+        device_code: filters.device_code,
+      });
+      if (requestId !== this.requestId) return;
+      this.loaded = true;
+      this.stats = stats || {};
+      this.filters = filters;
+      this.elements.meta.textContent = `${filters.start} 至 ${filters.end} · 数据刷新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+      if (this.currentView === "overview") this._showOverview();
+      else this._showDetail(this.currentView);
+    } catch (error) {
+      if (requestId === this.requestId) {
+        this.elements.meta.textContent = "统计数据加载失败";
+        this.onError?.(`读取统计数据失败：${error.message || error}`);
+      }
+    } finally {
+      if (requestId === this.requestId) {
+        this.loading = false;
+        this.elements.refresh?.removeAttribute("disabled");
+      }
+    }
+  }
+
+  _showOverview() {
+    this.currentView = "overview";
+    if (this.elements.detail) {
+      disposeChartsIn(this.elements.detail);
+      this.elements.detail.innerHTML = "";
+      this.elements.detail.hidden = true;
+    }
+    if (this.elements.overview) this.elements.overview.hidden = false;
+    this._renderOverview(this.stats);
+    window.requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  }
+
+  _showDetail(view) {
+    if (!DETAIL_TITLES[view] || !this.loaded) return;
+    this.currentView = view;
+    this.elements.overview.hidden = true;
+    this.elements.detail.hidden = false;
+    disposeChartsIn(this.elements.detail);
+    this._renderDetail(view, this.stats);
+    window.requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  }
+
+  _renderOverview(stats) {
+    const metrics = stats.range_metrics || {};
+    const target = Number(stats.target_yield || 0);
+    this.elements.kpis.innerHTML = `
+      <div class="kpi-card is-clickable" data-open-detail="production" role="button" tabindex="0"><span class="kpi-card__label">总生产数</span><strong class="kpi-card__value">${formatInt(metrics.production)}</strong><span class="kpi-card__hint">区间内最终测试报告 · 查看详情</span></div>
+      <div class="kpi-card is-clickable" data-open-detail="pass" role="button" tabindex="0"><span class="kpi-card__label">合格数量</span><strong class="kpi-card__value text-success">${formatInt(metrics.pass_count)}</strong><span class="kpi-card__hint">通过最终报告 · 查看详情</span></div>
+      <div class="kpi-card is-clickable" data-open-detail="fail" role="button" tabindex="0"><span class="kpi-card__label">不良数量</span><strong class="kpi-card__value text-danger">${formatInt(metrics.fail_count)}</strong><span class="kpi-card__hint">失败最终报告 · 查看详情</span></div>
+      <div class="kpi-card"><span class="kpi-card__label">合格率</span><strong class="kpi-card__value">${percent(metrics)}</strong><span class="kpi-card__hint">目标 ${formatPercent(target)}</span></div>`;
+    renderStatisticsCharts(this.elements.charts, stats);
+  }
+
+  _detailHeader(view) {
+    return `
+      <div class="detail-head">
+        <div>
+          <button class="btn small" type="button" data-open-detail="overview">← 返回生产总览</button>
+          <h2>${escapeHtml(DETAIL_TITLES[view])}</h2>
+          <p>MES 生产总览 / ${escapeHtml(DETAIL_TITLES[view])} · ${escapeHtml(this.elements.meta.textContent)}</p>
+        </div>
+      </div>`;
+  }
+
+  _renderDetail(view, stats) {
+    const renderers = {
+      production: () => this._renderProductionDetail(stats),
+      pass: () => this._renderPassDetail(stats),
+      fail: () => this._renderFailDetail(stats),
+      products: () => this._renderProductsDetail(stats),
+      devices: () => this._renderDevicesDetail(stats),
+      failures: () => this._renderFailuresDetail(stats),
+    };
+    this.elements.detail.innerHTML = this._detailHeader(view) + renderers[view]();
+    this._renderDetailCharts(view, stats);
+    this._renderDetailTable(view, stats);
+  }
+
+  _deviceRows(stats) {
+    return [...(stats.devices || [])].sort(
+      (a, b) => Number(b?.range?.production || 0) - Number(a?.range?.production || 0),
+    );
+  }
+
+  _productRows(stats) {
+    return [...(stats.products || [])].sort(
+      (a, b) => Number(b?.range?.production || 0) - Number(a?.range?.production || 0),
+    );
+  }
+
+  _renderProductionDetail(stats) {
+    const metrics = stats.range_metrics || {};
+    const devices = this._deviceRows(stats);
+    const products = this._productRows(stats);
+    const daily = stats.daily || [];
+    const dailyCount = Math.max(daily.length, 1);
+    const cards = metricCards([
+      { label: "总生产数量", value: formatInt(metrics.production), hint: "最终报告去重" },
+      { label: "涉及产品型号", value: formatInt(products.length), hint: "区间内有报告" },
+      { label: "涉及设备", value: formatInt(devices.length), hint: "区间内有报告" },
+      { label: "日均生产数量", value: formatInt(Number(metrics.production || 0) / dailyCount), hint: "按有数据天数均摊" },
+    ]);
+    return `
+      <div class="stats-kpi-grid">${cards}</div>
+      ${chartPanel("每日生产数量趋势", "按日期汇总最终报告", "detail-chart-production-daily", "chart-lg")}
+      <div class="detail-chart-grid">
+        ${chartPanel("各设备生产数量", "产量从高到低", "detail-chart-production-device")}
+        ${chartPanel("各产品型号生产数量", "产量从高到低", "detail-chart-production-product")}
+      </div>
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>生产数量明细</h3><p>设备 × 产品型号</p></div></div><div id="detail-table"></div></section>`;
+  }
+
+  _renderPassDetail(stats) {
+    const metrics = stats.range_metrics || {};
+    const cards = metricCards([
+      { label: "合格总数", value: formatInt(metrics.pass_count), hint: "最终报告通过" },
+      { label: "合格率", value: percent(metrics), hint: "合格数 / 总生产数" },
+      { label: "生产总数", value: formatInt(metrics.production), hint: "最终报告去重" },
+      { label: "不良数量", value: formatInt(metrics.fail_count), hint: "失败最终报告" },
+    ]);
+    return `
+      <div class="stats-kpi-grid">${cards}</div>
+      ${chartPanel("每日合格数量趋势", "按日期汇总合格最终报告", "detail-chart-pass-daily", "chart-lg")}
+      <div class="detail-chart-grid">
+        ${chartPanel("各设备合格数量排行", "按合格数量从高到低", "detail-chart-pass-device")}
+        ${chartPanel("各产品型号合格数量排行", "按合格数量从高到低", "detail-chart-pass-product")}
+      </div>
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>合格数量明细</h3><p>按设备统计</p></div></div><div id="detail-table"></div></section>`;
+  }
+
+  _renderFailDetail(stats) {
+    const metrics = stats.range_metrics || {};
+    const failures = stats.failures || [];
+    const failRate = Number(metrics.production || 0) ? Number(metrics.fail_count || 0) / Number(metrics.production) * 100 : 0;
+    const cards = metricCards([
+      { label: "不良总数", value: formatInt(metrics.fail_count), hint: "失败最终报告" },
+      { label: "不良率", value: formatPercent(failRate, 2), hint: "不良数 / 总生产数" },
+      { label: "涉及设备", value: formatInt((stats.failure_by_device || []).length), hint: "有不良记录的设备" },
+      { label: "主要不良原因", value: String(failures[0]?.reason || "--"), hint: "最高频失败步骤" },
+    ]);
+    return `
+      <div class="stats-kpi-grid">${cards}</div>
+      ${chartPanel("每日不良数量趋势", "按日期汇总失败最终报告", "detail-chart-fail-daily", "chart-lg")}
+      <div class="detail-chart-grid">
+        ${chartPanel("各设备不良数量排行", "按失败数量从高到低", "detail-chart-fail-device")}
+        ${chartPanel("各产品型号不良数量排行", "按失败数量从高到低", "detail-chart-fail-product")}
+      </div>
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>不良数量明细</h3><p>失败记录与失败步骤</p></div></div><div id="detail-table"></div></section>`;
+  }
+
+  _renderProductsDetail(stats) {
+    const metrics = stats.range_metrics || {};
+    const products = this._productRows(stats);
+    const top = products[0];
+    const topProduction = Number(top?.range?.production || 0);
+    const avg = products.length ? Number(metrics.production || 0) / products.length : 0;
+    const cards = metricCards([
+      { label: "产品型号数", value: formatInt(products.length), hint: "区间内有报告" },
+      { label: "产量最高型号", value: String(top?.component_code || "--"), hint: `产量 ${formatInt(topProduction)}` },
+      { label: "总生产数量", value: formatInt(metrics.production), hint: "最终报告去重" },
+      { label: "平均每型号产量", value: formatInt(avg), hint: "总生产数 / 型号数" },
+    ]);
+    return `
+      <div class="stats-kpi-grid">${cards}</div>
+      <div class="detail-chart-grid">
+        ${chartPanel("产品型号占比", "按最终报告产量", "detail-chart-products-pie")}
+        ${chartPanel("产品型号产量", "按产量从高到低", "detail-chart-products-bar")}
+      </div>
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>产品型号统计</h3><p>产量、合格与不良</p></div></div><div id="detail-table"></div></section>`;
+  }
+
+  _renderDevicesDetail(stats) {
+    const metrics = stats.range_metrics || {};
+    const devices = this._deviceRows(stats);
+    const top = devices[0];
+    const avg = devices.length ? Number(metrics.production || 0) / devices.length : 0;
+    const cards = metricCards([
+      { label: "设备总数", value: formatInt(devices.length), hint: "区间内有报告" },
+      { label: "总生产数量", value: formatInt(metrics.production), hint: "最终报告去重" },
+      { label: "最高产量设备", value: String(top?.device_name || top?.device_code || "--"), hint: `产量 ${formatInt(top?.range?.production || 0)}` },
+      { label: "平均设备产量", value: formatInt(avg), hint: "总生产数 / 设备数" },
+    ]);
+    return `
+      <div class="stats-kpi-grid">${cards}</div>
+      ${chartPanel("各设备产量排行", "按产量从高到低", "detail-chart-devices-bar", "chart-lg")}
+      ${chartPanel("各设备每日产量趋势", "按设备对比每日产量", "detail-chart-devices-trend", "chart-lg")}
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>设备产量统计</h3><p>产量、合格与不良</p></div></div><div id="detail-table"></div></section>`;
+  }
+
+  _renderFailuresDetail(stats) {
+    const metrics = stats.range_metrics || {};
+    const failures = stats.failures || [];
+    const failRate = Number(metrics.production || 0) ? Number(metrics.fail_count || 0) / Number(metrics.production) * 100 : 0;
+    const cards = metricCards([
+      { label: "不良总数量", value: formatInt(metrics.fail_count), hint: "失败最终报告" },
+      { label: "不良原因种类", value: formatInt(failures.length), hint: "失败步骤种类" },
+      { label: "最高频原因", value: String(failures[0]?.reason || "--"), hint: `次数 ${formatInt(failures[0]?.count || 0)}` },
+      { label: "不良率", value: formatPercent(failRate, 2), hint: "不良数 / 总生产数" },
+    ]);
+    return `
+      <div class="stats-kpi-grid">${cards}</div>
+      <div class="detail-chart-grid">
+        ${chartPanel("不良原因数量排行", "失败步骤 TOP 8", "detail-chart-failures-bar")}
+        ${chartPanel("不良原因占比", "失败步骤分布", "detail-chart-failures-pie")}
+      </div>
+      ${chartPanel("不同设备的不良数量", "按设备失败数量", "detail-chart-failures-device", "chart-lg")}
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>不良原因记录</h3><p>失败记录与失败步骤</p></div></div><div id="detail-table"></div></section>`;
+  }
+
+  _renderDetailCharts(view, stats) {
+    const detail = this.elements.detail;
+    const daily = stats.daily || [];
+    const devices = this._deviceRows(stats);
+    const products = this._productRows(stats);
+    if (view === "production") {
+      renderLineChart(detail.querySelector("#detail-chart-production-daily"), daily, [["production", "生产数量", "#2563eb"]], "暂无生产趋势数据");
+      renderHorizontalBar(detail.querySelector("#detail-chart-production-device"), devices.map((row) => row.device_name || row.device_code || ""), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无设备产量数据");
+      renderHorizontalBar(detail.querySelector("#detail-chart-production-product"), products.map((row) => row.component_code || ""), products.map((row) => Number(row?.range?.production || 0)), "#60a5fa", "暂无产品产量数据");
+    } else if (view === "pass") {
+      renderLineChart(detail.querySelector("#detail-chart-pass-daily"), daily, [["pass_count", "合格数量", "#16a34a"]], "暂无合格趋势数据");
+      const sortedDevices = [...devices].sort((a, b) => Number(b?.range?.pass_count || 0) - Number(a?.range?.pass_count || 0));
+      const sortedProducts = [...products].sort((a, b) => Number(b?.range?.pass_count || 0) - Number(a?.range?.pass_count || 0));
+      renderHorizontalBar(detail.querySelector("#detail-chart-pass-device"), sortedDevices.map((row) => row.device_name || row.device_code || ""), sortedDevices.map((row) => Number(row?.range?.pass_count || 0)), "#16a34a", "暂无设备合格数据");
+      renderHorizontalBar(detail.querySelector("#detail-chart-pass-product"), sortedProducts.map((row) => row.component_code || ""), sortedProducts.map((row) => Number(row?.range?.pass_count || 0)), "#4ade80", "暂无产品合格数据");
+    } else if (view === "fail") {
+      renderLineChart(detail.querySelector("#detail-chart-fail-daily"), daily, [["fail_count", "不良数量", "#dc2626"]], "暂无不良趋势数据");
+      const failureDevices = stats.failure_by_device || [];
+      renderHorizontalBar(detail.querySelector("#detail-chart-fail-device"), failureDevices.map((row) => row.device_code || ""), failureDevices.map((row) => Number(row.fail_count || 0)), "#dc2626", "暂无设备不良数据");
+      const failedProducts = [...products].sort((a, b) => Number(b?.range?.fail_count || 0) - Number(a?.range?.fail_count || 0));
+      renderHorizontalBar(detail.querySelector("#detail-chart-fail-product"), failedProducts.map((row) => row.component_code || ""), failedProducts.map((row) => Number(row?.range?.fail_count || 0)), "#f87171", "暂无产品不良数据");
+    } else if (view === "products") {
+      renderPieChart(detail.querySelector("#detail-chart-products-pie"), products.map((row) => row.component_code || ""), products.map((row) => Number(row?.range?.production || 0)), "暂无产品产量数据");
+      renderHorizontalBar(detail.querySelector("#detail-chart-products-bar"), products.map((row) => row.component_code || ""), products.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无产品产量数据");
+    } else if (view === "devices") {
+      renderHorizontalBar(detail.querySelector("#detail-chart-devices-bar"), devices.map((row) => row.device_name || row.device_code || ""), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无设备产量数据");
+      const labels = [];
+      const seen = new Set();
+      for (const device of devices) {
+        for (const item of device.daily || []) {
+          const label = String(item.label || "");
+          if (label && !seen.has(label)) { seen.add(label); labels.push(label); }
+        }
+      }
+      const series = devices.map((device) => {
+        const byLabel = new Map((device.daily || []).map((item) => [String(item.label || ""), Number(item.production || 0)]));
+        return { name: device.device_name || device.device_code || "", values: labels.map((label) => byLabel.get(label) || 0) };
+      });
+      renderMultiLineChart(detail.querySelector("#detail-chart-devices-trend"), labels, series, "暂无设备每日产量数据");
+    } else if (view === "failures") {
+      const failures = stats.failures || [];
+      renderHorizontalBar(detail.querySelector("#detail-chart-failures-bar"), failures.slice(0, 8).map((row) => row.reason || ""), failures.slice(0, 8).map((row) => Number(row.count || 0)), "#f59e0b", "暂无不良原因数据");
+      renderPieChart(detail.querySelector("#detail-chart-failures-pie"), failures.map((row) => row.reason || ""), failures.map((row) => Number(row.count || 0)), "暂无不良原因数据");
+      const failureDevices = stats.failure_by_device || [];
+      renderHorizontalBar(detail.querySelector("#detail-chart-failures-device"), failureDevices.map((row) => row.device_code || ""), failureDevices.map((row) => Number(row.fail_count || 0)), "#fb923c", "暂无设备不良数据");
+    }
+  }
+
+  _renderDetailTable(view, stats) {
+    const container = this.elements.detail.querySelector("#detail-table");
+    const devices = this._deviceRows(stats);
+    const products = this._productRows(stats);
+    const failureColumns = [
+      { key: "time", label: "时间" },
+      { key: "device_code", label: "设备" },
+      { key: "component_code", label: "产品型号" },
+      { key: "barcode", label: "工件条码" },
+      { key: "test_item", label: "失败步骤" },
+    ];
+    const deviceColumns = [
+      { key: "device", label: "设备" },
+      { key: "production", label: "生产数", format: (value) => formatInt(value) },
+      { key: "pass_count", label: "合格数", format: (value) => formatInt(value) },
+      { key: "fail_count", label: "不良数", format: (value) => formatInt(value) },
+      { key: "yield_rate", label: "合格率", format: (value) => formatPercent(value, 2) },
+    ];
+    const productColumns = [
+      { key: "component_code", label: "产品型号" },
+      { key: "production", label: "生产数", format: (value) => formatInt(value) },
+      { key: "pass_count", label: "合格数", format: (value) => formatInt(value) },
+      { key: "fail_count", label: "不良数", format: (value) => formatInt(value) },
+      { key: "yield_rate", label: "合格率", format: (value) => formatPercent(value, 2) },
+    ];
+    if (view === "production") {
+      renderDataTable(container, {
+        columns: [
+          { key: "device_name", label: "设备" },
+          { key: "component_code", label: "产品型号" },
+          { key: "production", label: "生产数", format: (value) => formatInt(value) },
+          { key: "pass_count", label: "合格数", format: (value) => formatInt(value) },
+          { key: "fail_count", label: "不良数", format: (value) => formatInt(value) },
+          { key: "yield_rate", label: "合格率", format: (value) => formatPercent(value, 2) },
+        ],
+        rows: stats.production_rows || [],
+        filename: "总生产数明细",
+      });
+    } else if (view === "pass") {
+      renderDataTable(container, {
+        columns: deviceColumns,
+        rows: devices.map((row) => ({ device: row.device_name || row.device_code || "", ...(row.range || {}) })),
+        filename: "合格数量明细",
+      });
+    } else if (view === "fail") {
+      renderDataTable(container, { columns: failureColumns, rows: stats.failure_records || [], filename: "不良数量明细" });
+    } else if (view === "products") {
+      renderDataTable(container, {
+        columns: productColumns,
+        rows: products.map((row) => ({ component_code: row.component_code || "", ...(row.range || {}) })),
+        filename: "产品型号统计",
+      });
+    } else if (view === "devices") {
+      renderDataTable(container, {
+        columns: deviceColumns,
+        rows: devices.map((row) => ({ device: row.device_name || row.device_code || "", ...(row.range || {}) })),
+        filename: "设备产量统计",
+      });
+    } else if (view === "failures") {
+      renderDataTable(container, { columns: failureColumns, rows: stats.failure_records || [], filename: "不良原因记录" });
+    }
+  }
+
+  invalidate(topics = []) {
+    if (!this.loaded) return;
+    if (topics.includes("statistics") || topics.includes("metrics")) this.debouncedRefresh();
+  }
+
+  dispose() {
+    disposeChartsIn(this.root);
+  }
+}

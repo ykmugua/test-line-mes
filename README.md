@@ -1,0 +1,236 @@
+# 旁路式小型 MES
+
+设备乙方内部使用的轻量 MES 工具，聚焦产线测试数据、程序下发、工序联锁、产品流转与开放性变量。不对接甲方 MES，不处理工单、BOM、物料、排产或完整登录权限。
+
+---
+
+## 1. 当前功能
+
+| 模块 | 说明 |
+| --- | --- |
+| 测试数据看板 | 原生 Web 看板（FastAPI 同源托管）：卡片四视图、卡片拖拽排序、全屏、工序汇总、统计总览与 6 个详情钻取、表格 CSV 下载、WebSocket 实时刷新；另含登录与管理员账号管理 |
+| 工位操作台 | 原生 Web：工件入站（配置进度、载具载荷仓位、空仓位补位、入站草稿跨页面保留）、在制与载具查看、工件解绑/工件释放、无载具工件下线、载具解绑、扫码/批量解锁；按产品型号 + 工序校验载具型号 |
+| 产品查询 | 原生 Web：工件流转追溯、测试履历、测试报告查询；选中测试记录或测试报告后按模板下载 CSV |
+| 工艺与资源 | 原生 Web：7 个标签页维护工艺、工序、程序、组件、设备、针床、载具；工艺含路线与工序资源，程序支持发布版本、版本说明编辑与停用/删除，其余资源支持模板新建 |
+| 开放性变量 | 原生 Web：三层变量树、变量定义、JSON 值编辑、层级视图与接口示例 |
+| 设备接口 | 程序拉取/下载、程序状态上报、V1.4 整单测试上报、放行查询、变量读写、设备开启状态查询 |
+
+技术栈：Python 3.14、FastAPI、原生 HTML/CSS/JavaScript、ECharts、SQLAlchemy Core、SQLite。所有页面由 FastAPI 同源托管。
+
+如果你是第一次了解项目，建议先读 [文档总索引](docs/README.md)，再按顺序阅读 [项目了解路线图](docs/guides/PROJECT_ONBOARDING.md) 和 [代码详解](docs/guides/CODEBASE_GUIDE.md)。
+正式架构决策集中在 [docs/adr/](docs/adr/README.md)，新决策按递增编号写入并更新索引；设备端对接接口见 [设备端 API 文档](docs/protocols/设备端API文档.md)。
+
+---
+
+## 2. 快速开始
+
+前置：Python ≥ 3.14、uv。
+
+```powershell
+cd E:\personal\xqk\my-mini-mes-python
+
+# 安装依赖
+uv sync
+
+# 清空并重建演示数据
+.\.venv\Scripts\python.exe -m py_server.seed --reset --demo
+
+# 启动接口与原生 Web 页面
+.\scripts\start_all.ps1
+
+# 一键停止服务
+.\scripts\stop_all.ps1
+```
+
+访问：
+
+- 原生 Web 看板：<http://127.0.0.1:8000/dashboard/>
+- 原生工位操作台：<http://127.0.0.1:8000/workbench/>
+- 原生产品查询：<http://127.0.0.1:8000/product-query/>
+- 原生工艺与资源：<http://127.0.0.1:8000/process-resources/>
+- 原生开放性变量：<http://127.0.0.1:8000/variables/>
+- Swagger：<http://127.0.0.1:8000/docs>
+- 健康检查：<http://127.0.0.1:8000/health>
+
+原生 Web 页面由 FastAPI 直接托管静态文件，不依赖外网 CDN，看板使用本地 ECharts 与 WebSocket `/ws/dashboard`。
+
+---
+
+## 3. 目录结构
+
+```text
+my-mini-mes-python/
+├─ src/py_server/
+│  ├─ api/                  # FastAPI app、schemas、routers 与离线 Swagger 静态资源
+│  ├─ application/          # 多步业务用例：上报、解锁、入站、程序状态
+│  ├─ domain/               # 纯业务规则：可信性、联锁、工件状态
+│  ├─ repositories/         # SQL 与数据库访问；active_product_repo 维护当前在制表
+│  ├─ web_ui/               # 原生 HTML/CSS/JS 前端；FastAPI 同源托管
+│  │  ├─ dashboard/         # 测试数据看板、卡片/统计/监控管理
+│  │  ├─ workbench/         # 工位操作台：入站扫描、在制载具、工件解锁
+│  │  ├─ product-query/     # 工件流转追溯、测试履历、测试报告查询
+│  │  ├─ process-resources/ # 工艺、工序、程序、组件、设备、针床、载具
+│  │  ├─ variables/         # 开放性变量、JSON 层级视图、接口示例
+│  │  └─ shared/            # API、表格、模态框、账号与通用样式
+│  ├─ config.py             # 配置与路径
+│  ├─ engine.py             # SQLAlchemy Engine 与表定义
+│  ├─ db.py                 # 时间工具与初始化入口
+│  ├─ services/             # 业务入口包
+│  │  ├─ common.py          # 异常、连接与输入清洗
+│  │  ├─ programs.py        # 程序与版本
+│  │  ├─ operations.py      # 测试、联锁与锁定
+│  │  ├─ dashboard.py       # 设备状态与看板
+│  │  ├─ variables.py       # 开放变量
+│  │  ├─ workpieces.py      # 工件与产品查询
+│  │  ├─ workbench.py       # 工位配方与入站
+│  │  └─ flows.py           # 解绑、下线与结束在制
+│  └─ seed.py               # 演示数据初始化
+├─ data/                    # 运行期数据，已 gitignore
+├─ docs/                    # 文档总索引与分类资料
+│  ├─ README.md             # 文档导航
+│  ├─ GLOSSARY.md           # 业务术语表
+│  ├─ guides/               # 入门路线与代码详解
+│  ├─ adr/                  # 正式架构决策与索引
+│  ├─ database/             # 统一库设计与表约定
+│  ├─ protocols/            # 设备接口与上传协议
+│  └─ report-csv/           # 报告 CSV 模板协议与示例
+├─ scripts/                 # 启动脚本
+└─ tests/                   # 接口、业务规则、架构与原生 Web UI 测试
+```
+
+---
+
+## 4. 架构与数据流
+
+```text
+设备 ──HTTP/JSON──▶ FastAPI :8000
+                     │ routers/device：设备接口
+                     │ routers/ui：界面接口
+                     │ routers/common：双方共用接口
+                     │ services/application：校验与用例编排
+                     │ domain：纯业务规则
+                     └ repositories：SQL、SQLite 访问
+
+浏览器 ──HTTP/WebSocket──▶ FastAPI :8000（同源托管 web_ui）
+```
+
+约束：
+
+- `domain/` 不依赖 FastAPI、SQLAlchemy 或 sqlite3，只保留程序可信、联锁放行、工件状态机三块纯规则；新增流程卡控默认放 services/application。
+- `repositories/` 是唯一允许写 SQL 的目录。
+- `web_ui/` 只通过同源 HTTP/WebSocket 访问 FastAPI。
+- 所有业务数据统一存储在 `data/mes.db` 一个 SQLite 数据库中，按 MES 主数据、Flow 流转、Test 测试三个逻辑模块组织，并包含账号、变量、心跳和看板配置等运行表。
+
+---
+
+## 5. 数据与数据库
+
+运行期数据在 `data/`：
+
+| 文件 | 用途 |
+| --- | --- |
+| `mes.db` | 单一统一库：主数据、Flow 流转、Test 测试、变量与设备状态 |
+| `flow_workpieces` / `flow_active_components` / `flow_product_overview` / `flow_product_route_logs` / `flow_product_lock_logs` | Flow 流转模块：工件档案、当前在制、流转快照、流转事件与锁定审计 |
+| `test_records` / `test_record_details` | Test 测试模块：测试报告主表与测试步骤明细 |
+| `programs/` | 程序文件静态目录 |
+
+新版设计不再使用按工序分库或按工序分表；所有报告写入 `test_records`，明细写入 `test_record_details`。SQLite 使用 WAL；清理或迁移数据时需先停止 8000 服务。
+
+重建演示数据：
+
+```powershell
+.\.venv\Scripts\python.exe -m py_server.seed --reset --demo
+```
+
+该命令会清空并重建统一库，生成一批规则一致的演示数据：主数据、程序版本、前道规则、变量、测试报告、测试明细、工件状态和产品流转记录。
+
+---
+
+## 6. 主要接口
+
+Swagger 文档见 `/docs`。常用接口：
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/health` | 健康检查 |
+| GET | `/api/program` | 拉取程序元数据与下载地址 |
+| GET | `/programs/{filename}` | 下载程序压缩包 |
+| POST | `/api/program/status` | 上报程序版本/manifestHash/自检结果 |
+| POST | `/api/v1/test-results` | V1.4 整单测试上报（机台主接口） |
+| GET | `/api/ui/interlock-check` | 工件放行判定 |
+| GET | `/api/open-variables/query` | 按点分路径查询开放变量 |
+| PATCH | `/api/open-variables/update` | 批量设置/删除开放变量 |
+| GET | `/api/device/enable` | 查询设备是否开启 |
+
+设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、放行判定、V1.4 报告上传、变量读写、设备开启状态查询。UI 接口不提供给设备端使用。
+| GET | `/api/ui/master` | 页面主数据快照 |
+| GET | `/api/ui/product/flow-overview` | 工件流转查询 |
+| GET | `/api/ui/product/report-query` | 测试报告查询（单库 + step_no 筛选） |
+| GET | `/api/ui/product/report-details` | 报告明细 |
+| GET | `/api/ui/workbench/recipe` | 工位操作台工艺与载具规则 |
+| POST | `/api/ui/workbench/inbound` | 手动入站 |
+| POST | `/api/ui/workbench/workpiece-downline` | 无载具工件下线 |
+| POST | `/api/ui/workbench/workpiece-release` | 单个工件释放（解绑） |
+| POST | `/api/ui/workbench/tray-unbind` | 载具解绑 |
+
+V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
+
+上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照。只有最终报告（`isfinalreport=true`）才推进工序。
+
+---
+
+## 7. 关键业务规则
+
+- 设备可信：有绑定、上报版本一致、SHA256 一致、自检未失败。
+- 不可信测试结果会写入，但不计入可信合格率，并锁定工件。
+- FAIL 会锁定工件；人工解锁必须填写原因并勾选确认，且写入 `flow_product_lock_logs`。
+- 放行顺序：设备程序可信 → 工件未锁定 → 非 FAIL → 人工放行 → 前道设备均有可信 PASS。
+- 产品托盘码：测试报告不保存载具字段；当前绑定载具在工位操作台“当前已绑定载具”和载具解绑页展示。
+- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `flow_active_components` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
+- 工位入站按产品型号 + 工序校验允许载具型号。
+- 当前产线占用以 `flow_active_components` 为准，历史流转以 `flow_product_route_logs` 为准，测试报告始终在 `test_records`。
+
+---
+
+## 8. 配置
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `MES_DATA_DIR` | `<项目>/data` | 数据目录 |
+| `MES_DB_PATH` | `<data>/mes.db` | 主库 |
+| `MES_PROGRAM_DIR` | `<data>/programs` | 程序目录 |
+| `MES_API_PORT` | `8000` | 接口端口 |
+| `MES_API_PUBLIC_BASE` | `http://<本机内网IP>:8000` | 设备可访问地址，用于程序下载 URL |
+| `MES_TEST_REPORT_CSV_TEMPLATE_DIR` | `<项目>/data/db_to_csv_template` | 测试报告 CSV 模板目录 |
+| `MES_UPLOAD_TEST_DATA_FORMAT_PATH` | `<项目>/docs/protocols/mesUploadTestDataFormat.json` | 演示测试上报格式模板 |
+| `MES_TZ` | `Asia/Shanghai` | 业务时区 |
+
+---
+
+## 9. 测试与验收
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+默认使用 `pytest-xdist` 启动 6 个测试进程；当前机器全量耗时约 `27s`，顺序执行约 `84s`。需要单进程调试时运行：
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -n 0
+```
+
+当前测试覆盖：接口边界、V1.4 上报、可信性/联锁/解锁、产品查询、报告与履历 CSV 导出、时间运算、工艺与资源、工位操作台、原生 Web 看板/工位操作台/产品查询/工艺与资源/开放性变量静态托管、WebSocket、离线 ECharts、账号管理、CSV 模板导出与架构约束。
+
+---
+
+## 10. 常见问题
+
+**页面提示接口超时或显示旧数据？** 确认 8000 服务正常，并刷新原生 Web 页面。
+
+**测试报告查询不到工序数据？** 统一库后工序来源保存在 `test_records.step_no`，确认报告主表存在对应数据。
+
+**怎样新增测试报告 CSV 格式？** 把一个 `*.csv` 模板放入 `data/db_to_csv_template/`，即可在测试报告查询或测试履历中选中记录后的“CSV模板”下拉框中选择。占位符、字段和转换规则见 `docs/report-csv/database-to-csv-protocol.md`；也可用 `MES_TEST_REPORT_CSV_TEMPLATE_DIR` 指向其他目录。
+
+**数据库清理后页面为空？** 运行 `python -m py_server.seed --reset --demo` 重建演示数据，并重启 API 服务。
+
+**修改代码后页面没变化？** 原生 Web 静态资源刷新即可；新增 FastAPI 路由或静态挂载后需要重启 8000。

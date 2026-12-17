@@ -127,11 +127,14 @@ def test_acceptance_5_dashboard_excludes_untrusted(client, bench):
     assert snapshot["trusted_total"] == 3
     assert snapshot["untrusted"] == 0
     assert snapshot["yield"] == 1.0  # 合格率只统计可信数据
-    assert [item["device_id"] for item in snapshot["by_device"]] == ["TEST-01"]
+    assert [item["device_id"] for item in snapshot["by_device"]] == ["TEST-01", "TEST-02"]
+    assert next(
+        item for item in snapshot["by_device"] if item["device_id"] == "TEST-02"
+    )["total"] == 1
 
     d1 = services.dashboard_snapshot("TEST-01")
-    assert d1["total"] == 3
-    assert d1["trusted_total"] == 3
+    assert d1["total"] == 2
+    assert d1["trusted_total"] == 2
     assert d1["untrusted"] == 0
     assert d1["yield"] == 1.0
 
@@ -163,8 +166,9 @@ def test_acceptance_7_duplicate_report_is_rejected(client, bench):
             "barcode": "W1",
             "componentcode": "P-1001",
             "devicecode": "TEST-01",
-            "fixturecode": "/",
-            "testunit": "1",
+            "stationunit": "1",
+            "fixturecode": "F-NBA-1",
+            "fixtureunit": "1",
             "programname": "TEST_MAIN",
             "programversion": "v1.2.0",
             "testexecutetime": db.to_iso(db.parse_ts(payload_time)),

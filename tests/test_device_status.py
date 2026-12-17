@@ -85,14 +85,13 @@ def test_heartbeat_and_test_start_api(client, monkeypatch, tmp_path):
 
     with with_conn() as conn:
         conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D1','D1',1)"))
-        conn.execute(text("INSERT INTO dashboard_devices (device_id, name, enable, sort_order) VALUES ('D1','D1',1,1)"))
 
     beat = client.post("/api/device/heartbeat", json={"device_id": "D1"})
     assert beat.status_code == 200
-    started = client.post("/api/device/test-start", json={"device_id": "D1", "workpiece": "W1"})
+    started = client.post("/api/device/test-start", json={"device_id": "D1", "stationunit": "1", "workpiece": "W1"})
     assert started.status_code == 200
     assert started.json()["status"] == "测试中"
 
-    status = client.get("/api/ui/stations/D1/status")
+    status = client.get("/api/ui/stations/D1/1/status")
     assert status.status_code == 200
     assert status.json()["status"] == "测试中"

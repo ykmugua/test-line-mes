@@ -5,7 +5,7 @@
 - 文件命名：`NNNN-kebab-case-title.md`
 - 状态：`Accepted`（已接受）、`Superseded`（已被替代）、`Deprecated`（已废弃）
 - 历史编号 `0001` 未保留在当前仓库；为避免破坏既有引用，不重新编号。
-- 新 ADR 从 `0017` 继续递增。
+- 新 ADR 从 `0021` 继续递增。
 
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
@@ -16,7 +16,7 @@
 | [0006](./0006-soft-delete-config-resources.md) | 配置资源软删除边界 | 已接受 |
 | [0007](./0007-program-manifest-hash.md) | 程序内容指纹与下载完整性校验分离 | 已接受 |
 | [0008](./0008-program-and-version-separation.md) | 程序主数据与程序版本分离创建 | 已接受 |
-| [0009](./0009-dashboard-monitor-membership.md) | 监控设备归属工艺资源与看板显示分离 | 已接受 |
+| [0009](./0009-dashboard-monitor-membership.md) | 监控设备归属工艺资源与看板显示分离 | 已被 0018 替代 |
 | [0010](./0010-same-origin-web-ui.md) | FastAPI 同源托管原生 Web UI | 已接受 |
 | [0011](./0011-layered-dependency-boundaries.md) | 分层职责与依赖方向 | 已接受 |
 | [0012](./0012-active-state-vs-history.md) | 当前态与不可变历史分离 | 已接受 |
@@ -24,6 +24,10 @@
 | [0014](./0014-workpiece-release-and-slot-refill.md) | 工件释放、仓位回填与载具解绑边界 | 已接受 |
 | [0015](./0015-uniform-time-format.md) | 对外时间统一表达格式 | 已接受 |
 | [0016](./0016-template-driven-report-csv.md) | 模板驱动的测试报告 CSV 导出 | 已接受 |
+| [0017](./0017-ui-api-path-separation.md) | UI 与 API 目录和访问路径分离 | 已接受 |
+| [0018](./0018-process-scoped-dashboard-devices.md) | 工艺级监控设备显示与面板选择 | 已接受 |
+| [0019](./0019-dashboard-device-proxy-key-snapshots.md) | 看板监控配置的代理键外键与 code 快照 | 已接受 |
+| [0020](./0020-device-station-and-station-fixture-model.md) | 设备多工位、工位治具配置与工位级看板 | 已接受 |
 
 ## 维护约定
 

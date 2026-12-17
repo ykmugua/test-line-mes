@@ -61,8 +61,9 @@ def test_template_renders_report_header_details_and_measure_unit(tmp_path):
         "工艺号:,<process_code>\n"
         "工序号:,<step_no>\n"
         "设备号:,<device_code>\n"
-        "夹具号:,<fixture_code>\n"
-        "测试单元:,<unit_no>\n"
+        "工位号:,<station_no>\n"
+        "治具号:,<fixture_code>\n"
+        "治具单元:,<fixture_unit_no>\n"
         "程序名:,<program_name>\n"
         "程序版本:,<program_version>\n"
         "测试开始时间:,<test_execute_time|/|date:YYYY-MM-DD HH:mm:ss>\n"
@@ -81,8 +82,9 @@ def test_template_renders_report_header_details_and_measure_unit(tmp_path):
         "process_code": "PROC-1",
         "step_no": "S100",
         "device_code": "D100-1",
+        "station_no": 1,
         "fixture_code": "F100-1",
-        "unit_no": 1,
+        "fixture_unit_no": 1,
         "program_name": "Test_MAX_Program",
         "program_version": "v0.0.1",
         "test_execute_time": "2026-12-14 14:30:00",
@@ -122,9 +124,12 @@ def test_template_renders_report_header_details_and_measure_unit(tmp_path):
 
     assert rows[0][:2] == ["产品条码:", "SN001"]
     assert rows[1][:2] == ["组件条码:", "C100"]
-    assert rows[9][:2] == ["测试开始时间:", "2026-12-14 14:30:00"]
-    assert rows[11][:2] == ["测试结果:", "通过"]
-    assert rows[12][:2] == ["是否为最终测试报告:", "是"]
+    assert rows[5][:2] == ["工位号:", "1"]
+    assert rows[6][:2] == ["治具号:", "F100-1"]
+    assert rows[7][:2] == ["治具单元:", "1"]
+    assert rows[10][:2] == ["测试开始时间:", "2026-12-14 14:30:00"]
+    assert rows[12][:2] == ["测试结果:", "通过"]
+    assert rows[13][:2] == ["是否为最终测试报告:", "是"]
     assert rows[detail_header + 1][:9] == [
         "测试温度", "TEMP-1", "pass", "1.10", "0.90", "1.20", "℃", "13:55:35.123", "13:55:37.123",
     ]

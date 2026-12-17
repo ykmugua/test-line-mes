@@ -10,7 +10,8 @@ class WorkpieceCheckInIn(BaseModel):
     """设备扫描产品后的只读进站资格校验请求。"""
 
     barcode: str = Field(min_length=1)
-    station: str = Field(min_length=1)
+    devicecode: str = Field(min_length=1)
+    stationunit: str = Field(min_length=1)
     fixturecode: str = Field(min_length=1)
     traycode: str = Field(min_length=1)
 

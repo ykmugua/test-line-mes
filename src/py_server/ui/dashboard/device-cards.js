@@ -6,19 +6,21 @@ import { disposeChart, renderDeviceMetricsChart } from "./charts.js";
 const VIEWS = ["监控", "统计", "失败详情", "设备控制"];
 const STORAGE_KEY = "mes_dashboard_card_views";
 
+function stationKey(device) {
+  return `${String(device?.device_id || "")}::${Number(device?.station_no || 1)}`;
+}
+
 const STATUS_HINTS = {
   空闲: "等待测试",
   测试中: "测试进行中",
   通过: "最近一次测试通过",
   失败: "最近一次测试失败",
   离线: "心跳超时",
-  禁用: "设备已禁用",
 };
 
 export class DeviceCardsView {
-  constructor(container, { onToggle, onReorder } = {}) {
+  constructor(container, { onReorder } = {}) {
     this.container = container;
-    this.onToggle = onToggle;
     this.onReorder = onReorder;
     this.devices = [];
     this.cards = new Map();
@@ -50,31 +52,31 @@ export class DeviceCardsView {
     this.devices = Array.isArray(devices) ? devices : [];
     if (this.dragging) {
       for (const device of this.devices) {
-        const card = this.cards.get(String(device.device_id || ""));
+        const card = this.cards.get(stationKey(device));
         if (card) this._updateCard(card, device);
       }
       return;
     }
     if (!this.devices.length) {
       this._disposeAllCards();
-      this.container.innerHTML = '<div class="empty-state">当前没有显示的设备，请在监控设备管理中开启看板显示。</div>';
+      this.container.innerHTML = '<div class="empty-state">当前没有显示的设备工位，请在监控设备管理中开启看板显示。</div>';
       return;
     }
 
     this.container.querySelector(":scope > .empty-state")?.remove();
-    const incoming = new Map(this.devices.map((device) => [String(device.device_id || ""), device]));
-    for (const [deviceId, card] of [...this.cards.entries()]) {
-      if (!incoming.has(deviceId)) {
+    const incoming = new Map(this.devices.map((device) => [stationKey(device), device]));
+    for (const [key, card] of [...this.cards.entries()]) {
+      if (!incoming.has(key)) {
         this._disposeCard(card);
         card.root.remove();
-        this.cards.delete(deviceId);
+        this.cards.delete(key);
       }
     }
-    for (const [deviceId, device] of incoming.entries()) {
-      let card = this.cards.get(deviceId);
+    for (const [key, device] of incoming.entries()) {
+      let card = this.cards.get(key);
       if (!card) {
         card = this._createCard(device);
-        this.cards.set(deviceId, card);
+        this.cards.set(key, card);
       }
       this._updateCard(card, device);
       this.container.appendChild(card.root);
@@ -85,6 +87,8 @@ export class DeviceCardsView {
     const root = document.createElement("article");
     root.className = "device-card";
     root.dataset.deviceId = String(device.device_id || "");
+    root.dataset.stationNo = String(Number(device.station_no || 1));
+    root.dataset.stationKey = stationKey(device);
     root.innerHTML = `
       <div class="device-card__head">
         <div class="device-card__identity">
@@ -111,13 +115,12 @@ export class DeviceCardsView {
     const card = {
       root,
       device,
-      view: VIEWS.includes(this.views[String(device.device_id || "")])
-        ? this.views[String(device.device_id || "")]
+      view: VIEWS.includes(this.views[stationKey(device)])
+        ? this.views[stationKey(device)]
         : VIEWS[0],
       bodySignature: null,
       chartEl: null,
       failureLoading: false,
-      controlPending: false,
       refs: {
         dot: root.querySelector(".device-card__dot"),
         name: root.querySelector(".device-card__name"),
@@ -147,7 +150,7 @@ export class DeviceCardsView {
   _setView(card, view) {
     if (!VIEWS.includes(view) || card.view === view) return;
     card.view = view;
-    this._saveView(String(card.device.device_id || ""), view);
+    this._saveView(stationKey(card.device), view);
     card.bodySignature = null;
     this._renderViewButtons(card);
     this._renderCardBody(card, card.device);
@@ -159,7 +162,7 @@ export class DeviceCardsView {
       return;
     }
     this.dragging = true;
-    this.draggedId = String(card.device.device_id || "");
+    this.draggedId = stationKey(card.device);
     card.root.classList.add("is-dragging");
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", this.draggedId);
@@ -170,7 +173,7 @@ export class DeviceCardsView {
     if (!this.dragging) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
-    const targetId = String(card.device.device_id || "");
+    const targetId = stationKey(card.device);
     if (this.draggedId === targetId) return;
     const draggedCard = this.cards.get(this.draggedId);
     if (!draggedCard) return;
@@ -190,7 +193,7 @@ export class DeviceCardsView {
     this.draggedId = null;
     for (const card of this.cards.values()) card.root.classList.remove("is-dragging");
     const orderedIds = [...this.container.querySelectorAll(".device-card")]
-      .map((element) => element.dataset.deviceId)
+      .map((element) => element.dataset.stationKey)
       .filter(Boolean);
     if (orderedIds.length === this.devices.length) this.onReorder?.(orderedIds);
   }
@@ -208,7 +211,10 @@ export class DeviceCardsView {
     const status = String(device.status || "空闲");
     const tone = statusTone(status);
     const name = device.name || device.device_id || "未命名设备";
-    card.refs.name.textContent = name;
+    card.refs.name.textContent = `${name} · 工位 ${Number(device.station_no || 1)}`;
+    card.refs.name.title = device.fixture_models?.length
+      ? `治具型号：${device.fixture_models.join("、")}`
+      : "";
     card.refs.step.textContent = device.step_no
       ? `${device.step_no} ${device.step_name || ""}`.trim()
       : "未分配工序";
@@ -222,7 +228,6 @@ export class DeviceCardsView {
     card.refs.hint.textContent = STATUS_HINTS[status] || "";
     this._renderViewButtons(card);
 
-    if (card.controlPending) return;
     const signature = this._bodySignature(device, card.view);
     if (card.bodySignature !== signature) {
       card.bodySignature = signature;
@@ -238,7 +243,7 @@ export class DeviceCardsView {
       return JSON.stringify(device.metrics || {});
     }
     if (view === "设备控制") {
-      return JSON.stringify({ enable: Boolean(device.enable), pending: false });
+      return "control";
     }
     return "failure";
   }
@@ -256,7 +261,7 @@ export class DeviceCardsView {
     if (card.view === "监控") this._renderMonitorBody(card, device);
     else if (card.view === "统计") this._renderStatsBody(card, device);
     else if (card.view === "失败详情") this._renderFailureBody(card, device);
-    else this._renderControlBody(card, device);
+    else this._renderControlBody(card);
   }
 
   _renderMonitorBody(card, device) {
@@ -264,9 +269,7 @@ export class DeviceCardsView {
     if (!cards.length) {
       const message = device.status === "离线"
         ? "设备离线，暂无最近工件"
-        : device.status === "禁用"
-          ? "设备已禁用"
-          : "暂无在制工件";
+        : "暂无在制工件";
       card.refs.body.innerHTML = `<div class="empty-state compact">${message}</div>`;
       return;
     }
@@ -305,16 +308,18 @@ export class DeviceCardsView {
 
   _renderFailureBody(card, device) {
     const deviceId = String(device.device_id || "");
-    if (this.failureCache.has(deviceId)) {
-      this._renderFailureList(card, device, this.failureCache.get(deviceId));
+    const stationNo = Number(device.station_no || 1);
+    const key = stationKey(device);
+    if (this.failureCache.has(key)) {
+      this._renderFailureList(card, device, this.failureCache.get(key));
       return;
     }
     if (card.failureLoading) return;
     card.refs.body.innerHTML = '<div class="empty-state compact">正在加载失败记录...</div>';
     card.failureLoading = true;
-    api.get(`/api/ui/stations/${encodeURIComponent(deviceId)}/fail-details`, { limit: 20 })
+    api.get(`/api/ui/stations/${encodeURIComponent(deviceId)}/${stationNo}/fail-details`, { limit: 20 })
       .then((rows) => {
-        this.failureCache.set(deviceId, rows || []);
+        this.failureCache.set(key, rows || []);
         if (card.view === "失败详情") this._renderFailureList(card, card.device, rows || []);
       })
       .catch((error) => {
@@ -346,45 +351,15 @@ export class DeviceCardsView {
         </div>
       </div>`;
     card.refs.body.querySelector('[data-role="refresh-failures"]')?.addEventListener("click", () => {
-      this.failureCache.delete(String(device.device_id || ""));
+      this.failureCache.delete(stationKey(device));
       card.bodySignature = null;
       this._renderFailureBody(card, card.device);
     });
   }
 
-  _renderControlBody(card, device) {
-    const enabled = Boolean(device.enable);
-    card.refs.body.innerHTML = `
-      <div class="control-panel">
-        <div>
-          <div class="control-panel__title">设备开启</div>
-          <p class="control-panel__desc">${enabled ? "设备当前已开启，可正常参与测试。" : "设备当前已关闭，看板将显示禁用状态。"}</p>
-        </div>
-        <label class="switch" title="切换设备开启状态">
-          <input type="checkbox" ${enabled ? "checked" : ""} aria-label="设备开启">
-          <span class="switch-track"></span>
-        </label>
-      </div>`;
-    const input = card.refs.body.querySelector('input[type="checkbox"]');
-    input?.addEventListener("change", async () => {
-      if (card.controlPending) return;
-      const next = input.checked;
-      card.controlPending = true;
-      input.disabled = true;
-      try {
-        await this.onToggle?.(String(device.device_id || ""), next);
-        device.enable = next;
-        const desc = card.refs.body.querySelector(".control-panel__desc");
-        if (desc) desc.textContent = next ? "设备当前已开启，可正常参与测试。" : "设备当前已关闭，看板将显示禁用状态。";
-      } catch {
-        input.checked = !next;
-      } finally {
-        card.controlPending = false;
-        input.disabled = false;
-      }
-    });
+  _renderControlBody(card) {
+    card.refs.body.innerHTML = '<div class="empty-state compact">暂无设备控制项</div>';
   }
-
   invalidateFailures() {
     this.failureCache.clear();
     for (const card of this.cards.values()) {

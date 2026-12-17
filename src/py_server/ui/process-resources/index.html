@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>工艺与资源 - 产线 MES</title>
-  <link rel="icon" href="/web/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/web/shared/theme.css">
-  <link rel="stylesheet" href="/web/process-resources/process-resources.css">
+  <link rel="icon" href="/ui/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/shared/theme.css">
+  <link rel="stylesheet" href="/ui/process-resources/process-resources.css">
 </head>
 <body>
   <div class="app-shell">
@@ -26,15 +26,15 @@
 
       <div class="nav-group-label">生产监控</div>
       <nav class="nav-list">
-        <a class="nav-item" href="/dashboard/">
+        <a class="nav-item" href="/ui/dashboard/">
           <span class="nav-icon">▦</span>
           <span>测试数据看板</span>
         </a>
-        <a class="nav-item" href="/workbench/">
+        <a class="nav-item" href="/ui/workbench/">
           <span class="nav-icon">⌘</span>
           <span>工位操作台</span>
         </a>
-        <a class="nav-item" href="/product-query/">
+        <a class="nav-item" href="/ui/product-query/">
           <span class="nav-icon">⌕</span>
           <span>产品查询</span>
         </a>
@@ -42,11 +42,11 @@
 
       <div class="nav-group-label">基础配置</div>
       <nav class="nav-list">
-        <a class="nav-item active" href="/process-resources/" aria-current="page">
+        <a class="nav-item active" href="/ui/process-resources/" aria-current="page">
           <span class="nav-icon">⚙</span>
           <span>工艺与资源</span>
         </a>
-        <a class="nav-item" href="/variables/">
+        <a class="nav-item" href="/ui/variables/">
           <span class="nav-icon">⌗</span>
           <span>开放性变量</span>
         </a>
@@ -64,7 +64,7 @@
         <button class="mobile-menu-btn" type="button" data-mobile-menu-toggle aria-label="打开导航">☰</button>
         <div class="page-heading">
           <h1>工艺与资源</h1>
-          <p>工艺、工序、程序、组件、设备、针床与载具统一维护</p>
+          <p>工艺、工序、程序、组件、设备、治具与载具统一维护</p>
         </div>
         <div class="topbar-spacer"></div>
         <button id="refresh-resources" class="btn icon-only" type="button" title="刷新主数据" aria-label="刷新主数据">⟳</button>
@@ -93,7 +93,7 @@
               <span>设备</span>
             </button>
             <button class="resource-tab" type="button" role="tab" data-resource-tab="needle_beds" aria-selected="false">
-              <span>针床</span>
+              <span>治具</span>
             </button>
             <button class="resource-tab" type="button" role="tab" data-resource-tab="trays" aria-selected="false">
               <span>载具</span>
@@ -117,6 +117,6 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script type="module" src="/web/process-resources/process-resources.js"></script>
+  <script type="module" src="/ui/process-resources/process-resources.js"></script>
 </body>
 </html>

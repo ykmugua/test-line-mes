@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .. import constants
 from ..constants import is_missing_traycode
 from ..domain.interlock.policy import InterlockPolicy, InterlockReason
 from ..domain.trust.verdict import TrustVerdict
@@ -17,7 +18,8 @@ class CheckInRequest:
     """application 层输入，不依赖 FastAPI。"""
 
     barcode: str
-    station: str
+    devicecode: str
+    stationunit: str
     fixturecode: str
     traycode: str
 
@@ -69,7 +71,7 @@ def _check_interlock(
         workpiece.manual_release_at = last_unlock["unlocked_at"]
         workpiece.unlock_by = last_unlock["operator"]
         workpiece.unlock_reason = last_unlock["reason"]
-    upstreams = tuple(workpiece_checkin_repo.upstream_devices(mes_conn, componentcode, request.station))
+    upstreams = tuple(workpiece_checkin_repo.upstream_devices(mes_conn, componentcode, request.devicecode))
     trusted_pass = tuple(
         upstream
         for upstream in upstreams
@@ -82,7 +84,7 @@ def _check_interlock(
     )
     decision = InterlockPolicy.evaluate(
         workpiece=workpiece,
-        device_id=request.station,
+        device_id=request.devicecode,
         product=componentcode,
         trust=TrustVerdict.ok(),
         upstreams=upstreams,
@@ -131,29 +133,50 @@ def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckI
     if resource is None:
         return _reject(f"工艺 {processcode} 工序 {stepon} 的工序资源配置不存在")
 
-    device = workpiece_checkin_repo.find_device(mes_conn, request.station)
+    try:
+        station_no = int(str(request.stationunit).strip())
+    except (TypeError, ValueError):
+        return _reject(f"工位号 {request.stationunit} 不合法")
+    if station_no <= 0:
+        return _reject(f"工位号 {request.stationunit} 必须为正整数")
+    device = workpiece_checkin_repo.find_device(mes_conn, request.devicecode)
     if device is None:
-        return _reject(f"当前工位 {request.station} 未注册")
+        return _reject(f"当前设备 {request.devicecode} 未注册")
+    station_count = max(1, int(device.get("station_count") or 1))
+    if station_no > station_count:
+        return _reject(f"工位 {station_no} 超出设备 {request.devicecode} 的工位数 {station_count}")
     device_model = str(device.get("device_model") or "")
     if not device_model:
-        return _reject(f"当前工位 {request.station} 缺少设备型号配置")
-    if device_model not in resource["device_model_set"]:
+        return _reject(f"当前设备 {request.devicecode} 缺少设备型号配置")
+    assignment = next(
+        (
+            item for item in resource.get("station_fixtures") or []
+            if str(item.get("device_model") or "") == device_model
+            and int(item.get("station_no") or 0) == station_no
+        ),
+        None,
+    )
+    if assignment is None:
         return _reject(
-            f"当前工位 {request.station} 的设备型号 {device_model} "
-            f"与工序要求型号 {'/'.join(resource['device_model_set'])} 不匹配"
+            f"工艺 {processcode} 工序 {stepon} 未给设备型号 {device_model} 的工位 {station_no} 配置治具"
         )
-    if resource["needle_bed_model_set"]:
+    assigned_fixture_model = str(assignment.get("needle_bed_model") or "").strip()
+    if assigned_fixture_model:
+        if request.fixturecode == constants.MISSING_VALUE:
+            return _reject(f"当前设备工位要求治具型号 {assigned_fixture_model}，不能上报空治具")
         needle_bed = workpiece_checkin_repo.find_needle_bed(mes_conn, request.fixturecode)
         if needle_bed is None:
             return _reject(f"当前治具 {request.fixturecode} 未注册")
         needle_bed_model = str(needle_bed.get("needle_bed_model") or "")
         if not needle_bed_model:
             return _reject(f"当前治具 {request.fixturecode} 缺少治具型号配置")
-        if needle_bed_model not in resource["needle_bed_model_set"]:
+        if needle_bed_model != assigned_fixture_model:
             return _reject(
                 f"当前治具 {request.fixturecode} 的型号为 {needle_bed_model}，"
-                f"与工序要求的型号 {'/'.join(resource['needle_bed_model_set'])} 不匹配"
+                f"与设备工位要求的型号 {assigned_fixture_model} 不匹配"
             )
+    elif request.fixturecode != constants.MISSING_VALUE:
+        return _reject(f"设备型号 {device_model} 工位 {station_no} 未配置治具，治具码必须为 /")
 
     if resource["tray_model_set"]:
         tray = workpiece_checkin_repo.find_tray(mes_conn, request.traycode)

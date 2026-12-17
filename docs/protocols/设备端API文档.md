@@ -10,7 +10,7 @@
 
 | 分类 | 方法 | 路径 | 用途 |
 | --- | --- | --- | --- |
-| 连通性 | GET | `/health` | 检查 API 服务是否在线 |
+| 连通性 | GET | `/api/health` | 检查 API 服务是否在线 |
 | 程序下发 | GET | `/api/program` | 获取程序元数据和下载地址 |
 | 程序下发 | GET | `/programs/{filename}` | 下载程序文件 |
 | 程序状态 | POST | `/api/program/status` | 上报设备当前程序版本、SHA256、自检结果 |
@@ -18,7 +18,6 @@
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
 | 开放变量 | GET | `/api/open-variables/query` | 按点分路径读取三层开放变量 |
 | 开放变量 | PATCH | `/api/open-variables/update` | 批量设置/删除三层开放变量 |
-| 设备状态 | GET | `/api/device/enable` | 查询设备是否允许开启 |
 | 设备状态 | POST | `/api/device/heartbeat` | 周期性上报设备在线心跳 |
 | 设备状态 | POST | `/api/device/test-start` | 上报测试开始，让看板显示测试中 |
 
@@ -31,14 +30,14 @@
 - Content-Type：`application/json; charset=UTF-8`。
 - 内网免认证，不携带 `Authorization`。
 - 上传测试报告不再使用 `x-device-sn`、`x-timestamp`、`x-request-id` 三个自定义请求头。
-- 设备号在测试报告上传接口中统一用 `devicecode` 表达；其他接口仍使用 `device_id` 或 `station`，它们不是工件条码 `barcode`。
+- 设备号在测试报告上传和进站校验接口中用 `devicecode` 表达；测试开始/心跳接口使用 `device_id`。工位序号统一用 `stationunit`/`station_no`，均不是工件条码 `barcode`。
 - 普通字段空值传 `/`；测试报告上传的 `devicecode`、`barcode`、`result`、`isfinalreport`、`testexecutetime` 等关键字段不允许 `/`。
 
 ---
 
 ## 3. 连通性
 
-### GET `/health`
+### GET `/api/health`
 
 检查 API 服务是否在线，同时返回当前主库路径。
 
@@ -48,7 +47,7 @@
 {
   "status": "ok",
   "time": "2026/11/27 09:00:00.000",
-  "database": "E:\\personal\\xqk\\my-mini-mes-python\\data\\mes.db"
+  "database": "E:\\personal\\xqk\\test-line-mes\\data\\mes.db"
 }
 ```
 
@@ -168,8 +167,9 @@ barcode + testexecutetime + devicecode + testlongtime
   "barcode": "71202011752609010004567V8083",
   "componentcode": "L120201091",
   "devicecode": "39C0-L2-1F-DIP16-FCT01",
+  "stationunit": "1",
   "fixturecode": "F1002",
-  "testunit": "1",
+  "fixtureunit": "1",
   "programname": "TEST-DUT-001",
   "programversion": "V0.0.2",
   "testexecutetime": "2025/4/22 13:55:35.123",
@@ -200,8 +200,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | `barcode` | string | 是 | 工件条码 |
 | `componentcode` | string | 是 | 产品型号/组件号 |
 | `devicecode` | string | 是 | 设备编号，写入 `test_records.device_code` |
-| `fixturecode` | string | 是 | 测试针床码；无值用 `/` |
-| `testunit` | string | 是 | 测试单元序号；对应 `unit_no` |
+| `stationunit` | string | 是 | 设备工位号，写入 `test_records.station_no`；不得超过设备 `station_count` |
+| `fixturecode` | string | 是 | 治具编号；未配置治具或空值用 `/` |
+| `fixtureunit` | string | 是 | 治具单元序号，写入 `test_records.fixture_unit_no`；无治具用 `/` |
 | `programname` | string | 是 | 程序名称 |
 | `programversion` | string | 是 | 程序版本 |
 | `testexecutetime` | string | 是 | 测试开始时间，`yyyy/M/d HH:mm:ss.SSS` |
@@ -270,8 +271,8 @@ barcode + testexecutetime + devicecode + testlongtime
 {
   "barcode": "71202011752609010004567V8083",
   "devicecode": "39C0-L2-1F-DIP16-FCT01",
+  "stationunit": "1",
   "fixturecode": "F1002",
-  "testunit": "1",
   "traycode": "T02001"
 }
 ```
@@ -281,9 +282,10 @@ barcode + testexecutetime + devicecode + testlongtime
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `barcode` | string | 是 | 产品条码 |
-| `station` | string | 是 | 当前工位编号 |
-| `fixturecode` | string | 是 | 当前治具编号 |
-| `traycode` | string | 是 | 当前托盘编号 |
+| `devicecode` | string | 是 | 当前设备编号 |
+| `stationunit` | string | 是 | 当前设备工位号，必须不超过设备 `station_count` |
+| `fixturecode` | string | 是 | 当前治具编号；设备工位未配置治具时传 `/` |
+| `traycode` | string | 是 | 当前载具编号；工序不要求载具时传 `/` |
 
 成功响应：
 
@@ -305,14 +307,14 @@ barcode + testexecutetime + devicecode + testlongtime
 {
   "success": false,
   "code": "400",
-  "message": "产品进站失败：当前治具F1002的型号为LITE，与工序要求的型号LITE-ICT不匹配",
+  "message": "产品进站失败：当前治具 F1002 的型号为 LITE，与设备工位要求的型号 LITE-ICT 不匹配",
   "data": null
 }
 ```
 
 参数格式错误返回 HTTP 422；MES 内部异常返回 HTTP 500 且 `success=false`。
 
-校验顺序：参数检查 → 产品/在制信息 → 工艺配置 → 当前工序/工艺路线 → 工序资源 → 工位设备型号 → 治具型号（工序配置了针床型号时才检查） → 托盘型号（工序配置了载具型号时才检查） → 既有锁定/FAIL/前道放行规则。空值按 `/` 上报；工序未配置针床/载具型号时，不检查对应主数据。
+校验顺序：参数检查 → 产品/在制信息 → 工艺配置 → 当前工序/工艺路线 → 工序资源 → 设备注册与工位范围 → 当前设备型号 + 工位治具配置 → 治具型号（工位配置了治具型号时才检查，否则要求 `fixturecode=/`） → 载具型号（工序配置了载具型号时才检查） → 既有锁定/FAIL/前道放行规则。空值按 `/` 上报；未配置治具或载具型号时，不检查对应主数据。
 
 ## 7. 开放性变量
 
@@ -363,24 +365,7 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ## 8. 设备状态接口
 
-### 8.1 GET `/api/device/enable`
-
-查询设备是否开启。状态来自 `mes.db` 的 `dashboard_devices` 表，设备端不应直接读取配置文件。
-
-| 参数 | 位置 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `device_id` | query | 是 | 设备号 |
-
-响应示例：
-
-```json
-{
-  "device_id": "TEST-01",
-  "enabled": true
-}
-```
-
-### 8.2 POST `/api/device/heartbeat`
+### 8.1 POST `/api/device/heartbeat`
 
 周期上报设备在线心跳。看板超过 30 秒未收到心跳会把设备显示为离线，建议每 10~20 秒调用一次。
 
@@ -401,7 +386,7 @@ barcode + testexecutetime + devicecode + testlongtime
 }
 ```
 
-### 8.3 POST `/api/device/test-start`
+### 8.2 POST `/api/device/test-start`
 
 放行通过后、实际测试开始前调用，让看板把设备状态切换为“测试中”。
 
@@ -410,15 +395,17 @@ barcode + testexecutetime + devicecode + testlongtime
 ```json
 {
   "device_id": "TEST-01",
+  "stationunit": 1,
   "workpiece": "W-001"
 }
 ```
 
-`workpiece` 可选。响应示例：
+`stationunit` 必填，必须是该设备有效工位号；`workpiece` 可选。响应示例：
 
 ```json
 {
   "device_id": "TEST-01",
+  "station_no": 1,
   "status": "测试中",
   "status_since": 1764212400
 }
@@ -429,16 +416,15 @@ barcode + testexecutetime + devicecode + testlongtime
 ## 9. 推荐调用顺序
 
 ```text
-1. GET  /health                         确认服务在线
-2. GET  /api/device/enable             确认设备允许开启
-3. POST /api/device/heartbeat           启动后及周期上报在线
-4. GET  /api/program                   获取程序元数据
-5. GET  /programs/{filename}           下载程序压缩包
-7. POST /api/program/status             上报当前程序版本/manifestHash/自检结果
-8. POST /api/device/test-start         放行通过后开始测试
-9. GET /api/open-variables/query        按路径查询开放变量
-10. PATCH /api/open-variables/update    批量设置/删除开放变量
-10. POST /api/v1/test-results          上传整单测试结果
+1. GET  /api/health                    确认服务在线
+2. POST /api/device/heartbeat           启动后及周期上报在线
+3. GET  /api/program                   获取程序元数据
+4. GET  /programs/{filename}           下载程序压缩包
+5. POST /api/program/status             上报当前程序版本/manifestHash/自检结果
+6. POST /api/device/test-start          放行通过后开始测试
+7. GET  /api/open-variables/query       按路径查询开放变量
+8. PATCH /api/open-variables/update     批量设置/删除开放变量
+9. POST /api/v1/test-results            上传整单测试结果
 ```
 
 终端测试结果（`LOCK` / `END`）会自动清除当前在制状态；测试报告和流转历史不会被删除。

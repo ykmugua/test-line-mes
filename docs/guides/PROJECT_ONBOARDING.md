@@ -1,6 +1,6 @@
 # 项目了解路线图
 
-本文档面向第一次接触 `my-mini-mes-python` 的维护者，给出建议阅读顺序和一条完整业务链路的 SQLite 数据落点。代码细节见 [代码详解](CODEBASE_GUIDE.md)，文档导航见 [docs/README.md](../README.md)。
+本文档面向第一次接触 `test-line-mes` 的维护者，给出建议阅读顺序和一条完整业务链路的 SQLite 数据落点。代码细节见 [代码详解](CODEBASE_GUIDE.md)，文档导航见 [docs/README.md](../README.md)。
 
 ## 0. 项目骨架
 
@@ -8,17 +8,17 @@
 
 ```text
 设备 ──HTTP──▶ FastAPI :8000 ──▶ services / application / domain ──▶ repositories ──▶ data/mes.db
-浏览器 ──HTTP/WebSocket──▶ FastAPI :8000（同源托管 web_ui）
+浏览器 ──HTTP/WebSocket──▶ FastAPI :8000（同源托管 ui）
 ```
 
 - 数据库只有一个：`data/mes.db`。
 - 主数据与工艺配置、Flow 流转、Test 测试记录是同一个库内的三个逻辑区域。
-- 页面位于 `src/py_server/web_ui/`，由 FastAPI 同源托管。
+- 页面位于 `src/py_server/ui/`，由 FastAPI 同源托管。
 - 当前 Schema 共 22 张表，表清单见 [代码详解](CODEBASE_GUIDE.md#6-数据库设计)。
 
 最重要的边界：
 
-- `web_ui/` 只通过同源 HTTP/WebSocket 访问接口，不直接访问 Repository 或数据库；
+- `ui/` 只通过同源 HTTP/WebSocket 访问接口，不直接访问 Repository 或数据库；
 - `repositories/` 是唯一允许写 SQL 的目录；
 - `domain/` 只保留不依赖框架和数据库的纯规则；
 - `application/` 编排多步骤业务用例和事务边界；
@@ -33,21 +33,23 @@
 
 - [根 README](../../README.md)
 - `src/py_server/api/app.py`
-- `src/py_server/web_ui/dashboard/index.html`
+- `src/py_server/ui/dashboard/index.html`
+- `scripts/service.json`
 
 启动：
 
 ```powershell
 uv sync
 .\.venv\Scripts\python.exe -m py_server.seed --reset --demo
-.\scripts\start_all.ps1
+.\scripts\start.ps1
 ```
 
 目标：
 
 - 知道 FastAPI 同时托管 API、页面和 WebSocket；
-- 能访问 `/dashboard/`、`/workbench/`、`/product-query/`、`/process-resources/`、`/variables/`；
-- 知道 `scripts/stop_all.ps1` 停止本地服务。
+- 能访问 `/ui/dashboard/`、`/ui/workbench/`、`/ui/product-query/`、`/ui/process-resources/`、`/ui/variables/`；
+- 知道 `scripts/stop.ps1` 停止本地服务；UI 与 API 共用唯一 FastAPI 进程，`-Target`/`-T` 支持 `all`、`api`、`ui`；
+- 知道监听地址和端口由 `scripts/service.json` 的 `bindAddress`、`port` 统一配置。
 
 ### 第 2 步：看配置与表结构
 
@@ -117,7 +119,7 @@ uv sync
 | `workbench.py` | 工位配方、入站与仓位校验 |
 | `flows.py` | 解绑、释放、下线和当前态清理 |
 | `workpieces.py` | 产品查询与追溯 |
-| `dashboard.py` | 看板、监控设备与统计入口 |
+| `dashboard.py` | 看板、工艺监控设备与统计入口 |
 | `variables.py` | 开放性变量 |
 
 ### 第 6 步：看 FastAPI 路由
@@ -152,12 +154,12 @@ uv sync
 
 阅读顺序：
 
-1. `web_ui/dashboard/index.html`、`dashboard.js`、`device-cards.js`、`device-manager.js`
-2. `web_ui/workbench/index.html`、`workbench.js`、`inbound.js`、`active.js`、`unlock.js`
-3. `web_ui/product-query/index.html`、`product-query.js`、`flow-query.js`、`report-query.js`
-4. `web_ui/process-resources/index.html`、`process-resources.js`、`processes-view.js`、`programs-view.js`、`simple-views.js`
-5. `web_ui/variables/index.html`、`variables.js`
-6. `web_ui/shared/` 下的同源 API、WebSocket、账号、模态框、表格和样式模块
+1. `ui/dashboard/index.html`、`dashboard.js`、`device-cards.js`、`device-manager.js`
+2. `ui/workbench/index.html`、`workbench.js`、`inbound.js`、`active.js`、`unlock.js`
+3. `ui/product-query/index.html`、`product-query.js`、`flow-query.js`、`report-query.js`
+4. `ui/process-resources/index.html`、`process-resources.js`、`processes-view.js`、`programs-view.js`、`simple-views.js`
+5. `ui/variables/index.html`、`variables.js`
+6. `ui/shared/` 下的同源 API、WebSocket、账号、模态框、表格和样式模块
 
 目标：
 
@@ -186,7 +188,7 @@ POST /api/v1/test-results
 POST /api/ui/workbench/inbound
   -> services.workbench.manual_inbound()
   -> application.station_workbench.manual_inbound()
-      -> 校验产品型号、工艺、工序、设备/针床/载具型号
+      -> 校验产品型号、工艺、工序、设备工位/治具/载具型号
       -> 校验载具载荷和仓位占用
       -> 写 flow_workpieces
       -> 写 flow_active_components
@@ -210,13 +212,13 @@ POST /api/ui/workbench/workpiece-release
 | `domain` | 不依赖框架的纯业务规则 |
 | `repositories` | 唯一写 SQL 的地方 |
 | `services` | 对外业务入口和输入校验 |
-| `web_ui` | 原生 HTML/CSS/JavaScript 页面 |
+| `ui` | 原生 HTML/CSS/JavaScript 页面 |
 | `docs` | 文档、协议、数据库约定和 ADR |
 | `tests` | 接口、业务、页面和架构测试 |
 
 ## 4. 继续深入了解
 
-1. 打开 Swagger `/docs`，请求 `/health`、`/api/program`、`/api/v1/test-results`；
+1. 打开 Swagger `/docs`，请求 `/api/health`、`/api/program`、`/api/v1/test-results`；
 2. 在原生 Web 页面完成一次手动入站，观察 `flow_workpieces`、`flow_active_components`、`flow_product_overview`；
 3. 上报一条 V1.4 测试数据，观察 `test_records` 与 `test_record_details`；
 4. 执行一次工件释放或载具解绑，确认当前态被清理、测试报告和流转事件仍保留；

@@ -37,10 +37,13 @@ def test_dashboard_devices_table_fields():
     """设备看板配置存于 mes.db 的 dashboard_devices 表。"""
     src = (SRC / "repositories" / "dashboard_device_repo.py").read_text(encoding="utf-8")
     assert "dashboard_devices" in src
-    for field in ("device_id", "name", "visible", "enable", "sort_order"):
+    for field in ("process_id", "process_code", "device_id", "device_code", "visible", "sort_order"):
         assert field in src
-    assert "step_no" not in src
-    assert "step_name" not in src
+    for removed_field in ("name", "enable", "step_no", "step_name"):
+        assert removed_field not in src
+    engine_src = (SRC / "engine.py").read_text(encoding="utf-8")
+    assert 'ForeignKeyConstraint(["process_id"], ["processes.id"]' in engine_src
+    assert 'ForeignKeyConstraint(["device_id"], ["devices.id"]' in engine_src
 
 
 def test_dashboard_repo_sql_excludes_untrusted():

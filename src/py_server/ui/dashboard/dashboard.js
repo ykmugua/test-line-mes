@@ -1,4 +1,4 @@
-/** 测试数据看板主入口：数据合并、WebSocket、KPI 与页签控制。 */
+/** 测试数据看板主入口：工艺面板、数据合并、WebSocket、KPI 与页签控制。 */
 import { api } from "../shared/api.js";
 import { initAccountUI } from "../shared/account.js";
 import { escapeHtml, formatDateTime, formatInt, formatPercent } from "../shared/format.js";
@@ -17,6 +17,8 @@ const WS_LABELS = {
 };
 
 const state = {
+  processes: [],
+  selectedProcess: "",
   devices: [],
   steps: [],
   day: "",
@@ -36,6 +38,7 @@ const elements = {
   accountButton: document.querySelector("#account-button"),
   workspace: document.querySelector("#dashboard-workspace"),
   fullscreenButton: document.querySelector("#fullscreen-toggle"),
+  processSelect: document.querySelector("#dashboard-process-select"),
   deviceManagerButton: document.querySelector("#open-device-manager"),
   deviceGrid: document.querySelector("#device-grid"),
   stepsContent: document.querySelector("#steps-content"),
@@ -67,13 +70,22 @@ function showToast(message, tone = "info") {
 }
 
 function normalizeDevice(device = {}) {
+  const processCode = String(device.process_code || "");
+  const deviceId = String(device.device_id || "");
+  const stationNo = Number(device.station_no || 1);
   return {
-    device_id: String(device.device_id || ""),
-    name: String(device.name || device.device_id || ""),
+    process_code: processCode,
+    device_id: deviceId,
+    station_no: stationNo,
+    row_key: `${processCode}::${deviceId}::${stationNo}`,
+    station_key: `${deviceId}::${stationNo}`,
+    name: String(device.name || deviceId || ""),
+    station_count: Number(device.station_count || 1),
+    fixture_models: Array.isArray(device.fixture_models) ? device.fixture_models : [],
+    fixture_model: String(device.fixture_model || ""),
     step_no: String(device.step_no || ""),
     step_name: String(device.step_name || ""),
     visible: device.visible !== false,
-    enable: Boolean(device.enable),
     sort_order: Number(device.sort_order || 0),
     status: String(device.status || "空闲"),
     elapsed: device.elapsed ?? null,
@@ -89,10 +101,10 @@ function normalizeDevices(devices) {
 
 function mergeDeviceStatuses(current, incoming, preserveOrder = false) {
   const incomingDevices = normalizeDevices(incoming);
-  const incomingById = new Map(incomingDevices.map((device) => [device.device_id, device]));
+  const incomingByKey = new Map(incomingDevices.map((device) => [device.row_key, device]));
   if (preserveOrder) {
     return current.map((previous) => {
-      const next = incomingById.get(previous.device_id);
+      const next = incomingByKey.get(previous.row_key);
       if (!next) return previous;
       return {
         ...previous,
@@ -101,9 +113,9 @@ function mergeDeviceStatuses(current, incoming, preserveOrder = false) {
       };
     });
   }
-  const currentById = new Map(current.map((device) => [device.device_id, device]));
+  const currentByKey = new Map(current.map((device) => [device.row_key, device]));
   return incomingDevices.map((device) => {
-    const previous = currentById.get(device.device_id);
+    const previous = currentByKey.get(device.row_key);
     return {
       ...previous,
       ...device,
@@ -113,20 +125,23 @@ function mergeDeviceStatuses(current, incoming, preserveOrder = false) {
 }
 
 function mergeDeviceMetrics(current, metricRows) {
-  const metricsById = new Map(
-    (metricRows || []).map((row) => [String(row.device_id || ""), { ...ZERO_METRICS, ...(row.metrics || {}) }]),
+  const metricsByKey = new Map(
+    (metricRows || []).map((row) => [
+      `${String(row.process_code || "")}::${String(row.device_id || "")}::${Number(row.station_no || 1)}`,
+      { ...ZERO_METRICS, ...(row.metrics || {}) },
+    ]),
   );
   return current.map((device) => ({
     ...device,
-    metrics: metricsById.get(device.device_id) || device.metrics || { ...ZERO_METRICS },
+    metrics: metricsByKey.get(device.row_key) || device.metrics || { ...ZERO_METRICS },
   }));
 }
 
 let reorderPending = false;
 let managerLoading = false;
+let processSwitching = false;
 
 const deviceCards = new DeviceCardsView(elements.deviceGrid, {
-  onToggle: handleToggleDevice,
   onReorder: handleReorderDevices,
 });
 const processSteps = new ProcessStepsView(elements.stepsContent);
@@ -135,29 +150,64 @@ const statistics = new StatisticsView(elements.statisticsRoot, {
 });
 
 function applyLiveSnapshot(data) {
+  state.processes = (Array.isArray(data?.processes) ? data.processes : []).map((process) => ({
+    process_code: String(process.process_code || ""),
+    process_name: String(process.process_name || process.process_code || ""),
+  })).filter((process) => process.process_code);
+  if (!state.processes.some((process) => process.process_code === state.selectedProcess)) {
+    state.selectedProcess = state.processes[0]?.process_code || "";
+  }
   state.devices = normalizeDevices(data?.devices || []);
   state.steps = Array.isArray(data?.steps) ? data.steps : [];
   state.day = String(data?.day || "");
   renderAll();
 }
 
+function renderProcessOptions() {
+  if (!elements.processSelect) return;
+  elements.processSelect.innerHTML = state.processes.length
+    ? state.processes.map((process) => (
+      `<option value="${escapeHtml(process.process_code)}">${escapeHtml(`工艺 ${process.process_code}${process.process_name && process.process_name !== process.process_code ? ` · ${process.process_name}` : ""}`)}</option>`
+    )).join("")
+    : '<option value="">暂无启用工艺</option>';
+  elements.processSelect.value = state.selectedProcess;
+  elements.processSelect.disabled = processSwitching || !state.processes.length;
+}
+
+function selectedDeviceRows() {
+  return state.devices.filter((device) => device.process_code === state.selectedProcess);
+}
+
+function selectedStepRows() {
+  return state.steps.filter((step) => String(step.process_code || "") === state.selectedProcess);
+}
+
 function renderAll() {
+  renderProcessOptions();
   renderDevices();
-  processSteps.setSteps(state.steps);
+  processSteps.setSteps(selectedStepRows());
   updateKpis();
 }
 
 function visibleDevices() {
-  return state.devices.filter((device) => device.visible !== false);
+  return selectedDeviceRows().filter((device) => device.visible !== false);
 }
 
 function renderDevices() {
   deviceCards.setDevices(visibleDevices());
 }
 
+function globalUniqueStations() {
+  const byStation = new Map();
+  for (const device of state.devices) {
+    if (!byStation.has(device.station_key)) byStation.set(device.station_key, device);
+  }
+  return [...byStation.values()];
+}
+
 function updateKpis() {
-  const devices = state.devices;
-  const online = devices.filter((device) => !["离线", "禁用"].includes(device.status)).length;
+  const devices = globalUniqueStations();
+  const online = devices.filter((device) => device.status !== "离线").length;
   const testing = devices.filter((device) => device.status === "测试中").length;
   const totals = devices.reduce((acc, device) => {
     const metrics = device.metrics || ZERO_METRICS;
@@ -197,7 +247,7 @@ function handleSocketMessage(message) {
     state.devices = mergeDeviceMetrics(state.devices, data.devices || []);
     state.steps = Array.isArray(data.steps) ? data.steps : [];
     renderDevices();
-    processSteps.setSteps(state.steps);
+    processSteps.setSteps(selectedStepRows());
     updateKpis();
   } else if (message.type === "dashboard.invalidate") {
     const topics = Array.isArray(message.topics) ? message.topics : [];
@@ -219,40 +269,57 @@ async function loadLiveSnapshot() {
   }
 }
 
-async function handleToggleDevice(deviceId, enabled) {
-  const device = state.devices.find((item) => item.device_id === deviceId);
+async function handleProcessChange(processCode) {
+  const nextProcess = String(processCode || "");
+  if (!nextProcess || nextProcess === state.selectedProcess || processSwitching) return;
+  state.selectedProcess = nextProcess;
+  processSwitching = true;
+  renderAll();
   try {
-    await api.patch(`/api/ui/dashboard/devices/${encodeURIComponent(deviceId)}/enabled`, { enabled });
-    if (device) device.enable = enabled;
-    deviceCards.setDevices(visibleDevices());
-    showToast(`${device?.name || deviceId} 已${enabled ? "开启" : "关闭"}`, "success");
+    const result = await api.post("/api/ui/dashboard/devices/process", {
+      process_code: nextProcess,
+    });
+    await loadLiveSnapshot();
+    if (Number(result?.added || 0) > 0) {
+      showToast(`已自动补齐 ${result.added} 台监控设备`, "success");
+    }
   } catch (error) {
-    showToast(`保存设备开关失败：${error.message || error}`, "error");
-    throw error;
+    showToast(`切换工艺失败：${error.message || error}`, "error");
+    await loadLiveSnapshot();
+  } finally {
+    processSwitching = false;
+    renderAll();
   }
 }
 
-async function handleReorderDevices(orderedIds) {
-  const visible = visibleDevices();
-  const visibleById = new Map(visible.map((device) => [device.device_id, device]));
-  const orderedVisible = orderedIds.map((id) => visibleById.get(id)).filter(Boolean);
+async function handleReorderDevices(orderedKeys) {
+  const currentRows = selectedDeviceRows();
+  const visible = currentRows.filter((device) => device.visible !== false);
+  const visibleByKey = new Map(visible.map((device) => [device.station_key, device]));
+  const orderedVisible = orderedKeys.map((key) => visibleByKey.get(key)).filter(Boolean);
   if (orderedVisible.length !== visible.length) return;
-  const currentVisibleIds = visible.map((device) => device.device_id);
-  if (orderedVisible.every((device, index) => device.device_id === currentVisibleIds[index])) return;
+  const currentVisibleKeys = visible.map((device) => device.station_key);
+  if (orderedVisible.every((device, index) => device.station_key === currentVisibleKeys[index])) return;
+
   let visibleIndex = 0;
-  const ordered = state.devices.map((device) => (
+  const orderedProcessRows = currentRows.map((device) => (
     device.visible === false ? device : orderedVisible[visibleIndex++]
-  ));
-  state.devices = ordered.filter(Boolean);
-  deviceCards.setDevices(visibleDevices());
+  )).filter(Boolean);
+  const otherRows = state.devices.filter((device) => device.process_code !== state.selectedProcess);
+  state.devices = [...otherRows, ...orderedProcessRows];
+  renderDevices();
   reorderPending = true;
   try {
     await api.put("/api/ui/dashboard/devices/order", {
-      device_ids: state.devices.map((device) => device.device_id),
+      process_code: state.selectedProcess,
+      stations: orderedProcessRows.map((device) => ({
+        device_id: device.device_id,
+        station_no: device.station_no,
+      })),
     });
-    showToast("设备显示顺序已保存", "success");
+    showToast("当前工艺的设备工位显示顺序已保存", "success");
   } catch (error) {
-    showToast(`保存设备顺序失败：${error.message || error}`, "error");
+    showToast(`保存设备工位顺序失败：${error.message || error}`, "error");
     await loadLiveSnapshot();
   } finally {
     reorderPending = false;
@@ -286,8 +353,6 @@ function activateTab(name) {
   window.requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
 }
 
-let sidebarStateReady = false;
-
 function syncSidebarState() {
   const collapsed = document.body.classList.contains("sidebar-collapsed");
   if (elements.menuButton) {
@@ -305,13 +370,15 @@ function bindInteractions() {
   elements.tabButtons.forEach((button) => {
     button.addEventListener("click", () => activateTab(button.dataset.tab));
   });
+  elements.processSelect?.addEventListener("change", (event) => {
+    handleProcessChange(event.target.value);
+  });
   elements.menuButton?.addEventListener("click", () => {
     if (window.matchMedia("(max-width: 980px)").matches) {
       elements.sidebar.classList.remove("open");
       elements.backdrop.classList.remove("open");
       return;
     }
-    sidebarStateReady = true;
     document.body.classList.toggle("sidebar-collapsed");
     syncSidebarState();
     window.requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
@@ -345,6 +412,7 @@ function bindInteractions() {
     managerLoading = true;
     try {
       await openDeviceManager({
+        selectedProcessCode: state.selectedProcess,
         onChanged: () => loadLiveSnapshot(),
         onToast: showToast,
       });
@@ -373,6 +441,23 @@ const socket = createDashboardSocket({
   onMessage: handleSocketMessage,
 });
 
+async function bootstrap() {
+  try {
+    const snapshot = await api.get("/api/ui/dashboard/live");
+    applyLiveSnapshot(snapshot || {});
+    if (state.selectedProcess) {
+      const result = await api.post("/api/ui/dashboard/devices/process", {
+        process_code: state.selectedProcess,
+      });
+      if (Number(result?.added || 0) > 0) await loadLiveSnapshot();
+    }
+  } catch (error) {
+    showToast(`读取看板数据失败：${error.message || error}`, "error");
+  } finally {
+    socket.connect();
+  }
+}
+
 bindInteractions();
 syncSidebarState();
 startClock();
@@ -384,4 +469,4 @@ initAccountUI({
 });
 activateTab(state.activeTab);
 setWsState("connecting");
-loadLiveSnapshot().finally(() => socket.connect());
+bootstrap();

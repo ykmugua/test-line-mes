@@ -48,6 +48,7 @@ class DeviceHeartbeatIn(BaseModel):
 class DeviceTestStartIn(BaseModel):
     """测试开始上报。"""
     device_id: str = Field(min_length=1)
+    stationunit: int = Field(ge=1)
     workpiece: str | None = None
 
 

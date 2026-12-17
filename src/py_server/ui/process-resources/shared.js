@@ -56,6 +56,25 @@ export function parseModelList(csvValue, jsonValue) {
   return [];
 }
 
+export function parseStationFixtures(value, jsonValue) {
+  let rows = value;
+  if (typeof rows === "string" && rows.trim()) {
+    try { rows = JSON.parse(rows); } catch { rows = []; }
+  }
+  if ((!Array.isArray(rows) || !rows.length) && typeof jsonValue === "string" && jsonValue.trim()) {
+    try { rows = JSON.parse(jsonValue); } catch { rows = []; }
+  }
+  if (!Array.isArray(rows)) return [];
+  return rows.map((item) => {
+    const station = Number(cleanText(item?.station_no));
+    return {
+      device_model: cleanText(item?.device_model),
+      station_no: Number.isInteger(station) && station > 0 ? station : 1,
+      needle_bed_model: cleanText(item?.needle_bed_model),
+    };
+  }).filter((item) => item.device_model);
+}
+
 export function normalizeResourceRow(row) {
   return {
     process_code: cleanText(row?.process_code),
@@ -63,8 +82,7 @@ export function normalizeResourceRow(row) {
     program_code: cleanText(row?.program_code),
     program_version: cleanText(row?.program_version),
     program_plan_name: cleanText(row?.program_plan_name),
-    device_models: parseModelList(row?.device_models, row?.device_models_json),
-    needle_bed_models: parseModelList(row?.needle_bed_models, row?.needle_bed_models_json),
+    station_fixtures: parseStationFixtures(row?.station_fixtures, row?.station_fixtures_json),
     tray_models: parseModelList(row?.tray_models, row?.tray_models_json),
     remark: cleanText(row?.remark),
   };

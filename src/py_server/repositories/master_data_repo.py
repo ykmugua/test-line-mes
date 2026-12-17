@@ -144,6 +144,92 @@ def update_master_enabled(conn: Conn, key: str, record_id: str, enabled: bool) -
     return bool(enabled)
 
 
+def _parse_station_fixtures(value: Any, *, allow_blank: bool = False) -> list[dict]:
+    """解析设备型号 + 工位 -> 唯一治具型号配置。"""
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            parsed = []
+        else:
+            try:
+                parsed = json.loads(text)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("工位治具配置必须是 JSON 数组") from exc
+    elif isinstance(value, list):
+        parsed = value
+    elif value is None:
+        parsed = []
+    else:
+        raise ValueError("工位治具配置必须是数组")
+    if not isinstance(parsed, list):
+        raise ValueError("工位治具配置必须是数组")
+    result: list[dict] = []
+    seen: set[tuple[str, int]] = set()
+    for item in parsed:
+        if not isinstance(item, dict):
+            raise ValueError("工位治具项格式不合法")
+        device_model = str(item.get("device_model") or "").strip()
+        needle_bed_model = str(item.get("needle_bed_model") or "").strip()
+        raw_station = item.get("station_no")
+        try:
+            station_no = int(raw_station)
+        except (TypeError, ValueError):
+            station_no = 0
+        if not device_model and not needle_bed_model and not raw_station:
+            continue
+        if not device_model:
+            raise ValueError("工位治具配置缺少设备型号")
+        if station_no <= 0:
+            raise ValueError("工位号必须是大于 0 的整数")
+        if not needle_bed_model and not allow_blank:
+            raise ValueError(f"设备型号 {device_model} 工位 {station_no} 尚未配置治具型号")
+        key = (device_model, station_no)
+        if key in seen:
+            raise ValueError(f"设备型号 {device_model} 工位 {station_no} 重复")
+        seen.add(key)
+        result.append({
+            "device_model": device_model,
+            "station_no": station_no,
+            "needle_bed_model": needle_bed_model,
+        })
+    return sorted(result, key=lambda item: (item["device_model"], item["station_no"]))
+
+
+def device_station_counts(conn: Conn) -> dict[str, int]:
+    """按设备型号汇总可配置的最大工位数；同型号多设备取最大值。"""
+    result: dict[str, int] = {}
+    for row in _rows(conn, eg.devices, eg.devices.c.id):
+        model = str(row.get("device_model") or "").strip()
+        if not model:
+            continue
+        try:
+            count = int(row.get("station_count") or 1)
+        except (TypeError, ValueError):
+            count = 1
+        result[model] = max(result.get(model, 0), max(1, count))
+    return result
+
+
+def validate_station_fixtures(
+    value: Any,
+    *,
+    station_counts: dict[str, int] | None = None,
+) -> list[dict]:
+    """校验工位治具配置，并校验设备型号对应的工位上限。"""
+    rows = _parse_station_fixtures(value, allow_blank=True)
+    if station_counts is not None:
+        for item in rows:
+            model = item["device_model"]
+            if model not in station_counts:
+                raise ValueError(f"设备型号 {model} 未在设备主数据中配置")
+            limit = int(station_counts[model])
+            if item["station_no"] > limit:
+                raise ValueError(
+                    f"设备型号 {model} 工位 {item['station_no']} 超出该型号最大工位数 {limit}"
+                )
+    return rows
+
+
 # --- steps ---
 def list_steps(conn: Conn | None = None) -> list[dict]:
     if conn is None:
@@ -172,6 +258,7 @@ def list_devices(conn: Conn | None = None) -> list[dict]:
     rows = _rows(conn, eg.devices, eg.devices.c.id)
     for row in rows:
         row["enabled"] = bool(row.get("enabled"))
+        row["station_count"] = max(1, int(row.get("station_count") or 1))
         row["device_id"] = row.get("device_code") or ""
     return rows
 
@@ -179,10 +266,17 @@ def list_devices(conn: Conn | None = None) -> list[dict]:
 def replace_devices(conn: Conn, rows: list[dict]) -> None:
     cleaned = []
     for row in rows:
+        try:
+            station_count = int(row.get("station_count") or 1)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("设备工位数量必须是大于 0 的整数") from exc
+        if station_count <= 0:
+            raise ValueError("设备工位数量必须是大于 0 的整数")
         cleaned.append({
             "device_code": row.get("device_id") or row.get("device_code"),
             "device_name": row.get("device_name") or row.get("device_id") or row.get("device_code"),
             "device_model": row.get("device_model") or "",
+            "station_count": station_count,
             "enabled": int(bool(row.get("enabled", True))),
             "remark": row.get("remark") or "",
         })
@@ -739,12 +833,10 @@ def list_process_step_resources(conn: Conn | None = None) -> list[dict]:
             "program_code": resource.get("program_code") or "",
             "program_version": resource.get("program_version") or "",
             "program_plan_name": resource.get("program_plan_name") or "",
-            "device_models": _json_list_to_csv(resource.get("device_models_json")),
-            "device_models_json": resource.get("device_models_json") or "",
+            "station_fixtures": _parse_station_fixtures(resource.get("station_fixtures_json"), allow_blank=True),
+            "station_fixtures_json": resource.get("station_fixtures_json") or "[]",
             "tray_models": _json_list_to_csv(resource.get("tray_models_json")),
             "tray_models_json": resource.get("tray_models_json") or "",
-            "needle_bed_models": _json_list_to_csv(resource.get("needle_bed_models_json")),
-            "needle_bed_models_json": resource.get("needle_bed_models_json") or "",
             "remark": resource.get("remark") or "",
         })
     return rows
@@ -753,6 +845,7 @@ def list_process_step_resources(conn: Conn | None = None) -> list[dict]:
 def replace_process_step_resources(conn: Conn, rows: list[dict]) -> None:
     keep: set[int] = set()
     routes = {(row["process_code"], str(row["step_no"])): row["id"] for row in _rows(conn, eg.process_routes)}
+    station_counts = device_station_counts(conn)
     for row in rows:
         route_id = row.get("route_step_id") or routes.get((row.get("process_code"), str(row.get("step_no"))))
         if not route_id:
@@ -763,9 +856,14 @@ def replace_process_step_resources(conn: Conn, rows: list[dict]) -> None:
             program_code=str(row.get("program_code") or ""),
             program_version=str(row.get("program_version") or ""),
             program_plan_name=str(row.get("program_plan_name") or ""),
-            device_models_json=_normalize_json_list(_first_present(row, "device_models_json", "device_models")),
+            station_fixtures_json=json.dumps(
+                validate_station_fixtures(
+                    _first_present(row, "station_fixtures", "station_fixtures_json", default=[]),
+                    station_counts=station_counts,
+                ),
+                ensure_ascii=False,
+            ),
             tray_models_json=_normalize_json_list(_first_present(row, "tray_models_json", "tray_models")),
-            needle_bed_models_json=_normalize_json_list(_first_present(row, "needle_bed_models_json", "needle_bed_models")),
             remark=row.get("remark") or "",
         )
         existing = conn.execute(

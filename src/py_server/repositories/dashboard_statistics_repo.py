@@ -181,8 +181,8 @@ def statistics_options(conn: Conn | None = None) -> dict:
     }
 
 
-def device_today_metrics(conn: Conn | None = None) -> dict[str, dict]:
-    """按设备统计业务时区“今天”的看板卡片指标。"""
+def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, int], dict]:
+    """按设备工位统计业务时区“今天”的看板卡片指标。"""
     if conn is None:
         with with_read_conn() as own:
             return device_today_metrics(own)
@@ -190,14 +190,15 @@ def device_today_metrics(conn: Conn | None = None) -> dict[str, dict]:
     start = _day_start(now.date())
     end = start + timedelta(days=1)
     records = [row for row in _final_records(conn) if start <= row["ts"] < end]
-    by_device: dict[str, list[dict]] = {}
+    by_station: dict[tuple[str, int], list[dict]] = {}
     for row in records:
         device_code = str(row.get("device_code") or "")
+        station_no = int(row.get("station_no") or 1)
         if device_code:
-            by_device.setdefault(device_code, []).append(row)
+            by_station.setdefault((device_code, station_no), []).append(row)
 
-    result: dict[str, dict] = {}
-    for device_code, rows in by_device.items():
+    result: dict[tuple[str, int], dict] = {}
+    for station_key, rows in by_station.items():
         total = len(rows)
         pass_rows = [row for row in rows if str(row.get("result") or "") == RESULT_PASS]
         by_barcode: dict[str, int] = {}
@@ -207,7 +208,7 @@ def device_today_metrics(conn: Conn | None = None) -> dict[str, dict]:
                 by_barcode[barcode] = by_barcode.get(barcode, 0) + 1
         first_pass = len(by_barcode)
         retest_pass = len(pass_rows) - first_pass
-        result[device_code] = {
+        result[station_key] = {
             "total": total,
             "first_pass": first_pass,
             "retest_pass": retest_pass,

@@ -20,7 +20,7 @@ export class ProcessStepsView {
       this.chartEl = null;
     }
     if (!this.steps.length) {
-      this.container.innerHTML = '<div class="empty-state">暂无工序统计，请先在看板设备配置中分配工序。</div>';
+      this.container.innerHTML = '<div class="empty-state">当前工艺暂无工序统计。</div>';
       return;
     }
     const totals = this.steps.reduce((acc, step) => {

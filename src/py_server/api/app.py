@@ -41,44 +41,52 @@ app = FastAPI(
 )
 
 app.mount("/static/swagger", StaticFiles(directory=config.swagger_static_dir()), name="swagger_static")
-app.mount("/web", StaticFiles(directory=config.web_ui_dir(), html=True), name="web_ui")
 app.add_api_websocket_route("/ws/dashboard", dashboard_websocket)
 
 
 @app.get("/", include_in_schema=False)
 def root_redirect() -> RedirectResponse:
     """默认进入原生测试数据看板。"""
-    return RedirectResponse(url="/dashboard/")
+    return RedirectResponse(url="/ui/dashboard/")
 
 
-@app.get("/dashboard/", include_in_schema=False)
+@app.get("/ui/", include_in_schema=False)
+def ui_root_redirect() -> RedirectResponse:
+    """默认进入 UI 首页看板。"""
+    return RedirectResponse(url="/ui/dashboard/")
+
+
+@app.get("/ui/dashboard/", include_in_schema=False)
 def dashboard_page() -> FileResponse:
     """返回原生测试数据看板 HTML。"""
-    return FileResponse(config.web_ui_dir() / "dashboard" / "index.html")
+    return FileResponse(config.ui_dir() / "dashboard" / "index.html")
 
 
-@app.get("/workbench/", include_in_schema=False)
+@app.get("/ui/workbench/", include_in_schema=False)
 def workbench_page() -> FileResponse:
     """返回原生工位操作台 HTML。"""
-    return FileResponse(config.web_ui_dir() / "workbench" / "index.html")
+    return FileResponse(config.ui_dir() / "workbench" / "index.html")
 
 
-@app.get("/product-query/", include_in_schema=False)
+@app.get("/ui/product-query/", include_in_schema=False)
 def product_query_page() -> FileResponse:
     """返回原生产品查询 HTML。"""
-    return FileResponse(config.web_ui_dir() / "product-query" / "index.html")
+    return FileResponse(config.ui_dir() / "product-query" / "index.html")
 
 
-@app.get("/variables/", include_in_schema=False)
+@app.get("/ui/variables/", include_in_schema=False)
 def variables_page() -> FileResponse:
     """返回原生开放性变量 HTML。"""
-    return FileResponse(config.web_ui_dir() / "variables" / "index.html")
+    return FileResponse(config.ui_dir() / "variables" / "index.html")
 
 
-@app.get("/process-resources/", include_in_schema=False)
+@app.get("/ui/process-resources/", include_in_schema=False)
 def process_resources_page() -> FileResponse:
     """返回原生工艺与资源 HTML。"""
-    return FileResponse(config.web_ui_dir() / "process-resources" / "index.html")
+    return FileResponse(config.ui_dir() / "process-resources" / "index.html")
+
+
+app.mount("/ui", StaticFiles(directory=config.ui_dir(), html=True), name="ui")
 
 
 @app.get("/docs", include_in_schema=False)

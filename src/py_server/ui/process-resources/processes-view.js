@@ -69,6 +69,25 @@ function validateRoutes(rows) {
   return { rows: result, error: null };
 }
 
+function validateStationFixtures(rows) {
+  const result = [];
+  const seen = new Set();
+  for (const row of rows || []) {
+    const deviceModel = cleanText(row?.device_model);
+    const needleBedModel = cleanText(row?.needle_bed_model);
+    const rawStation = cleanText(row?.station_no);
+    if (!deviceModel && !needleBedModel && !rawStation) continue;
+    if (!deviceModel) return { rows: null, error: "工位配置必须选择设备型号" };
+    const stationNo = toPositiveInt(rawStation);
+    if (stationNo === null) return { rows: null, error: "工位号必须是大于 0 的整数" };
+    const key = `${deviceModel}::${stationNo}`;
+    if (seen.has(key)) return { rows: null, error: `设备型号 ${deviceModel} 工位 ${stationNo} 重复` };
+    seen.add(key);
+    result.push({ device_model: deviceModel, station_no: stationNo, needle_bed_model: needleBedModel });
+  }
+  return { rows: result, error: null };
+}
+
 function withSelected(options, selected) {
   return uniqueSorted([...(options || []), ...(selected ? [selected] : [])]);
 }
@@ -80,8 +99,7 @@ function blankResource(processCode, stepNo) {
     program_code: "",
     program_version: "",
     program_plan_name: "",
-    device_models: [],
-    needle_bed_models: [],
+    station_fixtures: [],
     tray_models: [],
     remark: "",
   };
@@ -579,7 +597,7 @@ export class ProcessesView {
         </div>
         <div class="process-detail__section">
           <div class="section-heading">
-            <div><h3>工序资源</h3><p>按工序配置程序、可执行设备型号、测试针床型号和转运载具型号。</p></div>
+            <div><h3>工序资源</h3><p>按工序配置程序、设备工位治具和转运载具型号。</p></div>
           </div>
           ${this._renderResourceSection(code, orderedSteps, activeStep, editable)}
         </div>
@@ -625,19 +643,50 @@ export class ProcessesView {
       .map((item) => String(item.program_version))
       .sort(compareVersionsDesc);
     if (draft.program_version && !versions.includes(draft.program_version)) versions.push(draft.program_version);
-    const deviceOptions = withSelected(uniqueSorted(this.store.data.devices.map((item) => item.device_model)), ...(draft.device_models || []));
-    const needleOptions = withSelected(uniqueSorted(this.store.data.needle_beds.map((item) => item.needle_bed_model)), ...(draft.needle_bed_models || []));
+    const devicesByModel = new Map();
+    for (const item of this.store.data.devices || []) {
+      const model = cleanText(item.device_model);
+      if (!model) continue;
+      const count = Math.max(1, Number(item.station_count) || 1);
+      devicesByModel.set(model, Math.max(devicesByModel.get(model) || 1, count));
+    }
+    const deviceOptions = withSelected(
+      uniqueSorted(this.store.data.devices.map((item) => item.device_model)),
+      ...(draft.station_fixtures || []).map((item) => item.device_model),
+    );
+    const fixtureOptions = withSelected(
+      uniqueSorted(this.store.data.needle_beds.map((item) => item.needle_bed_model)),
+      ...(draft.station_fixtures || []).map((item) => item.needle_bed_model),
+    );
     const trayOptions = withSelected(uniqueSorted(this.store.data.trays.map((item) => item.tray_model)), ...(draft.tray_models || []));
     const dirty = this._isStepDirty(code, activeStep);
+    const stationRows = draft.station_fixtures || [];
+    const stationEditor = stationRows.length
+      ? stationRows.map((row, index) => `
+          <div class="station-fixture-row" data-station-row="${index}">
+            <label class="field-label"><span>设备型号</span><select data-station-index="${index}" data-station-field="device_model">${optionHtml(deviceOptions, row.device_model, "请选择设备型号")}</select></label>
+            <label class="field-label"><span>工位号${devicesByModel.has(row.device_model) ? `（最大 ${devicesByModel.get(row.device_model)}）` : ""}</span><input type="number" min="1" step="1" data-station-index="${index}" data-station-field="station_no" value="${escapeHtml(row.station_no ?? 1)}"></label>
+            <label class="field-label"><span>治具型号</span><select data-station-index="${index}" data-station-field="needle_bed_model"><option value="">不使用治具</option>${fixtureOptions.map((model) => `<option value="${escapeHtml(model)}" ${String(model) === String(row.needle_bed_model || "") ? "selected" : ""}>${escapeHtml(model)}</option>`).join("")}</select></label>
+            <button class="btn small danger" type="button" data-delete-station-fixture="${index}">删除</button>
+          </div>`).join("")
+      : '<div class="empty-state compact">当前工序尚未配置设备工位，请点击“新增设备工位”。</div>';
+    const stationSummary = stationRows.length
+      ? stationRows.map((row) => `${row.device_model} · 工位 ${row.station_no} → ${row.needle_bed_model || "不使用治具"}`).join("；")
+      : "—";
     const formHtml = editable
       ? `<div class="resource-form-grid">
           <label class="field-label">程序号<select data-resource-field="program_code">${optionHtml(programCodes, draft.program_code, "未绑定")}</select></label>
           <label class="field-label">程序版本<select data-resource-field="program_version">${optionHtml(versions, draft.program_version, "未选择")}</select></label>
           <label class="field-label">程序方案名<input type="text" data-resource-field="program_plan_name" value="${escapeHtml(draft.program_plan_name || "")}" placeholder="可选"></label>
         </div>
+        <div class="station-fixture-editor">
+          <div class="station-fixture-editor__head">
+            <div><strong>设备工位治具配置</strong><span>同一工序内，每个设备型号的每个工位只能对应一种治具型号。</span></div>
+            <button class="btn small" type="button" data-add-station-fixture>新增设备工位</button>
+          </div>
+          ${stationEditor}
+        </div>
         <div class="resource-model-grid">
-          <div class="field-label"><span>可执行设备型号</span>${renderMultiSelectHtml("device-models", deviceOptions, draft.device_models)}</div>
-          <div class="field-label"><span>测试针床型号</span>${renderMultiSelectHtml("needle-bed-models", needleOptions, draft.needle_bed_models)}</div>
           <div class="field-label"><span>转运载具型号</span>${renderMultiSelectHtml("tray-models", trayOptions, draft.tray_models)}</div>
         </div>
         <div class="resource-actions">
@@ -650,8 +699,7 @@ export class ProcessesView {
           <div class="resource-info-item"><span>程序号</span><strong>${escapeHtml(draft.program_code || "—")}</strong></div>
           <div class="resource-info-item"><span>程序版本</span><strong>${escapeHtml(draft.program_version || "—")}</strong></div>
           <div class="resource-info-item"><span>程序方案名</span><strong>${escapeHtml(draft.program_plan_name || "—")}</strong></div>
-          <div class="resource-info-item"><span>可执行设备型号</span><strong>${escapeHtml((draft.device_models || []).join("、") || "—")}</strong></div>
-          <div class="resource-info-item"><span>测试针床型号</span><strong>${escapeHtml((draft.needle_bed_models || []).join("、") || "—")}</strong></div>
+          <div class="resource-info-item resource-info-item--wide"><span>设备工位治具</span><strong>${escapeHtml(stationSummary)}</strong></div>
           <div class="resource-info-item"><span>转运载具型号</span><strong>${escapeHtml((draft.tray_models || []).join("、") || "—")}</strong></div>
         </div>`;
     return `<div class="resource-step-tabs" role="tablist" aria-label="工序资源步骤">${tabs}</div>
@@ -729,9 +777,35 @@ export class ProcessesView {
       input.addEventListener("change", () => {
         const holder = input.closest("[data-multi-select]");
         const name = holder?.dataset.multiSelect;
-        const field = name === "device-models" ? "device_models" : name === "needle-bed-models" ? "needle_bed_models" : "tray_models";
-        draft[field] = readMultiSelect(this.container.querySelector("[data-resource-form]"), name);
+        if (name === "tray-models") {
+          draft.tray_models = readMultiSelect(this.container.querySelector("[data-resource-form]"), name);
+          markResourceDirty();
+        }
+      });
+    });
+    this.container.querySelector("[data-add-station-fixture]")?.addEventListener("click", () => {
+      if (!Array.isArray(draft.station_fixtures)) draft.station_fixtures = [];
+      draft.station_fixtures.push({ device_model: deviceOptions[0] || "", station_no: 1, needle_bed_model: "" });
+      markResourceDirty();
+      this._renderDetail();
+    });
+    this.container.querySelectorAll("[data-station-field]").forEach((input) => {
+      const eventName = input.tagName === "SELECT" ? "change" : "input";
+      input.addEventListener(eventName, () => {
+        const index = Number(input.dataset.stationIndex);
+        const field = input.dataset.stationField;
+        if (!draft.station_fixtures?.[index]) return;
+        draft.station_fixtures[index][field] = field === "station_no" ? Number(input.value) : input.value;
         markResourceDirty();
+        if (field === "device_model") this._renderDetail();
+      });
+    });
+    this.container.querySelectorAll("[data-delete-station-fixture]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const index = Number(button.dataset.deleteStationFixture);
+        draft.station_fixtures?.splice(index, 1);
+        markResourceDirty();
+        this._renderDetail();
       });
     });
     this.container.querySelector("[data-clear-resource]")?.addEventListener("click", () => {
@@ -818,7 +892,18 @@ export class ProcessesView {
         this.app.notify(message, "error");
         return;
       }
-      selectedRows.push({ ...normalizeResourceRow(draft), process_code: code, step_no: stepNo });
+      const validatedStations = validateStationFixtures(draft.station_fixtures);
+      if (validatedStations.error) {
+        const message = `工序 ${stepNo}：${validatedStations.error}`;
+        if (errorEl) errorEl.textContent = message;
+        this.app.notify(message, "error");
+        return;
+      }
+      selectedRows.push({
+        ...normalizeResourceRow({ ...draft, station_fixtures: validatedStations.rows }),
+        process_code: code,
+        step_no: stepNo,
+      });
     }
     const allRows = [...this._otherResourceRows(code), ...selectedRows];
     try {

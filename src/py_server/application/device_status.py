@@ -14,6 +14,7 @@ def resolve_display_status(
     *,
     summary: dict[str, Any] | None,
     enabled: bool,
+    station_no: int = 1,
     heartbeat_timeout: int = constants.DEVICE_HEARTBEAT_TIMEOUT_SECONDS,
     idle_threshold: int = constants.DEVICE_IDLE_THRESHOLD_SECONDS,
     now_ts: int | None = None,
@@ -28,7 +29,7 @@ def resolve_display_status(
     test_duration = int(summary.get("test_duration") or 0)
     last_seen = device_heartbeat_repo.last_seen_at(str(summary.get("device_id") or ""))
     device_id = str(summary.get("device_id") or "")
-    testing_since = runtime_state.testing_since(device_id)
+    testing_since = runtime_state.testing_since(device_id, station_no)
 
     if not enabled:
         elapsed = max(0, now - int(status_since)) if status_since else 0

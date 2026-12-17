@@ -29,13 +29,12 @@ def _duration_seconds(value: object) -> int:
         return 0
 
 
-def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
+def get_by_device(device_id: str, station_no: int | None = None, conn: Conn | None = None) -> dict | None:
     def _query(active: Conn) -> dict | None:
-        rows = active.execute(
-            select(engine.test_records)
-            .where(engine.test_records.c.device_code == device_id)
-            .order_by(engine.test_records.c.id.desc())
-        ).fetchall()
+        statement = select(engine.test_records).where(engine.test_records.c.device_code == device_id)
+        if station_no is not None:
+            statement = statement.where(engine.test_records.c.station_no == int(station_no))
+        rows = active.execute(statement.order_by(engine.test_records.c.id.desc())).fetchall()
         if not rows:
             return None
         records = [_as_dict(row) for row in rows]
@@ -52,6 +51,7 @@ def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
         executed = db.parse_ts(latest.get("test_execute_time"))
         return {
             "device_id": device_id,
+            "station_no": int(station_no) if station_no is not None else latest.get("station_no"),
             "name": device_id,
             "status": STATUS_FAIL_TEXT if latest.get("result") == "FAIL" else STATUS_PASS_TEXT,
             "barcode": latest.get("barcode") or "无条码",
@@ -70,21 +70,36 @@ def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
 
 def get_all(conn: Conn | None = None) -> list[dict]:
     with with_read_conn() as own:
-        rows = own.execute(select(engine.test_records.c.device_id).distinct()).fetchall()
-    return [item for row in rows if row[0] and (item := get_by_device(str(row[0]), conn))]
-
-
-def list_fail_details(device_id: str, conn: Conn | None = None, limit: int = 50) -> list[dict]:
-    with with_read_conn() as own:
         rows = own.execute(
+            select(engine.test_records.c.device_code, engine.test_records.c.station_no).distinct()
+        ).fetchall()
+    return [
+        item
+        for row in rows
+        if row[0] and (item := get_by_device(str(row[0]), row[1], conn))
+    ]
+
+
+def list_fail_details(
+    device_id: str,
+    *,
+    station_no: int | None = None,
+    conn: Conn | None = None,
+    limit: int = 50,
+) -> list[dict]:
+    with with_read_conn() as own:
+        statement = (
             select(engine.test_records, engine.test_record_details)
             .join(engine.test_record_details, engine.test_records.c.id == engine.test_record_details.c.record_id)
             .where(
                 engine.test_records.c.device_code == device_id,
                 engine.test_record_details.c.test_result == "false",
             )
-            .order_by(engine.test_records.c.id.desc())
-            .limit(limit)
+        )
+        if station_no is not None:
+            statement = statement.where(engine.test_records.c.station_no == int(station_no))
+        rows = own.execute(
+            statement.order_by(engine.test_records.c.id.desc()).limit(limit)
         ).fetchall()
     return [
         {

@@ -348,7 +348,7 @@ def seed(reset: bool = False, with_demo: bool = False) -> None:
     print("  前道规则：", ", ".join(f"{d}<-{u}" for _, d, u in UPSTREAM))
     print("  开放变量：", ", ".join(name for name, _, _ in VARIABLES))
     print(f"  接口服务： {config.api_public_base()}")
-    print("  看板页面：", f"{config.api_public_base()} /dashboard/")
+    print("  看板页面：", f"{config.api_public_base()} /ui/dashboard/")
 
 
 def _seed_demo_runs() -> None:

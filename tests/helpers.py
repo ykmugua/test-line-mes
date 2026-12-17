@@ -46,16 +46,26 @@ def push_result(
     tested_at: str | None = None,
     is_final_report: bool = False,
     measure_unit: str = "/",
+    stationunit: str = "1",
+    fixturecode: str | None = None,
+    fixtureunit: str = "1",
 ) -> dict:
     """通过 V1.3 整单接口上报一条测试结果（测试辅助）。"""
     passed = result == "PASS"
     submitted_at = tested_at or db.utc_now_iso()
+    default_fixtures = {
+        ("TEST-01", "1"): "F-NBA-1", ("TEST-01", "2"): "F-NBB-1",
+        ("TEST-01B", "1"): "F-NBA-1",
+        ("TEST-02", "1"): "F-NBB-1", ("TEST-02", "2"): "F-NBC-1",
+        ("TEST-03", "1"): "F-NBC-1",
+    }
     payload = {
         "barcode": workpiece,
         "componentcode": product or "P-1001",
-        "devicecode": "TEST-01",
-        "fixturecode": "/",
-        "testunit": "1",
+        "devicecode": device_id,
+        "stationunit": str(stationunit),
+        "fixturecode": fixturecode or default_fixtures.get((device_id, str(stationunit)), "/"),
+        "fixtureunit": str(fixtureunit),
         "programname": "TEST_MAIN",
         "programversion": "v1.2.0",
         "testexecutetime": _to_protocol_time(submitted_at),

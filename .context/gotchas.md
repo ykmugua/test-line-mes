@@ -189,7 +189,7 @@ Excel 文件写入注意事项：不要用 `openpyxl` 读取修改（当前工�
 
 flow_product_route_logs 托盘字段已存在；问题是 append_route_log 未写入托盘上下文且 list_flow 读取了错误的 tray_code 列名（实际是 traycode）。历史回填只限当前仍在制且历史托盘三列全空的记录。
 
-查询投影必须保留事实快照字段；unit_no 在 test_records 有值但 UI 空，根因是 report_query_store._record_to_row() 未投影 unit_no。
+查询投影必须保留事实快照字段；工位和治具单元在 test_records 中分别为 station_no、fixture_unit_no，report_query_store 与 CSV 导出都必须投影这两个字段。
 
 - 程序上传必须同时提交压缩包和 `manifest-sha256.json`；manifest 解析和 `manifestHash` 校验必须在写文件前完成，避免留下无指纹的半上传文件。
 - 发布程序版本时，`program_versions.program_id` 写的是 `programs.program_id` 业务键，不是 `programs.id`；SQL 只能放在 repositories。
@@ -239,7 +239,7 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 ## 26. 2026-12-15 原生工艺与资源页面
 - 保存程序主数据（`POST /api/ui/master/programs`）时，前端只提交程序主数据行、不携带版本字段；后端 `replace_programs()` 必须保留该程序既有活动版本，不能因整表保存把版本清空。
 - 路线行没有可用工序时，前端必须在 `<select>` 中显式渲染空值占位“请选择工序”；否则浏览器会视觉上默认选中第一个启用工序，而草稿仍是空值，保存时出现“请选择工序”但界面看起来已选择。
-- `replace_process_step_resources()` 与多选型号依赖 `_first_present()` 保留数组值；若把列表转成字符串，`device_models`、`needle_bed_models`、`tray_models` 会在往返中损坏。
+- `replace_process_step_resources()` 与多选型号依赖 `_first_present()` 保留数组值；若把列表转成字符串，`station_fixtures`、`tray_models` 会在往返中损坏。工位治具配置始终以对象数组保存。
 - 程序版本 DELETE 接口在版本未被测试报告引用且是程序最后一个活动版本时，会同时软删除程序；原生页面测试需按此行为断言，而不是假定程序仍存在。
 - 无头 UI 验证时，连续操作不要仅凭 toast 文本判断完成；旧 toast 可能仍在 DOM 中导致提前继续。应在每次动作前清空 toast 栈，或等待新的 toast 计数。
 
@@ -264,7 +264,7 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - 开放性变量移除 `#variable-filter`、`#variable-summary`、`#stat-total`/`#stat-groups`/`#stat-updated` 后，必须同步移除 `variables.js` 中对应的 `state.filter`、元素引用、筛选函数和统计渲染函数；否则会留下不可达死代码。
 - 只读提示已迁入 `.variable-list-card` 头部，不能再放回新增变量上方；只读角色隐藏新增卡后，第一块内容必须是变量列表。
 - 变量列表行内控件居中依赖 `.variable-table td { vertical-align: middle; }`，不要改回 `vertical-align: top`；验证时比较同一行 path/type/input/updated/delete 的中心坐标。
-- 2026-12-15 起开放性变量不再提供路径筛选；根 README 和 `web_ui/README.md` 已同步移除“路径筛选”描述。
+- 2026-12-15 起开放性变量不再提供路径筛选；根 README 和 `ui/README.md` 已同步移除“路径筛选”描述。
 
 ## 31. 2026-12-15 原生工位操作台迁移
 - 工位操作台权限不是原生配置页的 `admin/engineer` 规则：旧版 `guest` 默认可操作、`operator` 只读；实现必须沿用 `guest/admin/engineer` 可操作，否则现场访客会失去入站能力。
@@ -319,5 +319,25 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - 空表必须带 `wb-table--empty` 去掉宽数据表最小宽度；否则空列表时仍会出现横向滚动条。800px 下宽表仍由 `.wb-table-scroll` 内部滚动，不要产生页面级横向溢出。
 - 按载具视图不显示 workpiece action bar；否则会保留上一个选中工件的操作状态。按工件视图无论有无数据都保留 action bar，但无选中/只读/加载/失败时必须禁用。
 
-## 38. 2026-12-17 工序资源双字段保存优先级
-`replace_process_step_resources()` 目前优先读取 `device_models_json / tray_models_json / needle_bed_models_json`，其次才读取 CSV 列表字段 `device_models / tray_models / needle_bed_models`。若通过 `GET /api/ui/master/process_step_resources` 的原始行修改列表字段，必须删除对应的 `*_json` 键，否则旧 JSON 值会覆盖修改。原生 Web 工艺页发送规范化后的列表字段，不受影响。
+## 38. 2026-12-17 工序资源工位治具保存优先级
+`replace_process_step_resources()` 优先读取 `station_fixtures`，其次读取 `station_fixtures_json`；`tray_models` 与 `tray_models_json` 同理。通过 `GET /api/ui/master/process_step_resources` 的原始行修改嵌套数组时，必须同步删除对应的 `*_json` 键，否则旧 JSON 值会覆盖修改。旧 `device_models_json` 只用于迁移为工位 `1` 的空治具映射，不再作为当前保存字段。
+
+## 39. 2026-12-17 工艺级监控设备配置
+- `dashboard_devices` 使用 `process_id -> processes.id`、`device_id -> devices.id` 两个 `RESTRICT` 外键，并保存 `process_code / device_code` 快照；唯一键是 `(process_id, device_id)`。
+- 看板顶部工艺下拉框决定设备卡片和工序汇总范围；顶部 KPI 与统计页仍按全工艺去重统计，不能把 `dashboard_device_config()` 的工艺重复行直接累加进 KPI。
+- 监控设备管理弹窗的工艺下拉框独立于顶部选择，但首次打开继承顶部工艺；列表不提供“全部工艺”和名称编辑。
+- 选择工艺时自动补齐该工艺当前绑定设备；解绑后保留休眠行，重新绑定时恢复隐藏状态和顺序。旧全局隐藏状态按设计不迁移。
+
+## 40. 2026-12-17 监控配置代理键与 code 快照
+- `dashboard_devices.device_id` 是内部整数外键，不是前端使用的设备业务编号；仓储 `_public()` 必须把 `device_code` 映射回对外字段 `device_id`，入参业务编号要解析成内部 ID。
+- 关系始终按 `process_id + device_id` 查询、更新和去重；code 快照只在首次插入时写入，不在名称/编号同步时覆盖。
+- 外键使用 `RESTRICT`，与主数据软删除兼容；不要改成级联物理删除。
+- 迁移上一版工艺级行时按旧 `process_code / device_id` 匹配主数据并保留显示状态、顺序、时间；匹配不到的行丢弃。更早的全局隐藏状态不迁移。
+
+## 40. 2026-12-17 设备多工位、工位治具与迁移
+- SQLite `Conn.execute()` 返回的是项目包装 Row，不是 SQLAlchemy 原生 Row；迁移代码不能访问 `row._mapping`，应使用 `dict(row)` 或统一行字典适配器，否则真实旧库升级会在 `process_step_resources` 迁移时报 `AttributeError`。已修复并补充迁移测试。
+- `dashboard_devices` 从上一版“工艺 + 设备”结构迁移到“工艺 + 设备 + 工位”时，旧表没有 `station_no`；迁移表达式必须按列是否存在选择 `COALESCE(old.station_no, 1)` 或常量 `1`，不能无条件引用旧表中不存在的列。
+- 工序资源保存时，`station_fixtures` 的 `device_model` 必须是已注册设备型号，`device_model + station_no` 在工序内唯一，且 `station_no` 不超过同型号设备的最大 `station_count`；同型号多台设备取最大值校验，运行时仅匹配自身工位数覆盖该工位的设备。
+- 设备端 V1.4 上传使用 `stationunit`/`fixtureunit`；进站校验使用 `devicecode/stationunit/fixturecode`；测试开始使用 `device_id/stationunit`。测试报告主表字段为 `station_no` 和 `fixture_unit_no`。
+- 看板设备管理、实时状态、统计和失败详情都必须以 `(device_id, station_no)` 为键；只要其中一处退回设备粒度，就会在 `dashboard_live` 或 KPI 去重时重复计数。
+- 页面及领域术语统一使用“治具”；数据库表 `needle_beds`、字段 `needle_bed_model` 和协议字段 `fixturecode` 为兼容命名保留，不要改表或协议名。

@@ -34,7 +34,7 @@ def _lookup(conn: Conn, table, value: str, field: str) -> int | None:
 
 
 def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str, devicecode: str,
-                  fixturecode: str, traycode: str, testunit: int | None = None,
+                  stationunit: int, fixturecode: str, traycode: str, fixtureunit: int | None = None,
                   programname: str = "", programversion: str = "",
                   component_id: int | None = None, device_id: int | None = None,
                   needle_bed_id: int | None = None, program_version_id: int | None = None,
@@ -69,7 +69,8 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
         "device_id": device_id,
         "needle_bed_id": needle_bed_id,
         "program_version_id": program_version_id,
-        "unit_no": testunit,
+        "station_no": stationunit,
+        "fixture_unit_no": fixtureunit,
         "program_name": programname,
         "program_version": programversion,
         "test_execute_time": testexecutetime,

@@ -5,14 +5,14 @@ from __future__ import annotations
 
 
 def test_web_product_query_page_and_assets_are_served_offline(client, seeded):
-    page = client.get("/product-query/")
+    page = client.get("/ui/product-query/")
     assert page.status_code == 200
     assert "产品查询" in page.text
-    assert "/web/product-query/product-query.js" in page.text
+    assert "/ui/product-query/product-query.js" in page.text
     assert "cdn.jsdelivr.net" not in page.text
     assert 'id="flow-results-table"' in page.text
-    assert 'href="/variables/"' in page.text
-    assert 'href="/process-resources/"' in page.text
+    assert 'href="/ui/variables/"' in page.text
+    assert 'href="/ui/process-resources/"' in page.text
     assert 'id="flow-detail-barcode"' in page.text
     assert 'data-flow-detail-tab="flow"' in page.text
     assert 'data-flow-detail-tab="history"' in page.text
@@ -29,22 +29,22 @@ def test_web_product_query_page_and_assets_are_served_offline(client, seeded):
     assert 'class="trace-hero"' not in page.text
 
     for asset in (
-        "/web/product-query/product-query.css",
-        "/web/product-query/product-query.js",
-        "/web/product-query/flow-query.js",
-        "/web/product-query/report-query.js",
-        "/web/product-query/columns.js",
-        "/web/product-query/common.js",
-        "/web/shared/data-table.js",
-        "/web/shared/account.js",
-        "/web/shared/modal.js",
-        "/web/shared/theme.css",
+        "/ui/product-query/product-query.css",
+        "/ui/product-query/product-query.js",
+        "/ui/product-query/flow-query.js",
+        "/ui/product-query/report-query.js",
+        "/ui/product-query/columns.js",
+        "/ui/product-query/common.js",
+        "/ui/shared/data-table.js",
+        "/ui/shared/account.js",
+        "/ui/shared/modal.js",
+        "/ui/shared/theme.css",
     ):
         response = client.get(asset)
         assert response.status_code == 200, asset
 
 
-    css = client.get("/web/product-query/product-query.css").text
+    css = client.get("/ui/product-query/product-query.css").text
     assert "primary-soft" not in css
     assert "#e8f0ff" not in css
     assert "position: sticky" in css

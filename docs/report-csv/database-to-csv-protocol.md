@@ -105,9 +105,9 @@
 报告头字段来自 `test_records`：
 
 ```text
-test_no barcode component_code process_code step_no device_code fixture_code
-unit_no program_name program_version test_execute_time test_long_time result
-is_final_report fail_count fail_test_steps create_time
+test_no barcode component_code process_code step_no device_code station_no
+fixture_code fixture_unit_no program_name program_version test_execute_time
+test_long_time result is_final_report fail_count fail_test_steps create_time
 ```
 
 明细字段来自 `test_record_details`：
@@ -129,8 +129,9 @@ component number:	<component_code>
 process number:	<process_code>
 step number:	<step_no>
 device:	<device_code>
+station:	<station_no>
 fixture:	<fixture_code>
-unit:	<unit_no>
+fixture unit:	<fixture_unit_no>
 program:	<program_name>
 program version:	<program_version>
 test start time:	<test_execute_time|/|date:YYYY-MM-DD HH:mm:ss>

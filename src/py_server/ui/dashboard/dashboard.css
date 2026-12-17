@@ -281,6 +281,20 @@
   color: var(--muted);
   font-size: 12px;
 }
+.view-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dashboard-process-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dashboard-process-filter select { min-width: 190px; }
 .drag-grip { color: #94a3b8; font-size: 14px; letter-spacing: -2px; user-select: none; }
 
 .device-card { position: relative; cursor: grab; }
@@ -378,5 +392,8 @@
 
 @media (max-width: 760px) {
   .view-toolbar { align-items: stretch; flex-direction: column; }
+  .view-toolbar__actions { align-items: stretch; flex-direction: column; }
+  .dashboard-process-filter { justify-content: space-between; }
+  .dashboard-process-filter select { min-width: 0; flex: 1; }
   .dashboard-workspace.is-fullscreen { padding: 12px; }
 }

@@ -61,25 +61,25 @@ def ui_dashboard_statistics_options() -> dict:
     return services.dashboard_statistics_options()
 
 
-@router.get("/api/ui/stations/{device_id}")
-def ui_station_summary(device_id: str) -> dict | None:
-    """按设备读取 station_summary 汇总。"""
-    return services.station_summary(device_id)
+@router.get("/api/ui/stations/{device_id}/{station_no}")
+def ui_station_summary(device_id: str, station_no: int) -> dict | None:
+    """按设备工位读取 station_summary 汇总。"""
+    return services.station_summary(device_id, station_no)
 
 
-@router.get("/api/ui/stations/{device_id}/status")
-def ui_device_status(device_id: str) -> dict:
-    """按设备读取看板卡片显示状态。"""
-    return services.device_status(device_id)
+@router.get("/api/ui/stations/{device_id}/{station_no}/status")
+def ui_device_status(device_id: str, station_no: int) -> dict:
+    """按设备工位读取看板卡片显示状态。"""
+    return services.device_status(device_id, station_no)
 
 
-@router.get("/api/ui/stations/{device_id}/barcodes")
-def ui_station_barcode_cards(device_id: str) -> list[dict]:
-    """按设备读取最新工件所在载具的条码卡片。"""
-    return services.station_barcode_cards(device_id)
+@router.get("/api/ui/stations/{device_id}/{station_no}/barcodes")
+def ui_station_barcode_cards(device_id: str, station_no: int) -> list[dict]:
+    """按设备工位读取最新工件所在载具的条码卡片。"""
+    return services.station_barcode_cards(device_id, station_no)
 
 
-@router.get("/api/ui/stations/{device_id}/fail-details")
-def ui_station_fail_details(device_id: str, limit: int = 50) -> list[dict]:
-    """按设备读取失败项明细。"""
-    return services.station_fail_details(device_id, limit=limit)
+@router.get("/api/ui/stations/{device_id}/{station_no}/fail-details")
+def ui_station_fail_details(device_id: str, station_no: int, limit: int = 50) -> list[dict]:
+    """按设备工位读取失败项明细。"""
+    return services.station_fail_details(device_id, station_no, limit=limit)

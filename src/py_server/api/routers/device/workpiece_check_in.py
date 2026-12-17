@@ -17,7 +17,8 @@ def check_in(payload: WorkpieceCheckInIn) -> WorkpieceCheckInOut | JSONResponse:
     try:
         result = execute(CheckInRequest(
             barcode=payload.barcode,
-            station=payload.station,
+            devicecode=payload.devicecode,
+            stationunit=payload.stationunit,
             fixturecode=payload.fixturecode,
             traycode=payload.traycode,
         ))

@@ -1,4 +1,4 @@
-/** 工序、组件、设备、针床、载具共用的主数据表格视图。 */
+/** 工序、组件、设备、治具、载具共用的主数据表格视图。 */
 import {
   cleanText,
   cloneRows,
@@ -433,8 +433,8 @@ export const SIMPLE_CONFIGS = {
     listTitle: "设备列表",
     idField: "device_id",
     templateField: "device_id",
-    createHint: "设备编号、名称和型号必填；设备编号唯一。",
-    filterPlaceholder: "筛选设备编号、名称或型号",
+    createHint: "设备编号、名称、型号和工位数必填；工位数至少为 1。",
+    filterPlaceholder: "筛选设备编号、名称、型号或工位数",
     createSuccess: "设备已新增",
     saveSuccess: "设备已保存",
     deleteSuccess: "设备已删除",
@@ -442,6 +442,7 @@ export const SIMPLE_CONFIGS = {
       { field: "device_id", label: "设备编号", type: "text", placeholder: "例如 TEST-05" },
       { field: "device_name", label: "设备名称", type: "text", placeholder: "例如 包装检测机" },
       { field: "device_model", label: "设备型号", type: "text", placeholder: "例如 DM-100" },
+      { field: "station_count", label: "工位数", type: "number", min: 1, default: 1 },
       { field: "enabled", label: "状态", type: "checkbox", default: true },
       { field: "remark", label: "备注", type: "text", placeholder: "可选" },
     ],
@@ -452,14 +453,16 @@ export const SIMPLE_CONFIGS = {
         const device_id = cleanText(row.device_id);
         const device_name = cleanText(row.device_name);
         const device_model = cleanText(row.device_model);
+        const station_count = toPositiveInt(row.station_count === "" || row.station_count === undefined ? 1 : row.station_count);
         const remark = cleanText(row.remark);
         const enabled = toBool(row.enabled, true);
         if (!device_id && !device_name && !device_model && !remark) continue;
         if (!device_id || !device_name || !device_model) return { rows: null, error: "设备编号、设备名称和设备型号不能为空" };
+        if (station_count === null) return { rows: null, error: "设备工位数必须是大于 0 的整数" };
         const key = device_id.toLowerCase();
         if (seen.has(key)) return { rows: null, error: "设备编号不能重复" };
         seen.add(key);
-        result.push({ device_id, device_name, device_model, enabled, remark });
+        result.push({ device_id, device_name, device_model, station_count, enabled, remark });
       }
       return { rows: result, error: null };
     },
@@ -474,19 +477,19 @@ export const SIMPLE_CONFIGS = {
   },
   needle_beds: {
     key: "needle_beds",
-    title: "针床",
-    listTitle: "针床列表",
+    title: "治具",
+    listTitle: "治具列表",
     idField: "needle_bed_code",
-    createHint: "针床码和针床名称必填；测试单元数量必须大于 0。",
-    filterPlaceholder: "筛选针床码、名称或型号",
-    createSuccess: "针床已添加",
-    saveSuccess: "针床已保存",
-    deleteSuccess: "针床已删除",
+    createHint: "治具码和治具名称必填；测试单元数量必须大于 0。",
+    filterPlaceholder: "筛选治具码、名称或型号",
+    createSuccess: "治具已添加",
+    saveSuccess: "治具已保存",
+    deleteSuccess: "治具已删除",
     fields: [
-      { field: "needle_bed_code", label: "针床码", type: "text", placeholder: "例如 NB-001" },
-      { field: "needle_bed_name", label: "针床名称", type: "text", placeholder: "例如 01号针床" },
+      { field: "needle_bed_code", label: "治具码", type: "text", placeholder: "例如 FJ-001" },
+      { field: "needle_bed_name", label: "治具名称", type: "text", placeholder: "例如 01号治具" },
       { field: "needle_bed_number", label: "识别编号", type: "text", placeholder: "例如 NB-NO-001" },
-      { field: "needle_bed_model", label: "针床型号", type: "text", placeholder: "例如 NB-MODEL-A" },
+      { field: "needle_bed_model", label: "治具型号", type: "text", placeholder: "例如 NB-MODEL-A" },
       { field: "unit_count", label: "测试单元", type: "number", min: 1, default: 1 },
       { field: "enabled", label: "状态", type: "checkbox", default: true },
       { field: "remark", label: "备注", type: "text", placeholder: "可选" },
@@ -504,10 +507,10 @@ export const SIMPLE_CONFIGS = {
         const remark = cleanText(row.remark);
         const enabled = toBool(row.enabled, true);
         if (!needle_bed_code && !needle_bed_name && !needle_bed_number && !needle_bed_model && !remark) continue;
-        if (!needle_bed_code || !needle_bed_name) return { rows: null, error: "针床码和针床名称不能为空" };
+        if (!needle_bed_code || !needle_bed_name) return { rows: null, error: "治具码和治具名称不能为空" };
         if (unit_count === null) return { rows: null, error: "测试单元必须是大于 0 的整数" };
         const key = needle_bed_code.toLowerCase();
-        if (seen.has(key)) return { rows: null, error: "针床码不能重复" };
+        if (seen.has(key)) return { rows: null, error: "治具码不能重复" };
         seen.add(key);
         result.push({ needle_bed_code, needle_bed_name, needle_bed_number, needle_bed_model, unit_count, enabled, remark });
       }
@@ -515,8 +518,8 @@ export const SIMPLE_CONFIGS = {
     },
     deleteConfirm(row) {
       return {
-        title: "确认删除针床",
-        message: `确定删除针床 ${row.needle_bed_code} - ${row.needle_bed_name || ""} 吗？\n删除后，引用该针床型号的工序资源需要重新配置。`,
+        title: "确认删除治具",
+        message: `确定删除治具 ${row.needle_bed_code} - ${row.needle_bed_name || ""} 吗？\n删除后，引用该治具型号的工序资源需要重新配置。`,
         confirmLabel: "确认删除",
         danger: true,
       };

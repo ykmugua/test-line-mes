@@ -12,29 +12,15 @@ from tests.helpers import SHA_A, SHA_B, push_result
 
 
 def test_health(client):
-    response = client.get("/health")
+    response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert client.get("/health").status_code == 404
 
 
-def test_device_enable_from_config(client):
-    from sqlalchemy import text
-    from py_server.repositories.base import with_conn
-
-    with with_conn() as conn:
-        conn.execute(text("DELETE FROM dashboard_devices"))
-        conn.execute(text("INSERT INTO dashboard_devices (device_id, name, enable, sort_order) VALUES ('TEST-01','TEST-01',1,1),('TEST-02','TEST-02',0,2)"))
-
-    enabled = client.get("/api/device/enable", params={"device_id": "TEST-01"})
-    assert enabled.status_code == 200
-    assert enabled.json() == {"device_id": "TEST-01", "enabled": True}
-
-    disabled = client.get("/api/device/enable", params={"device_id": "TEST-02"})
-    assert disabled.status_code == 200
-    assert disabled.json()["enabled"] is False
-
-    missing = client.get("/api/device/enable", params={"device_id": "D9"})
-    assert missing.status_code == 404
+def test_device_enable_endpoint_is_removed(client):
+    response = client.get("/api/device/enable", params={"device_id": "TEST-01"})
+    assert response.status_code == 404
 
 
 def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch):
@@ -44,7 +30,7 @@ def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch)
     monkeypatch.setattr(
         services.dashboard.station_repo,
         "get_by_device",
-        lambda device_id: {"device_id": device_id, "barcode": "B5"},
+        lambda device_id, station_no=None: {"device_id": device_id, "station_no": station_no, "barcode": "B5"},
     )
     monkeypatch.setattr(
         active_product_repo,
@@ -61,31 +47,29 @@ def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch)
         lambda *, traycode: rows if traycode == "T-LANE" else [],
     )
 
-    response = client.get("/api/ui/stations/TEST-01/barcodes")
+    response = client.get("/api/ui/stations/TEST-01/1/barcodes")
 
     assert response.status_code == 200
     assert [row["barcode"] for row in response.json()] == ["B1", "B2", "B3", "B4", "B5"]
 
 
-def test_dashboard_device_replace_uses_list_order_for_sort_order(isolated):
-    """拖拽后整表保存必须按新列表顺序持久化。"""
+def test_dashboard_device_reorder_is_process_scoped(client, seeded_master):
+    """看板设备顺序按工艺保存，不影响其他工艺。"""
     from py_server.repositories import dashboard_device_repo
 
-    first = dashboard_device_repo.replace_devices(
-        [
-            {"device_id": "D-ORDER-1", "name": "D-ORDER-1", "sort_order": 0},
-            {"device_id": "D-ORDER-2", "name": "D-ORDER-2", "sort_order": 1},
-        ]
+    first, added = dashboard_device_repo.ensure_devices(
+        "PROC-001",
+        [{"device_id": "TEST-01", "station_no": 1}, {"device_id": "TEST-02", "station_no": 1}],
     )
-    assert [row["device_id"] for row in first] == ["D-ORDER-1", "D-ORDER-2"]
+    assert added == 2
+    assert [row["device_id"] for row in first] == ["TEST-01", "TEST-02"]
 
-    second = dashboard_device_repo.replace_devices(
-        [
-            {"device_id": "D-ORDER-2", "name": "D-ORDER-2", "sort_order": 1},
-            {"device_id": "D-ORDER-1", "name": "D-ORDER-1", "sort_order": 0},
-        ]
-    )
-    assert [row["device_id"] for row in second] == ["D-ORDER-2", "D-ORDER-1"]
+    dashboard_device_repo.ensure_devices("PROC-002", [{"device_id": "TEST-01", "station_no": 1}])
+    reordered = dashboard_device_repo.reorder_devices("PROC-001", [{"device_id": "TEST-02", "station_no": 1}, {"device_id": "TEST-01", "station_no": 1}])
+    assert [row["device_id"] for row in reordered] == ["TEST-02", "TEST-01"]
+    assert [
+        row["device_id"] for row in dashboard_device_repo.list_devices("PROC-002")
+    ] == ["TEST-01"]
 
 
 def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_master):
@@ -103,8 +87,9 @@ def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_maste
                 "barcode": barcode,
                 "componentcode": "P-1001",
                 "devicecode": "TEST-01",
-                "fixturecode": "/",
-                "testunit": "1",
+                "stationunit": "1",
+                "fixturecode": "F-NBA-1",
+                "fixtureunit": "1",
                 "programname": "TEST_MAIN",
                 "programversion": "v1.2.0",
                 "testexecutetime": executed_at,
@@ -291,8 +276,8 @@ def test_interlock_unknown_workpiece_without_upstream_allowed(client, bench):
 def test_interlock_without_device_uses_current_device(client, bench):
     push_result(client, "W-LOCK", "TEST-02", test_item="绝缘", result="FAIL")
     detail = services.workpiece_detail("W-LOCK")
-    assert detail["current_device"] == "TEST-01"
-    body = client.get("/api/ui/interlock-check", params={"workpiece": "W-LOCK", "device_id": "TEST-02"}).json()
+    assert detail["current_device"] == "TEST-02"
+    body = client.get("/api/ui/interlock-check", params={"workpiece": "W-LOCK"}).json()
     assert body["allowed"] is False
 
 
@@ -382,7 +367,7 @@ def test_untrusted_fail_included_in_fail_distribution(client, bench):
     assert snapshot["trusted_total"] == 1
     assert snapshot["yield"] == 0.0
     assert snapshot["fail_by_item"] == [{"label": "绝缘", "count": 1}]
-    assert snapshot["fail_by_device"] == [{"label": "TEST-01", "count": 1}]
+    assert snapshot["fail_by_device"] == [{"label": "TEST-02", "count": 1}]
 
 
 def test_program_drift_detects_checksum_only_report(client, bench):

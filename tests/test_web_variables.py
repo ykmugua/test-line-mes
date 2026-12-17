@@ -4,10 +4,10 @@ from __future__ import annotations
 
 
 def test_web_variables_page_and_assets_are_served_offline(client):
-    page = client.get("/variables/")
+    page = client.get("/ui/variables/")
     assert page.status_code == 200
     assert "开放性变量" in page.text
-    assert "/web/variables/variables.js" in page.text
+    assert "/ui/variables/variables.js" in page.text
     assert "cdn.jsdelivr.net" not in page.text
     assert 'id="variable-table"' in page.text
     assert 'id="variable-create-form"' in page.text
@@ -23,23 +23,23 @@ def test_web_variables_page_and_assets_are_served_offline(client):
     list_card = page.text.index('class="surface variable-list-card"')
     assert page.text.index('id="variable-create-card"') < list_card
     assert list_card < page.text.index('id="variable-readonly-notice"')
-    assert 'href="/dashboard/"' in page.text
-    assert 'href="/product-query/"' in page.text
-    assert 'href="/process-resources/"' in page.text
+    assert 'href="/ui/dashboard/"' in page.text
+    assert 'href="/ui/product-query/"' in page.text
+    assert 'href="/ui/process-resources/"' in page.text
 
     for asset in (
-        "/web/variables/variables.css",
-        "/web/variables/variables.js",
-        "/web/shared/theme.css",
-        "/web/shared/api.js",
-        "/web/shared/account.js",
-        "/web/shared/modal.js",
+        "/ui/variables/variables.css",
+        "/ui/variables/variables.js",
+        "/ui/shared/theme.css",
+        "/ui/shared/api.js",
+        "/ui/shared/account.js",
+        "/ui/shared/modal.js",
     ):
         response = client.get(asset)
         assert response.status_code == 200, asset
 
 
-    css = client.get("/web/variables/variables.css").text
+    css = client.get("/ui/variables/variables.css").text
     assert "primary-soft" not in css
     assert "#e8f0ff" not in css
     assert "variables-hero" not in css

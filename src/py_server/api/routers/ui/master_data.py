@@ -122,7 +122,12 @@ def save_master_key(key: str, payload: MasterDataIn) -> dict:
 
         raise NotFoundError(f"未知主数据类型 {key}")
     with with_conn() as conn:
-        setters[key](conn, payload.rows)
+        try:
+            setters[key](conn, payload.rows)
+        except ValueError as exc:
+            from ....services.common import ValidationError
+
+            raise ValidationError(str(exc)) from exc
         if key == "components":
             renames = {
                 str(old.get("component_code") or ""): str(new.get("component_code") or "")

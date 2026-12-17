@@ -42,8 +42,18 @@ def _seed_resources(client):
         resources = master_data_repo.list_process_step_resources(conn)
         for row in resources:
             if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
-                row["needle_bed_models_json"] = '["NB-T01"]'
-                row["tray_models_json"] = '["TM-A"]'
+                mappings = [
+                    item for item in row.get("station_fixtures", [])
+                    if item.get("device_model") != "DM-T01"
+                ]
+                mappings.extend([
+                    {"device_model": "DM-T01", "station_no": 1, "needle_bed_model": "NB-T01"},
+                    {"device_model": "DM-T01", "station_no": 2, "needle_bed_model": "NB-OTHER"},
+                ])
+                row["station_fixtures"] = mappings
+                row["tray_models"] = ["TM-A"]
+                row.pop("station_fixtures_json", None)
+                row.pop("tray_models_json", None)
         master_data_repo.replace_process_step_resources(conn, resources)
 
 
@@ -68,7 +78,8 @@ def _check(client, **overrides):
     """调用进站校验接口。"""
     payload = {
         "barcode": "CHECK-001",
-        "station": "TEST-01",
+        "devicecode": "TEST-01",
+        "stationunit": "1",
         "fixturecode": "F1002",
         "traycode": "T02001",
     }
@@ -134,7 +145,7 @@ def test_check_in_rejects_failed_result(client, isolated):
 def test_check_in_rejects_wrong_step(client, isolated):
     _seed_resources(client)
     _inbound(client)
-    response = _check(client, station="NO-SUCH-STATION")
+    response = _check(client, devicecode="NO-SUCH-STATION")
     assert response.status_code == 200
     assert response.json()["success"] is False
     assert "未注册" in response.json()["message"]
@@ -147,6 +158,22 @@ def test_check_in_rejects_wrong_fixture_model(client, isolated):
     assert response.status_code == 200
     assert response.json()["success"] is False
     assert "治具" in response.json()["message"]
+
+
+def test_check_in_validates_station_unit_and_fixture_assignment(client, isolated):
+    _seed_resources(client)
+    _inbound(client)
+    second_ok = _check(client, stationunit="2", fixturecode="F9999")
+    assert second_ok.status_code == 200
+    assert second_ok.json()["success"] is True
+    wrong_station_fixture = _check(client, stationunit="2", fixturecode="F1002")
+    assert wrong_station_fixture.status_code == 200
+    assert wrong_station_fixture.json()["success"] is False
+    assert "设备工位要求" in wrong_station_fixture.json()["message"]
+    out_of_range = _check(client, stationunit="3", fixturecode="F1002")
+    assert out_of_range.status_code == 200
+    assert out_of_range.json()["success"] is False
+    assert "工位数" in out_of_range.json()["message"]
 
 
 def test_check_in_rejects_wrong_tray_model(client, isolated):
@@ -182,6 +209,6 @@ def test_check_in_rejects_missing_required_field(client, isolated):
     _seed_resources(client)
     response = client.post(
         "/api/workpiece/check-in",
-        json={"barcode": "", "station": "TEST-01", "fixturecode": "F1002", "traycode": "T02001"},
+        json={"barcode": "", "devicecode": "TEST-01", "stationunit": "1", "fixturecode": "F1002", "traycode": "T02001"},
     )
     assert response.status_code == 422

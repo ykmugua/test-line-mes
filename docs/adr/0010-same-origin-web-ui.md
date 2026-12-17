@@ -10,7 +10,7 @@ MES 页面需要在内网离线环境稳定使用，并同时读取 API 数据�
 
 ## 决策
 
-- 页面统一采用原生 HTML、CSS 和 JavaScript，实现位于 `src/py_server/web_ui/`。
+- 页面统一采用原生 HTML、CSS 和 JavaScript，实现位于 `src/py_server/ui/`。
 - FastAPI 同时提供设备接口、页面接口、静态资源和页面入口；浏览器与 API 同源通信。
 - 看板实时数据通过 `/ws/dashboard` WebSocket 推送。
 - ECharts 等静态资源随项目本地托管，不依赖外网 CDN。

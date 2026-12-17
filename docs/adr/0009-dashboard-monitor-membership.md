@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted
+Superseded by [ADR-0018](./0018-process-scoped-dashboard-devices.md)
 
 ## 背景
 

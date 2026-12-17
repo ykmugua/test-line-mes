@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>测试数据看板 - 产线 MES</title>
-  <link rel="icon" href="/web/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/web/shared/theme.css">
-  <link rel="stylesheet" href="/web/dashboard/dashboard.css">
+  <link rel="icon" href="/ui/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/shared/theme.css">
+  <link rel="stylesheet" href="/ui/dashboard/dashboard.css">
 </head>
 <body>
   <div class="app-shell">
@@ -26,15 +26,15 @@
 
       <div class="nav-group-label">生产监控</div>
       <nav class="nav-list">
-        <a class="nav-item active" href="/dashboard/" aria-current="page">
+        <a class="nav-item active" href="/ui/dashboard/" aria-current="page">
           <span class="nav-icon">▦</span>
           <span>测试数据看板</span>
         </a>
-        <a class="nav-item" href="/workbench/">
+        <a class="nav-item" href="/ui/workbench/">
           <span class="nav-icon">⌘</span>
           <span>工位操作台</span>
         </a>
-        <a class="nav-item" href="/product-query/">
+        <a class="nav-item" href="/ui/product-query/">
           <span class="nav-icon">⌕</span>
           <span>产品查询</span>
         </a>
@@ -42,11 +42,11 @@
 
       <div class="nav-group-label">基础配置</div>
       <nav class="nav-list">
-        <a class="nav-item" href="/process-resources/">
+        <a class="nav-item" href="/ui/process-resources/">
           <span class="nav-icon">⚙</span>
           <span>工艺与资源</span>
         </a>
-        <a class="nav-item" href="/variables/">
+        <a class="nav-item" href="/ui/variables/">
           <span class="nav-icon">⌗</span>
           <span>开放性变量</span>
         </a>
@@ -79,7 +79,7 @@
       <main class="content">
         <section class="kpi-grid" aria-label="今日总览">
           <div class="kpi-card">
-            <span class="kpi-card__label">监控设备</span>
+            <span class="kpi-card__label">监控工位</span>
             <strong id="kpi-devices" class="kpi-card__value">0</strong>
             <span id="kpi-online" class="kpi-card__hint">在线 0 · 测试中 0</span>
           </div>
@@ -119,8 +119,14 @@
 
           <section class="tab-view active" data-panel="devices">
             <div class="view-toolbar">
-              <span class="view-toolbar__hint"><span class="drag-grip" aria-hidden="true">⋮⋮</span> 拖动卡片本身调整监控顺序</span>
-              <button id="open-device-manager" class="btn" type="button">监控设备管理</button>
+              <span class="view-toolbar__hint"><span class="drag-grip" aria-hidden="true">⋮⋮</span> 拖动设备工位卡片调整监控顺序</span>
+              <div class="view-toolbar__actions">
+                <label class="dashboard-process-filter" for="dashboard-process-select">
+                  <span>当前工艺</span>
+                  <select id="dashboard-process-select" aria-label="选择看板展示工艺"></select>
+                </label>
+                <button id="open-device-manager" class="btn" type="button">监控设备管理</button>
+              </div>
             </div>
             <div id="device-grid" class="device-grid"><div class="empty-state">正在加载设备状态...</div></div>
           </section>
@@ -199,7 +205,7 @@
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/web/assets/echarts/echarts.min.js"></script>
-  <script type="module" src="/web/dashboard/dashboard.js"></script>
+  <script src="/ui/assets/echarts/echarts.min.js"></script>
+  <script type="module" src="/ui/dashboard/dashboard.js"></script>
 </body>
 </html>

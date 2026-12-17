@@ -84,18 +84,25 @@ def execute(
     """整单入库（主子表）+ 汇总维护；同一 request_id 重复提交幂等。"""
     barcode = payload["barcode"].strip()
     devicecode = payload["devicecode"].strip()
-    runtime_state.clear_testing(devicecode)
+    station_raw = str(payload.get("stationunit") or "").strip()
+    try:
+        station_no = int(station_raw)
+    except ValueError as exc:
+        raise UploadValidationError(f"stationunit 不合法：{station_raw}") from exc
+    if station_no <= 0:
+        raise UploadValidationError(f"stationunit 必须为正整数：{station_raw}")
+    runtime_state.clear_testing(devicecode, station_no)
     fixturecode = str(payload.get("fixturecode") or MISSING_VALUE).strip() or MISSING_VALUE
-    testunit_raw = str(payload.get("testunit") or "").strip()
-    if testunit_raw == MISSING_VALUE:
-        testunit = None
+    fixtureunit_raw = str(payload.get("fixtureunit") or "").strip()
+    if fixtureunit_raw in ("", MISSING_VALUE):
+        fixtureunit = None
     else:
         try:
-            testunit = int(testunit_raw) if testunit_raw else None
+            fixtureunit = int(fixtureunit_raw)
         except ValueError as exc:
-            raise UploadValidationError(f"testunit 不合法：{testunit_raw}") from exc
-        if testunit is not None and testunit <= 0:
-            raise UploadValidationError(f"testunit 必须为正整数或 /：{testunit_raw}")
+            raise UploadValidationError(f"fixtureunit 不合法：{fixtureunit_raw}") from exc
+        if fixtureunit <= 0:
+            raise UploadValidationError(f"fixtureunit 必须为正整数或 /：{fixtureunit_raw}")
     request_id = "|".join([
         barcode,
         payload["testexecutetime"].strip(),
@@ -142,7 +149,21 @@ def execute(
         device_id_internal = _lookup_required(conn, eg.devices, "device_code", devicecode, "devicecode")
         if device_id_internal is None:
             raise UploadValidationError("devicecode 不能为 /")
+        device_meta = conn.execute(
+            select(eg.devices.c.device_model, eg.devices.c.station_count).where(eg.devices.c.id == device_id_internal)
+        ).fetchone()
+        device_model = str(device_meta["device_model"] or "") if device_meta is not None else ""
+        station_count = max(1, int(device_meta.get("station_count") or 1)) if device_meta is not None else 1
+        if station_no > station_count:
+            raise UploadValidationError(f"stationunit {station_no} 超出设备 {devicecode} 的工位数 {station_count}")
         needle_bed_id = _lookup_required(conn, eg.needle_beds, "needle_bed_code", fixturecode, "fixturecode")
+        needle_bed_meta = None
+        if needle_bed_id is not None:
+            needle_bed_meta = conn.execute(
+                select(eg.needle_beds.c.needle_bed_model, eg.needle_beds.c.unit_count).where(
+                    eg.needle_beds.c.id == needle_bed_id
+                )
+            ).fetchone()
 
         program_name_raw = str(payload["programname"] or "").strip()
         program_version_raw = str(payload["programversion"] or "").strip()
@@ -197,7 +218,12 @@ def execute(
             )
             process_code = str((process or {}).get("process_code") or "")
         if not current_step and process_code:
-            current_step = workpiece_checkin_repo.find_first_step(flow_conn, process_code)
+            current_step = workpiece_checkin_repo.find_step_for_station(
+                flow_conn,
+                process_code,
+                device_model,
+                station_no,
+            ) or workpiece_checkin_repo.find_first_step(flow_conn, process_code)
         if step_info is None and process_code and current_step:
             route = workpiece_checkin_repo.find_process_route(flow_conn, process_code, current_step)
             if route is not None:
@@ -215,6 +241,40 @@ def execute(
     with with_conn() as conn:
         resolved_process_id = _lookup_required(conn, eg.processes, "process_code", process_code, "process_code")
         resolved_step_id = _lookup_required(conn, eg.steps, "step_no", step_no, "step_no")
+        resource = workpiece_checkin_repo.find_step_resource(conn, process_code, step_no)
+        if resource is None:
+            raise UploadValidationError(f"工艺 {process_code} 工序 {step_no} 的工序资源配置不存在")
+        assignment = next(
+            (
+                item for item in resource.get("station_fixtures") or []
+                if str(item.get("device_model") or "") == device_model
+                and int(item.get("station_no") or 0) == station_no
+            ),
+            None,
+        )
+        if assignment is None:
+            raise UploadValidationError(
+                f"工艺 {process_code} 工序 {step_no} 未给设备型号 {device_model} 的工位 {station_no} 配置治具"
+            )
+        assigned_fixture_model = str(assignment.get("needle_bed_model") or "").strip()
+        if assigned_fixture_model:
+            if fixturecode == MISSING_VALUE or needle_bed_meta is None:
+                raise UploadValidationError(f"设备工位要求治具型号 {assigned_fixture_model}，fixturecode 不能为 /")
+            actual_fixture_model = str(needle_bed_meta.get("needle_bed_model") or "").strip()
+            if actual_fixture_model != assigned_fixture_model:
+                raise UploadValidationError(
+                    f"治具 {fixturecode} 的型号 {actual_fixture_model or '/'} 与工位要求的型号 {assigned_fixture_model} 不匹配"
+                )
+            if fixtureunit is None:
+                raise UploadValidationError("fixtureunit 不能为 /")
+            unit_count = int(needle_bed_meta.get("unit_count") or 1)
+            if fixtureunit > unit_count:
+                raise UploadValidationError(f"fixtureunit {fixtureunit} 超出治具 {fixturecode} 的测试单元数 {unit_count}")
+        else:
+            if fixturecode != MISSING_VALUE or fixtureunit is not None:
+                raise UploadValidationError(
+                    f"设备型号 {device_model} 工位 {station_no} 未配置治具，fixturecode/fixtureunit 必须为 /"
+                )
 
     # 复测判定：同一条码已有测试记录即为复测
     with with_conn() as conn:
@@ -244,10 +304,11 @@ def execute(
             "component_id": resolved_component_id,
         "devicecode": devicecode,
         "device_id": resolved_device_id,
+        "stationunit": station_no,
         "fixturecode": fixturecode,
         "needle_bed_id": resolved_needle_bed_id,
         "program_version_id": resolved_program_version_id,
-        "testunit": testunit,
+        "fixtureunit": fixtureunit,
         "programname": payload["programname"],
         "programversion": payload["programversion"],
         "testexecutetime": payload["testexecutetime"],

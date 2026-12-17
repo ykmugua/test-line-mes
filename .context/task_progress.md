@@ -25,7 +25,7 @@
 
 - 完成开放性变量页面精简：删除新增变量上方的标题/筛选/统计 UI，筛选功能移除，只读提示迁入变量列表头部，变量列表行内控件垂直居中；全量测试 `194 passed`。
 
-- 完成原生工位操作台迁移：新增 `/workbench/` 三视图扫描工作台，更新全部原生侧边栏入口；入站自动提交、托盘/无载具模式、在制与载具、无载具下线、载具解绑、扫码/批量解锁与操作员只读已验证；全量测试 `196 passed`。
+- 完成原生工位操作台迁移：新增 `/ui/workbench/` 三视图扫描工作台，更新全部原生侧边栏入口；入站自动提交、托盘/无载具模式、在制与载具、无载具下线、载具解绑、扫码/批量解锁与操作员只读已验证；全量测试 `196 passed`。
 
 - 完成页签与空态优化：工艺与资源移除 7 个页签数量并居中，移动端按 4+3 两行排列；产品查询、工艺与资源、工位操作台切换条固定在共享顶栏下方；工件解锁空/加载/失败状态保留表头与空行提示；无可用产品时入站保留双卡禁用骨架；全量测试 `196 passed`，Edge 无头验证通过。
 
@@ -60,7 +60,7 @@
 ## 2026-12-17 页面入口与依赖收敛
 
 - 删除旧页面实现目录、专用测试与测试适配器、旧页面启动脚本、架构图及相关文档说明。
-- 项目只保留 FastAPI 同源托管的原生 Web UI；启动脚本统一为 `scripts/start_all.ps1`。
+- 项目只保留 FastAPI 同源托管的原生 Web UI；启动脚本统一为 `scripts/start.ps1`。
 - 清理锁文件与依赖，保留运行时必需的 `python-multipart` 和 `tzdata`；全量测试 `147 passed`。
 
 ## 2026-12-17 ADR 文档合并
@@ -83,3 +83,31 @@
 - README 目录结构移除已删除的目录，保留当前 `src/`、`data/`、`docs/`、`scripts/`、`tests/` 入口并补充 docs 分类树。
 - `docs/adr/` 明确为项目正式架构决策的唯一长期来源；新增决策必须新增递增编号 ADR、同步 ADR 索引，并只在 `.context/architecture.md` 保留摘要和链接。
 - 同步更新 `AGENTS.md`、`docs/adr/README.md` 与 `.context/architecture.md` 的维护规则。
+
+## 2026-12-17 UI 与 API 路径分离
+
+- 前端实现目录由 `src/py_server/web_ui/` 迁移为 `src/py_server/ui/`，API 继续位于 `src/py_server/api/`。
+- 页面入口与静态资源统一迁至 `/ui/...`，API 路径保持 `/api/...`；`/` 和 `/ui/` 均重定向到 `/ui/dashboard/`，旧页面与 `/web/` 入口不再兼容。
+- 健康检查接口统一迁至 `/api/health`，启动脚本的 API 就绪检查同步更新，旧 `/health` 不再兼容。
+- 新增 `scripts/service.json`，集中配置 UI/API 共用的 IPv4 监听地址和端口；`start.ps1` 与 `stop.ps1` 统一读取并校验配置。
+- 同步更新启动脚本就绪检查、页面链接、测试、README、指南与 ADR-0017；全量测试 `149 passed`。
+
+## 2026-12-17 工艺级监控设备配置重构
+- 看板顶部新增工艺下拉框并由其过滤设备卡片、工序汇总；KPI 和统计页继续使用全工艺口径。
+- 监控设备管理改为独立工艺下拉框，列表仅保留设备编号、所属工序和看板隐藏/显示，移除名称编辑和“全部工艺”。
+- 重建 `dashboard_devices` 为 `process_code + device_id` 工艺级配置，移除名称与独立设备开启字段；旧全局显示状态不迁移。
+- 删除 `/api/device/enable` 与设备开启管理接口，保留卡片“设备控制”占位视图；解绑保留休眠配置、重绑恢复。
+- 新增 ADR-0018，替代 ADR-0009；同步更新术语表、设备端 API 文档和架构说明。全量测试 `149 passed`。
+
+## 2026-12-17 监控配置代理键与 code 快照
+- 重建 `dashboard_devices` 为 `process_id + process_code + device_id + device_code`，以代理键外键关联工艺和设备，唯一约束改为 `(process_id, device_id)`。
+- 外键使用 `RESTRICT`；code 快照仅在首次建立配置时写入，外部 API 继续使用工艺号和设备业务编号。
+- 当前工艺级配置迁移时按业务编号匹配主数据并保留显示、顺序、时间；孤立行丢弃，更早全局状态仍不迁移。
+- 新增 ADR-0019，同步更新数据库约定、架构摘要、API 笔记与 gotchas；全量测试 `150 passed`。
+
+## 2026-12-17 设备多工位、工位治具与工位级看板
+- `devices` 新增 `station_count`；`process_step_resources` 改为 `station_fixtures_json`，按设备型号 + 工位保存唯一治具型号，保存时校验设备型号存在与工位不超过最大 `station_count`。
+- `dashboard_devices` 增加 `station_no` 并以 `(process_id, device_id, station_no)` 唯一；看板卡片、监控设备管理、状态、指标和失败明细改为工位粒度。
+- 设备端接口加入 `stationunit`、`fixtureunit` 和治具/工位校验；`test_records` 增加 `station_no`，`unit_no` 更名为 `fixture_unit_no`，产品查询与 CSV 导出同步。
+- 新增 ADR-0020，术语统一为“工位 / 治具 / 工位治具配置”；同步更新数据库约定、协议文档、指南、README 和上下文笔记。
+- 修复旧库迁移中包装 Row 访问 `_mapping` 引发的真实升级异常；补充设备工位、工序资源、看板配置和测试记录迁移回归测试。全量测试 `156 passed`。

@@ -17,7 +17,7 @@
 | 层次 | 技术 | 说明 |
 | --- | --- | --- |
 | HTTP / WebSocket | FastAPI | 设备接口、页面接口、静态资源与实时推送 |
-| 页面 | 原生 HTML/CSS/JavaScript | `web_ui/`，由 FastAPI 同源托管，本地 ECharts |
+| 页面 | 原生 HTML/CSS/JavaScript | `ui/`，由 FastAPI 同源托管，本地 ECharts |
 | 数据访问 | SQLAlchemy Core | 只使用 Core 和 `text()`，不使用 ORM 实体映射 |
 | 数据库 | SQLite（WAL） | 单一统一库 `data/mes.db` |
 | 测试 | pytest / pytest-xdist | 接口、业务规则、数据一致性与静态页面测试 |
@@ -41,7 +41,7 @@ flowchart LR
 ### 3.1 分层依赖
 
 ```text
-web_ui ──HTTP/WebSocket──▶ api/routers ──▶ services/* ──▶ application ──▶ domain
+ui ──HTTP/WebSocket──▶ api/routers ──▶ services/* ──▶ application ──▶ domain
                                              │
                                              └──▶ repositories ──▶ engine.py ──▶ SQLite
 ```
@@ -54,13 +54,13 @@ web_ui ──HTTP/WebSocket──▶ api/routers ──▶ services/* ──▶ 
 | 领域层 | `domain/` | 不依赖框架和数据库的稳定业务规则 |
 | 数据访问层 | `repositories/` | 唯一允许构造和执行 SQL 的目录 |
 | 存储定义 | `engine.py` | SQLAlchemy Core 表定义、连接与 SQLite 参数 |
-| 原生前端 | `web_ui/` | 页面、共享组件、同源 API/WebSocket 客户端与本地资源 |
+| 原生前端 | `ui/` | 页面、共享组件、同源 API/WebSocket 客户端与本地资源 |
 
 约束：
 
 - `domain/` 不依赖 FastAPI、SQLAlchemy、sqlite3 或其他框架；
 - `repositories/` 和 `engine.py` 之外不得直接写 SQL；
-- `web_ui/` 只能通过同源 HTTP/WebSocket 访问 FastAPI，不得直连 Repository 或数据库；
+- `ui/` 只能通过同源 HTTP/WebSocket 访问 FastAPI，不得直连 Repository 或数据库；
 - 路由只做协议和调用编排，外部状态校验与业务判断放到 services/application/domain。
 
 ### 3.2 目录结构
@@ -82,7 +82,7 @@ src/py_server/
 │  └── workpiece/             工件状态模型
 ├── repositories/             仓储与 SQL
 ├── services/                 业务入口包
-├── web_ui/
+├── ui/
 │  ├── dashboard/             测试数据看板
 │  ├── workbench/             工位操作台
 │  ├── product-query/         产品流转与测试报告查询
@@ -104,13 +104,14 @@ src/py_server/
 
 ```text
 设备 ──HTTP/JSON──▶ FastAPI :8000 ──▶ data/mes.db
-浏览器 ──HTTP/WebSocket──▶ FastAPI :8000（同源托管 web_ui）
+浏览器 ──HTTP/WebSocket──▶ FastAPI :8000（同源托管 ui）
 ```
 
-- 页面入口：`/dashboard/`、`/workbench/`、`/product-query/`、`/process-resources/`、`/variables/`；
-- 静态资源：`/web/*`；
+- 页面入口：`/ui/dashboard/`、`/ui/workbench/`、`/ui/product-query/`、`/ui/process-resources/`、`/ui/variables/`；
+- 静态资源：`/ui/*`；
 - 看板实时刷新：`/ws/dashboard`；
 - 设备程序下载地址使用 `MES_API_PUBLIC_BASE`，页面和接口共用同一个端口。
+- `scripts/service.json` 配置唯一的 UI/API 监听地址与端口；启动和停止脚本都读取该文件。
 
 ## 5. 核心模块与函数职责
 
@@ -127,12 +128,12 @@ src/py_server/
   - `program.py`：健康检查、程序查询、程序下载与程序状态上报；
   - `test_result.py`：V1.4 测试结果整单上传；
   - `workpiece_check_in.py`：设备扫描工件后的放行查询；
-  - `control.py`：设备开启状态、心跳和测试开始信号；
+  - `control.py`：设备心跳和测试开始信号；
   - `open_variables.py`：开放性变量查询与更新。
 - `api/routers/ui/`：
   - `master_data.py`：主数据快照与分类保存；
   - `product_query.py`：产品流转、测试报告、CSV 模板、工位操作台接口；
-  - `dashboard.py` / `dashboard_devices.py`：看板实时数据与监控设备配置；
+  - `dashboard.py` / `dashboard_devices.py`：看板实时数据与按工艺、设备工位保存的监控配置；
   - `users.py`：账号登录和管理。
 - `api/routers/common/interlock.py`：设备与页面共用的放行判定查询。
 - `api/websocket/dashboard.py`：看板连接管理、首屏快照和事件失效广播。
@@ -149,7 +150,7 @@ src/py_server/
 | `workbench.py` | 工位配方、入站校验、载具载荷与仓位规则 |
 | `flows.py` | 载具解绑、工件释放、无载具工件下线、结束当前在制 |
 | `workpieces.py` | 工件查询、流转查询与产品追溯 |
-| `dashboard.py` | 设备状态、看板快照、监控设备配置与统计入口 |
+| `dashboard.py` | 设备工位状态、看板快照、监控设备工位配置与统计入口 |
 | `variables.py` | 开放性变量读写 |
 
 服务层负责输入校验、错误映射和用例调用；复杂多步事务交给 `application/`。
@@ -175,14 +176,14 @@ src/py_server/
 ### 5.6 数据访问层 `repositories/`
 
 - `base.py`：事务上下文、结果适配和通用连接工具。
-- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备、针床、载具、程序、版本、组件、工艺、路线、工序资源和前道规则。
+- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数）、治具、载具、程序、版本、组件、工艺、路线、工序资源（按设备型号 + 工位配置治具）和前道规则。
 - `flow_store.py`：统一库中当前在制、流转总览、流转事件和锁定事件的读写辅助。
 - `active_product_repo.py` / `product_flow_store.py`：在制与流程兼容适配层，不改变统一库数据语义。
 - `workpiece_repo.py`：工件档案、状态和锁定字段。
 - `report_details_store.py`：写入和读取 `test_records`、`test_record_details`。
 - `report_query_store.py`：测试报告筛选、明细合并、关联报告和记录明细读取。
-- `dashboard_repo.py` / `dashboard_statistics_repo.py` / `dashboard_device_repo.py`：看板统计、设备快照和监控设备配置。
-- `device_heartbeat_repo.py` / `runtime_state.py` / `station_repo.py`：设备心跳、测试中运行态和设备状态摘要。
+- `dashboard_repo.py` / `dashboard_statistics_repo.py` / `dashboard_device_repo.py`：看板统计、设备工位快照和按“工艺 + 设备 + 工位”保存的监控显示配置。
+- `device_heartbeat_repo.py` / `runtime_state.py` / `station_repo.py`：设备心跳、设备工位测试中运行态和工位状态摘要。
 - `open_variable_repo.py`：开放性变量存储。
 - `program_files.py`：程序压缩包安全路径、下载地址与包校验。
 - `schema_migration_repo.py` / `hard_delete_migration_repo.py` / `open_variable_migration_repo.py`：启动时的轻量结构迁移。
@@ -199,7 +200,7 @@ src/py_server/
 - `dashboard/`：看板 KPI、设备卡片、实时连接、统计页、工序汇总和监控设备管理。
 - `workbench/`：工件入站扫描、配置进度折叠、载具仓位、在制与载具、工件释放与解锁。
 - `product-query/`：工件流转明细、测试履历、测试报告查询与模板 CSV 下载。
-- `process-resources/`：工艺、工序、程序、组件、设备、针床、载具及工艺路线/工序资源。
+- `process-resources/`：工艺、工序、程序、组件、设备（含工位数）、治具、载具及工艺路线/工序资源。
 - `variables/`：开放性变量列表、JSON 编辑、层级视图与接口示例。
 - `assets/echarts/`：本地 ECharts 资源，离线可用。
 
@@ -239,8 +240,8 @@ src/py_server/
 POST /api/v1/test-results
   -> 路由与 schema 校验
   -> upload_test_result_v1.execute()
-     -> 解析并规范化业务时间
-     -> 校验幂等键
+     -> 解析并规范化业务时间、工位和治具单元
+     -> 校验设备工位范围、工位治具配置与幂等键
      -> 逐条执行程序可信/联锁判定
      -> 写 test_records + test_record_details
      -> 更新 flow_product_overview、flow_active_components
@@ -254,7 +255,7 @@ POST /api/v1/test-results
 POST /api/ui/workbench/inbound
   -> services.workbench.manual_inbound()
   -> application.station_workbench.manual_inbound()
-     -> 校验产品型号、工艺、工序、设备/针床/载具型号
+     -> 校验产品型号、工艺、工序、设备工位/治具/载具型号
      -> 校验载具载荷和仓位占用
      -> 写 flow_workpieces（如不存在）
      -> 写 flow_active_components

@@ -13,8 +13,8 @@ def main() -> None:
     print(
         "旁路式小型 MES\n"
         "  初始化演示数据： python -m py_server.seed --reset --demo\n"
-        "  启动设备接口：   .\\scripts\\run_api.ps1\n"
-        "  启动服务：       .\\scripts\\start_all.ps1\n"
+        "  启动服务：       .\\scripts\\start.ps1\n"
+        "  停止服务：       .\\scripts\\stop.ps1\n"
         "  运行测试：       uv run pytest"
     )
 

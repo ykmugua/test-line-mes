@@ -74,8 +74,9 @@ barcode + testexecutetime + devicecode + testlongtime
   "barcode": "string",
   "componentcode": "string",
   "devicecode": "string",
+  "stationunit": "string",
   "fixturecode": "string",
-  "testunit": "string",
+  "fixtureunit": "string",
   "programname": "string",
   "programversion": "string",
   "testexecutetime": "string",
@@ -95,8 +96,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | `barcode`         | string | **是** | `71202011752609010004567V8083` | 产品条码（被测件唯一标识）                   |
 | `componentcode`   | string | **是** | `L120201091`                   | 型号码                                       |
 | `devicecode`      | string | **是** | `39C0-L2-1F-DIP16-FCT01`       | 设备编号，写入 `test_records.device_code`     |
-| `fixturecode`     | string | **是** | `F1002`                        | 测试针床码；无值时传 `/`                     |
-| `testunit`        | string | **是** | `1`                            | 测试单元序号；写入 `test_records.unit_no`     |
+| `stationunit`     | string | **是** | `1`                            | 设备工位序号，写入 `test_records.station_no`；不得超过设备 `station_count` |
+| `fixturecode`     | string | **是** | `F1002`                        | 治具编号；未配置治具或空值时传 `/`           |
+| `fixtureunit`     | string | **是** | `1`                            | 治具单元序号，写入 `test_records.fixture_unit_no`；无治具时传 `/` |
 | `programname`     | string | **是** | `TEST-DUT-001`                 | 测试程序名称                                 |
 | `programversion`  | string | **是** | `V0.0.2`                       | 测试程序版本                                 |
 | `testexecutetime` | string | **是** | `2025/4/22 13:55:35.123`       | 测试开始时间，格式 `yyyy/M/d HH:mm:ss.SSS` |
@@ -124,9 +126,12 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ```json
 {
-  "devicecode": "39C0-L2-1F-DIP16-FCT01",
-  "componentcode": "L120201091",
   "barcode": "71202011752609010004567V8083",
+  "componentcode": "L120201091",
+  "devicecode": "39C0-L2-1F-DIP16-FCT01",
+  "stationunit": "1",
+  "fixturecode": "F1002",
+  "fixtureunit": "1",
   "programname": "TEST-DUT-001",
   "programversion": "V0.0.2",
   "testexecutetime": "2025/4/22 13:55:35.123",
@@ -166,12 +171,12 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ## 4. 数据校验约定（客户端约束）
 
-1. **禁止 null：** 请求体所有 string 字段（含 `devicecode`、`testexecutetime`、`barcode`、`result`、`testlongtime`、`programname`、`programversion` 及 `details` 内全部字段）禁止 null。
+1. **禁止 null：** 请求体所有 string 字段（含 `devicecode`、`stationunit`、`fixturecode`、`fixtureunit`、`testexecutetime`、`barcode`、`result`、`testlongtime`、`programname`、`programversion` 及 `details` 内全部字段）禁止 null。
 2. **空值用 `/`：** 无值时一律用 `/` 代替。
 3. **服务端不解析：** 服务端对上述字段均按字符串原样接收与存储，不解析为数字、布尔或时间。
 4. **details 非空：** `details` 数组不得为 null，至少包含 1 个明细对象。
 5. **判定责任在客户端：** 顶层 `result` 与明细 `TestResult` 由客户端判定生成，MES 会校验枚举合法性；客户端应保证其为合法值（`PASS` / `FAIL`、`"true"` / `"false"`），异常时用 `/` 占位。
-6. **关键字段建议：** `barcode`、`devicecode`、`testexecutetime` 为业务关键字段，客户端发送前应做非空校验，为空直接拦截报错，不建议用 `/` 兜底发送。
+6. **关键字段建议：** `barcode`、`devicecode`、`stationunit`、`testexecutetime` 为业务关键字段，客户端发送前应做非空校验，为空直接拦截报错，不建议用 `/` 兜底发送。
 
 > **注意：** `/` 仅用于普通字段的空值占位；关键字段为空时必须拦截，不得兜底上报。
 
@@ -274,6 +279,7 @@ flowchart TD
 - 响应码：`"200"` 成功，`"400"` 业务失败；`message` 返回具体原因。
 - 请求体字段顺序与示例文件 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。
 - 服务端写入 `test_records` 与 `test_record_details`，并更新流转总览、当前在制和流转事件。
+- 服务端按设备编号校验 `stationunit` 不超过设备 `station_count`；按当前工序的设备型号 + 工位号查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`，未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
 - 上传协议不携带 `traycode`，测试报告不保存载具字段。
 
 ---

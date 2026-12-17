@@ -85,6 +85,30 @@ def find_process_route(conn: Conn, process_code: str, step_no: str) -> dict | No
     return data
 
 
+def find_step_for_station(
+    conn: Conn,
+    process_code: str,
+    device_model: str,
+    station_no: int,
+) -> str:
+    """按设备型号和工位在工艺路线中查找对应工序（无在制上下文时使用）。"""
+    rows = conn.execute(
+        select(eg.process_routes.c.step_no, eg.process_step_resources.c.station_fixtures_json)
+        .select_from(eg.process_routes)
+        .join(
+            eg.process_step_resources,
+            eg.process_step_resources.c.route_step_id == eg.process_routes.c.id,
+        )
+        .where(eg.process_routes.c.process_code == process_code)
+        .order_by(eg.process_routes.c.sequence_no, eg.process_routes.c.id)
+    ).fetchall()
+    for row in rows:
+        for item in _station_fixtures(row[1]):
+            if item["device_model"] == device_model and item["station_no"] == int(station_no):
+                return str(row[0] or "")
+    return ""
+
+
 def find_first_step(conn: Conn, process_code: str) -> str:
     """按 sequence_no 返回串行工艺路线的第一道工序。"""
     row = conn.execute(
@@ -104,6 +128,31 @@ def _model_list(value: object) -> tuple[str, ...]:
         return ()
 
 
+def _station_fixtures(value: object) -> tuple[dict, ...]:
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        return ()
+    if not isinstance(parsed, list):
+        return ()
+    rows = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        device_model = str(item.get("device_model") or "").strip()
+        try:
+            station_no = int(item.get("station_no") or 0)
+        except (TypeError, ValueError):
+            station_no = 0
+        if device_model and station_no > 0:
+            rows.append({
+                "device_model": device_model,
+                "station_no": station_no,
+                "needle_bed_model": str(item.get("needle_bed_model") or "").strip(),
+            })
+    return tuple(rows)
+
+
 def find_step_resource(conn: Conn, process_code: str, step_no: str) -> dict | None:
     route = conn.execute(
         select(eg.process_routes.c.id).where(
@@ -120,9 +169,8 @@ def find_step_resource(conn: Conn, process_code: str, step_no: str) -> dict | No
         return None
     data = _row_dict(resource)
     return {
-        "device_model_set": _model_list(data.get("device_models_json")),
+        "station_fixtures": _station_fixtures(data.get("station_fixtures_json")),
         "tray_model_set": _model_list(data.get("tray_models_json")),
-        "needle_bed_model_set": _model_list(data.get("needle_bed_models_json")),
     }
 
 

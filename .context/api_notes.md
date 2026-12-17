@@ -10,7 +10,7 @@
 
 - 主数据种子文件支持环境变量 `MES_MASTER_SEED_FILE` 覆盖；测试用 `tests/fixtures/master_data.json`，生产/开发默认用 `src/py_server/master_data.json`。
 
-- 新增只读设备接口 `/api/workpiece/check-in`：device router 接收严格小写字段 barcode/station/fixturecode/traycode；application/workpiece_check_in.py 编排只读校验；repositories/workpiece_checkin_repo.py 承载所有 SQL。业务失败为 HTTP 200 + success=false/code=400，参数格式错误 422，内部异常 500。复用 InterlockPolicy、ProgramTrustPolicy 和现有程序绑定/前道 PASS 规则。接口不写 active_products、不写 ProductFlow、不改测试报告。
+- 新增只读设备接口 `/api/workpiece/check-in`：device router 接收严格小写字段 `barcode/devicecode/stationunit/fixturecode/traycode`；application/workpiece_check_in.py 编排只读校验；repositories/workpiece_checkin_repo.py 承载所有 SQL。业务失败为 HTTP 200 + success=false/code=400，参数格式错误 422，内部异常 500。复用 InterlockPolicy、ProgramTrustPolicy 和现有程序绑定/前道 PASS 规则。接口不写 active_products、不写 ProductFlow、不改测试报告。
 
 - 测试报告上传的工序切换只由 `isfinalreport=true` 触发；`false` 只入报告/结果，不改变产品当前工序或流转状态。终态切换按 `process_routes.success_next_step/fail_next_step`，成功切到下一工序时 `active_products.current_step` 同步为下一工序；终态则自动解绑整盘。
 
@@ -30,11 +30,11 @@ TestReport.db 新表字段使用用户指定大小写（Id/TestNo/...），查�
 
 GET /api/ui/product/report-query 仍接受 step_no 参数，但 TestRecord 不再存储 StepNo；筛选由查询层从明细 TestStep（如 S1_01）推导。
 
-POST /api/device/test-start 的状态不再写入数据库，仅在当前 FastAPI 进程内记录，并影响 /api/ui/stations/{device}/status 显示；服务重启后该状态清空。
+POST /api/device/test-start 接收 `device_id + stationunit`，状态不再写入数据库，仅在当前 FastAPI 进程内按设备工位记录，并影响 `/api/ui/stations/{device_id}/{station_no}/status` 显示；服务重启后该状态清空。
 
 - 旧别名 `with_product_flow_conn` / `with_report_conn` / `get_details_engine` / `get_product_flow_engine` / `get_report_engine` 已从生产代码移除，统一使用 `with_conn` / `with_read_conn` / `get_engine`。
 
-- UI 适配新版统一库：测试报告查询/详情与履历统一改用 test_records 新字段（id/barcode/component_code/station_code/fixture_code/tray_code/program_name/program_version/test_execute_time/test_long_time/result/is_final_report/fail_count/fail_test_steps），明细改用 test_record_details 的 snake_case 字段；report-filter-options 不再返回 db_name / 默认库，改为 source_table 与新筛选键。
+- UI 适配新版统一库：测试报告查询/详情与履历统一改用 test_records 新字段（id/barcode/component_code/process_code/step_no/device_code/station_no/fixture_code/fixture_unit_no/program_name/program_version/test_execute_time/test_long_time/result/is_final_report/fail_count/fail_test_steps），明细改用 test_record_details 的 snake_case 字段；report-filter-options 不再返回 db_name / 默认库，改为 source_table 与新筛选键。
 
 - 工艺路线收敛为串行有序工序：API `/api/ui/master` 的 process_routes 仅返回 id/process_code/sequence_no/step_no/created_at，不再返回 success_next_step/fail_next_step；UI 工艺详情改为“顺序号 + 工序”，下一工序由 sequence_no 顺序推导。
 
@@ -68,9 +68,14 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 
 - 新增 `PATCH /api/ui/master/{key}/enabled`，请求体 `MasterEnabledPatch`：`record_id`、`enabled`；`key` 支持 `steps/devices/trays/needle_beds/programs/components/processes`，返回 `{key, record_id, enabled}`，记录不存在返回 404。程序版本继续使用 `PATCH /api/ui/program-versions/{version_id}`。
 
-## 2026-12-17 监控设备管理接口
-- `GET /api/ui/dashboard/devices` 返回全部配置行，并附带实时 `active / process_codes / process_names / processes / step_no / step_name`。
-- `POST /api/ui/dashboard/devices/process` 接收 `process_code`，立即补齐该工艺匹配设备，返回 `{process_code, process_name, added, devices}`。
-- `PATCH /api/ui/dashboard/devices/{device_id}/visible` 只切换看板卡片显示状态；`enable` 仍由原 `/enabled` 接口管理。
-- `PUT /api/ui/dashboard/devices/order` 按 `device_ids` 调整顺序，不删除未传入的休眠设备。
-- 工艺、设备、工序、路线与工序资源主数据保存后，会向看板发送 `devices` 和 `metrics` 失效通知。
+## 2026-12-17 设备工位、治具与监控接口
+- `/api/v1/test-results` 顶层字段包含 `stationunit`、`fixturecode`、`fixtureunit`；`fixturecode` 无值传 `/`，`fixtureunit` 无值传 `/`。幂等键仍为 `barcode + testexecutetime + devicecode + testlongtime`。
+- `/api/workpiece/check-in` 请求字段为 `barcode/devicecode/stationunit/fixturecode/traycode`；校验顺序依次包含设备工位范围、设备型号 + 工位的治具型号和载具型号。
+- `/api/device/test-start` 请求字段为 `device_id`、`stationunit` 和可选 `workpiece`，响应包含 `station_no`。
+- `GET /api/ui/dashboard/devices?process_code=...` 返回该工艺的“设备 + 工位”配置，字段包含 `device_id / device_code 映射后的设备业务编号 / station_no / visible / sort_order / active / fixture_models / steps`。
+- `POST /api/ui/dashboard/devices/process` 接收 `{process_code}`，自动补齐该工艺当前工序资源匹配的设备工位。
+- `PUT /api/ui/dashboard/devices/order` 接收 `{process_code, stations: [{device_id, station_no}]}`，仅调整当前工艺顺序，不删除休眠配置。
+- `PATCH /api/ui/dashboard/devices/{device_id}/stations/{station_no}/visible?process_code=...` 切换指定工艺、设备、工位的看板显示状态。
+- `GET /api/ui/stations/{device_id}/{station_no}`、`/status`、`/barcodes`、`/fail-details` 均按设备工位读取。
+- 工序资源保存接口 `POST /api/ui/master/process_step_resources` 接收 `station_fixtures: [{device_model, station_no, needle_bed_model}]`；同一工序内设备型号 + 工位唯一，保存时校验设备型号存在且工位号不超过该型号最大 `station_count`。
+- 旧 `/api/ui/dashboard/devices/process` 和工艺监控配置继续使用 `process_code`；`dashboard_devices` 唯一键为 `(process_id, device_id, station_no)`。

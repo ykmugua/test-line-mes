@@ -12,7 +12,7 @@ from . import master_data_repo, report_details_store
 
 REPORT_SEARCH_FIELDS = (
     "test_no", "barcode", "component_code", "process_code", "step_no",
-    "device_code", "fixture_code", "unit_no", "program_name", "program_version",
+    "device_code", "station_no", "fixture_code", "fixture_unit_no", "program_name", "program_version",
     "test_execute_time", "test_long_time", "result", "is_final_report",
     "fail_count", "fail_test_steps", "create_time",
 )
@@ -41,13 +41,13 @@ def _record_to_row(record: dict[str, Any]) -> dict[str, Any]:
         "id": record.get("id"),
         "barcode": record.get("barcode") or "",
         "component_code": record.get("component_code") or "",
-        "component_code": record.get("component_code") or "",
         "process_code": record.get("process_code") or "",
         "step_no": step_no,
         "device_code": record.get("device_code") or "",
         "device_id": record.get("device_id") or "",
+        "station_no": record.get("station_no") or "",
         "fixture_code": record.get("fixture_code") or MISSING_VALUE,
-        "unit_no": record.get("unit_no") or "",
+        "fixture_unit_no": record.get("fixture_unit_no") or "",
         "program_name": record.get("program_name") or "",
         "program_version": record.get("program_version") or "",
         "test_execute_time": record.get("test_execute_time") or "",

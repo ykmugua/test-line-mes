@@ -8,12 +8,12 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| 测试数据看板 | 原生 Web 看板（FastAPI 同源托管）：卡片四视图、卡片拖拽排序、全屏、工序汇总、统计总览与 6 个详情钻取、表格 CSV 下载、WebSocket 实时刷新；另含登录与管理员账号管理 |
+| 测试数据看板 | 原生 Web 看板（FastAPI 同源托管）：工艺选择、设备工位卡片四视图、按工艺拖拽排序、监控设备工位显示/隐藏、全屏、工序汇总、全局 KPI/统计与 6 个详情钻取、CSV 下载、WebSocket 实时刷新；另含登录与管理员账号管理 |
 | 工位操作台 | 原生 Web：工件入站（配置进度、载具载荷仓位、空仓位补位、入站草稿跨页面保留）、在制与载具查看、工件解绑/工件释放、无载具工件下线、载具解绑、扫码/批量解锁；按产品型号 + 工序校验载具型号 |
 | 产品查询 | 原生 Web：工件流转追溯、测试履历、测试报告查询；选中测试记录或测试报告后按模板下载 CSV |
-| 工艺与资源 | 原生 Web：7 个标签页维护工艺、工序、程序、组件、设备、针床、载具；工艺含路线与工序资源，程序支持发布版本、版本说明编辑与停用/删除，其余资源支持模板新建 |
+| 工艺与资源 | 原生 Web：7 个标签页维护工艺、工序、程序、组件、设备、治具、载具；设备支持配置工位数，工艺含路线与按设备型号 + 工位配置的工序资源，程序支持发布版本、版本说明编辑与停用/删除，其余资源支持模板新建 |
 | 开放性变量 | 原生 Web：三层变量树、变量定义、JSON 值编辑、层级视图与接口示例 |
-| 设备接口 | 程序拉取/下载、程序状态上报、V1.4 整单测试上报、放行查询、变量读写、设备开启状态查询 |
+| 设备接口 | 程序拉取/下载、程序状态上报、V1.4 整单测试上报、放行查询、变量读写 |
 
 技术栈：Python 3.14、FastAPI、原生 HTML/CSS/JavaScript、ECharts、SQLAlchemy Core、SQLite。所有页面由 FastAPI 同源托管。
 
@@ -27,7 +27,7 @@
 前置：Python ≥ 3.14、uv。
 
 ```powershell
-cd E:\personal\xqk\my-mini-mes-python
+cd E:\personal\xqk\test-line-mes
 
 # 安装依赖
 uv sync
@@ -35,22 +35,46 @@ uv sync
 # 清空并重建演示数据
 .\.venv\Scripts\python.exe -m py_server.seed --reset --demo
 
-# 启动接口与原生 Web 页面
-.\scripts\start_all.ps1
+# 启动唯一的 FastAPI 服务（UI + API）
+.\scripts\start.ps1
 
 # 一键停止服务
-.\scripts\stop_all.ps1
+.\scripts\stop.ps1
 ```
+
+脚本也可以直接在 `scripts` 目录中运行：
+
+```powershell
+cd scripts
+.\start.ps1                 # 启动唯一的 FastAPI 服务，等待 API 与 UI 就绪
+.\start.ps1 -Target api     # 同一服务，仅等待 API 就绪
+.\start.ps1 -T ui           # 同一服务，仅等待 Web UI 就绪
+.\stop.ps1                  # 关闭共享服务
+.\stop.ps1 -Target ui       # UI/API 共享进程，同样关闭整个服务
+```
+
+UI 与 API 由同一个 FastAPI 进程提供，不会启动第二个实例；`-Target`/`-T` 支持 `all`、`api`、`ui`，默认 `all`。
+
+服务监听地址和端口统一配置在 `scripts/service.json`：
+
+```json
+{
+  "bindAddress": "0.0.0.0",
+  "port": 8000
+}
+```
+
+`bindAddress` 使用 IPv4 地址：`0.0.0.0` 监听所有 IPv4 网卡，`127.0.0.1` 仅允许本机访问，也可以填写服务器指定网卡的 IP。`port` 由 UI 和 API 共用。`start.ps1` 与 `stop.ps1` 都读取此文件；文件缺失、JSON 格式错误、地址非法或端口超出 `1–65535` 时会直接报错。
 
 访问：
 
-- 原生 Web 看板：<http://127.0.0.1:8000/dashboard/>
-- 原生工位操作台：<http://127.0.0.1:8000/workbench/>
-- 原生产品查询：<http://127.0.0.1:8000/product-query/>
-- 原生工艺与资源：<http://127.0.0.1:8000/process-resources/>
-- 原生开放性变量：<http://127.0.0.1:8000/variables/>
+- 原生 Web 看板：<http://127.0.0.1:8000/ui/dashboard/>
+- 原生工位操作台：<http://127.0.0.1:8000/ui/workbench/>
+- 原生产品查询：<http://127.0.0.1:8000/ui/product-query/>
+- 原生工艺与资源：<http://127.0.0.1:8000/ui/process-resources/>
+- 原生开放性变量：<http://127.0.0.1:8000/ui/variables/>
 - Swagger：<http://127.0.0.1:8000/docs>
-- 健康检查：<http://127.0.0.1:8000/health>
+- 健康检查：<http://127.0.0.1:8000/api/health>
 
 原生 Web 页面由 FastAPI 直接托管静态文件，不依赖外网 CDN，看板使用本地 ECharts 与 WebSocket `/ws/dashboard`。
 
@@ -59,17 +83,17 @@ uv sync
 ## 3. 目录结构
 
 ```text
-my-mini-mes-python/
+test-line-mes/
 ├─ src/py_server/
 │  ├─ api/                  # FastAPI app、schemas、routers 与离线 Swagger 静态资源
 │  ├─ application/          # 多步业务用例：上报、解锁、入站、程序状态
 │  ├─ domain/               # 纯业务规则：可信性、联锁、工件状态
 │  ├─ repositories/         # SQL 与数据库访问；active_product_repo 维护当前在制表
-│  ├─ web_ui/               # 原生 HTML/CSS/JS 前端；FastAPI 同源托管
+│  ├─ ui/               # 原生 HTML/CSS/JS 前端；FastAPI 同源托管
 │  │  ├─ dashboard/         # 测试数据看板、卡片/统计/监控管理
 │  │  ├─ workbench/         # 工位操作台：入站扫描、在制载具、工件解锁
 │  │  ├─ product-query/     # 工件流转追溯、测试履历、测试报告查询
-│  │  ├─ process-resources/ # 工艺、工序、程序、组件、设备、针床、载具
+│  │  ├─ process-resources/ # 工艺、工序、程序、组件、设备、治具、载具
 │  │  ├─ variables/         # 开放性变量、JSON 层级视图、接口示例
 │  │  └─ shared/            # API、表格、模态框、账号与通用样式
 │  ├─ config.py             # 配置与路径
@@ -94,7 +118,7 @@ my-mini-mes-python/
 │  ├─ database/             # 统一库设计与表约定
 │  ├─ protocols/            # 设备接口与上传协议
 │  └─ report-csv/           # 报告 CSV 模板协议与示例
-├─ scripts/                 # 启动脚本
+├─ scripts/                 # 启动/停止脚本与 service.json 监听配置
 └─ tests/                   # 接口、业务规则、架构与原生 Web UI 测试
 ```
 
@@ -111,14 +135,14 @@ my-mini-mes-python/
                      │ domain：纯业务规则
                      └ repositories：SQL、SQLite 访问
 
-浏览器 ──HTTP/WebSocket──▶ FastAPI :8000（同源托管 web_ui）
+浏览器 ──HTTP/WebSocket──▶ FastAPI :8000（同源托管 ui）
 ```
 
 约束：
 
 - `domain/` 不依赖 FastAPI、SQLAlchemy 或 sqlite3，只保留程序可信、联锁放行、工件状态机三块纯规则；新增流程卡控默认放 services/application。
 - `repositories/` 是唯一允许写 SQL 的目录。
-- `web_ui/` 只通过同源 HTTP/WebSocket 访问 FastAPI。
+- `ui/` 只通过同源 HTTP/WebSocket 访问 FastAPI。
 - 所有业务数据统一存储在 `data/mes.db` 一个 SQLite 数据库中，按 MES 主数据、Flow 流转、Test 测试三个逻辑模块组织，并包含账号、变量、心跳和看板配置等运行表。
 
 ---
@@ -152,17 +176,16 @@ Swagger 文档见 `/docs`。常用接口：
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| GET | `/health` | 健康检查 |
+| GET | `/api/health` | 健康检查 |
 | GET | `/api/program` | 拉取程序元数据与下载地址 |
 | GET | `/programs/{filename}` | 下载程序压缩包 |
 | POST | `/api/program/status` | 上报程序版本/manifestHash/自检结果 |
 | POST | `/api/v1/test-results` | V1.4 整单测试上报（机台主接口） |
 | GET | `/api/ui/interlock-check` | 工件放行判定 |
+| POST | `/api/workpiece/check-in` | 设备进站资格校验（按设备、工位、治具校验） |
+| POST | `/api/device/test-start` | 设备工位测试开始信号 |
 | GET | `/api/open-variables/query` | 按点分路径查询开放变量 |
 | PATCH | `/api/open-variables/update` | 批量设置/删除开放变量 |
-| GET | `/api/device/enable` | 查询设备是否开启 |
-
-设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、放行判定、V1.4 报告上传、变量读写、设备开启状态查询。UI 接口不提供给设备端使用。
 | GET | `/api/ui/master` | 页面主数据快照 |
 | GET | `/api/ui/product/flow-overview` | 工件流转查询 |
 | GET | `/api/ui/product/report-query` | 测试报告查询（单库 + step_no 筛选） |
@@ -172,6 +195,8 @@ Swagger 文档见 `/docs`。常用接口：
 | POST | `/api/ui/workbench/workpiece-downline` | 无载具工件下线 |
 | POST | `/api/ui/workbench/workpiece-release` | 单个工件释放（解绑） |
 | POST | `/api/ui/workbench/tray-unbind` | 载具解绑 |
+
+设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、进站校验、测试开始、V1.4 报告上传、变量读写。UI 接口不提供给设备端使用。
 
 V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
 
@@ -185,9 +210,11 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 - 不可信测试结果会写入，但不计入可信合格率，并锁定工件。
 - FAIL 会锁定工件；人工解锁必须填写原因并勾选确认，且写入 `flow_product_lock_logs`。
 - 放行顺序：设备程序可信 → 工件未锁定 → 非 FAIL → 人工放行 → 前道设备均有可信 PASS。
-- 产品托盘码：测试报告不保存载具字段；当前绑定载具在工位操作台“当前已绑定载具”和载具解绑页展示。
-- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `flow_active_components` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
-- 工位入站按产品型号 + 工序校验允许载具型号。
+- 载具码：测试报告不保存载具字段；当前绑定载具在工位操作台“当前已绑定载具”和载具解绑页展示。
+- 载具解绑表示产品下线：写入一条“载具解绑”流转历史，删除 `flow_active_components` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
+- 设备主数据配置 `station_count` 个工位；工序资源按“设备型号 + 工位号”配置治具型号，同一工序内同一设备型号的同一工位最多一种治具，可为空表示不使用治具。
+- 工位入站按产品型号 + 工序校验允许载具型号；设备进站、测试开始和测试报告上传都带工位号，测试报告治具单元写入 `fixture_unit_no`。
+- 看板按“工艺 + 设备 + 工位”显示、隐藏、排序和统计，同一设备不同工位分别展示。
 - 当前产线占用以 `flow_active_components` 为准，历史流转以 `flow_product_route_logs` 为准，测试报告始终在 `test_records`。
 
 ---
@@ -199,7 +226,7 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 | `MES_DATA_DIR` | `<项目>/data` | 数据目录 |
 | `MES_DB_PATH` | `<data>/mes.db` | 主库 |
 | `MES_PROGRAM_DIR` | `<data>/programs` | 程序目录 |
-| `MES_API_PORT` | `8000` | 接口端口 |
+| `MES_API_PORT` | `8000` | 直接运行 uvicorn 时的端口；启动脚本以 `scripts/service.json` 为准并覆盖该值 |
 | `MES_API_PUBLIC_BASE` | `http://<本机内网IP>:8000` | 设备可访问地址，用于程序下载 URL |
 | `MES_TEST_REPORT_CSV_TEMPLATE_DIR` | `<项目>/data/db_to_csv_template` | 测试报告 CSV 模板目录 |
 | `MES_UPLOAD_TEST_DATA_FORMAT_PATH` | `<项目>/docs/protocols/mesUploadTestDataFormat.json` | 演示测试上报格式模板 |

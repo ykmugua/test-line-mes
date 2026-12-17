@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 router = APIRouter(tags=["program"])
 
 
-@router.get("/health")
+@router.get("/api/health")
 def health() -> dict:
     """执行 health。"""
     return {"status": "ok", "time": db.utc_now_iso(), "database": str(config.db_path())}

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 
 def test_web_workbench_page_and_assets_are_served_offline(client):
-    page = client.get("/workbench/")
+    page = client.get("/ui/workbench/")
     assert page.status_code == 200
     assert "工位操作台" in page.text
-    assert "/web/workbench/workbench.js" in page.text
+    assert "/ui/workbench/workbench.js" in page.text
     assert "cdn.jsdelivr.net" not in page.text
     assert 'id="inbound-product"' in page.text
     assert 'id="inbound-tray"' in page.text
@@ -36,31 +36,31 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert 'data-workbench-tab="inbound"' in page.text
     assert 'data-workbench-tab="active"' in page.text
     assert 'data-workbench-tab="unlock"' in page.text
-    assert 'href="/workbench/"' in page.text
-    assert 'href="/dashboard/"' in page.text
-    assert 'href="/product-query/"' in page.text
-    assert 'href="/process-resources/"' in page.text
-    assert 'href="/variables/"' in page.text
+    assert 'href="/ui/workbench/"' in page.text
+    assert 'href="/ui/dashboard/"' in page.text
+    assert 'href="/ui/product-query/"' in page.text
+    assert 'href="/ui/process-resources/"' in page.text
+    assert 'href="/ui/variables/"' in page.text
     assert "迁移中" not in page.text
 
     for asset in (
-        "/web/workbench/workbench.css",
-        "/web/workbench/workbench.js",
-        "/web/workbench/inbound.js",
-        "/web/workbench/active.js",
-        "/web/workbench/unlock.js",
-        "/web/workbench/workbench-shared.js",
-        "/web/shared/theme.css",
-        "/web/shared/api.js",
-        "/web/shared/account.js",
-        "/web/shared/auth.js",
-        "/web/shared/format.js",
-        "/web/shared/modal.js",
+        "/ui/workbench/workbench.css",
+        "/ui/workbench/workbench.js",
+        "/ui/workbench/inbound.js",
+        "/ui/workbench/active.js",
+        "/ui/workbench/unlock.js",
+        "/ui/workbench/workbench-shared.js",
+        "/ui/shared/theme.css",
+        "/ui/shared/api.js",
+        "/ui/shared/account.js",
+        "/ui/shared/auth.js",
+        "/ui/shared/format.js",
+        "/ui/shared/modal.js",
     ):
         response = client.get(asset)
         assert response.status_code == 200, asset
 
-    css = client.get("/web/workbench/workbench.css").text
+    css = client.get("/ui/workbench/workbench.css").text
     assert "primary-soft" not in css
     assert "#e8f0ff" not in css
     assert "info-soft" not in css
@@ -70,9 +70,9 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert ".workbench-tab.active" in css
     assert ".wb-slot-grid" in css
     assert ".wb-table-scroll" in css
-    inbound_js = client.get("/web/workbench/inbound.js").text
-    unlock_js = client.get("/web/workbench/unlock.js").text
-    active_js = client.get("/web/workbench/active.js").text
+    inbound_js = client.get("/ui/workbench/inbound.js").text
+    unlock_js = client.get("/ui/workbench/unlock.js").text
+    active_js = client.get("/ui/workbench/active.js").text
     assert "workspace.hidden = !this.available" not in inbound_js
     assert "button.disabled = !this.trayMode || !this.available || this.submitting || this.trayLoading" in inbound_js
     assert "node.disabled = !info.clickable" in inbound_js
@@ -108,13 +108,13 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
 
 def test_native_pages_link_to_workbench_without_migration_badge(client):
     for path in (
-        "/dashboard/",
-        "/workbench/",
-        "/product-query/",
-        "/process-resources/",
-        "/variables/",
+        "/ui/dashboard/",
+        "/ui/workbench/",
+        "/ui/product-query/",
+        "/ui/process-resources/",
+        "/ui/variables/",
     ):
         page = client.get(path)
         assert page.status_code == 200, path
-        assert 'href="/workbench/"' in page.text, path
+        assert 'href="/ui/workbench/"' in page.text, path
         assert "迁移中" not in page.text, path

@@ -47,9 +47,9 @@ def swagger_static_dir() -> Path:
     return Path(__file__).parent / "api" / "static" / "swagger"
 
 
-def web_ui_dir() -> Path:
+def ui_dir() -> Path:
     """原生 Web UI 静态目录；当前包含测试数据看板页面。"""
-    return Path(__file__).parent / "web_ui"
+    return Path(__file__).parent / "ui"
 
 
 def legacy_device_config_path() -> Path:

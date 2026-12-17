@@ -29,12 +29,19 @@ def _v1_result_payload(
     station: str = "TEST-03",
     step_no: str = "3",
 ) -> dict:
+    fixture_by_station = {
+        "TEST-01": "F-NBA-1",
+        "TEST-01B": "F-NBA-1",
+        "TEST-02": "F-NBB-1",
+        "TEST-03": "F-NBC-1",
+    }
     return {
         "barcode": barcode,
         "componentcode": "P-1001",
         "devicecode": station,
-        "fixturecode": "/",
-        "testunit": "1",
+        "stationunit": "1",
+        "fixturecode": fixture_by_station[station],
+        "fixtureunit": "1",
         "programname": "TEST_MAIN",
         "programversion": "v1.2.0",
         "testexecutetime": "2026/11/21 16:20:00.000",

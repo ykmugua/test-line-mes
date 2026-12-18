@@ -5,7 +5,7 @@
 - 文件命名：`NNNN-kebab-case-title.md`
 - 状态：`Accepted`（已接受）、`Superseded`（已被替代）、`Deprecated`（已废弃）
 - 历史编号 `0001` 未保留在当前仓库；为避免破坏既有引用，不重新编号。
-- 新 ADR 从 `0021` 继续递增。
+- 新 ADR 从 `0024` 继续递增。
 
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
@@ -25,9 +25,16 @@
 | [0015](./0015-uniform-time-format.md) | 对外时间统一表达格式 | 已接受 |
 | [0016](./0016-template-driven-report-csv.md) | 模板驱动的测试报告 CSV 导出 | 已接受 |
 | [0017](./0017-ui-api-path-separation.md) | UI 与 API 目录和访问路径分离 | 已接受 |
-| [0018](./0018-process-scoped-dashboard-devices.md) | 工艺级监控设备显示与面板选择 | 已接受 |
+| [0018](./0018-process-scoped-dashboard-devices.md) | 工艺级监控设备显示与面板选择 | 已接受（顶部 KPI 口径部分更新见 0027） |
 | [0019](./0019-dashboard-device-proxy-key-snapshots.md) | 看板监控配置的代理键外键与 code 快照 | 已接受 |
-| [0020](./0020-device-station-and-station-fixture-model.md) | 设备多工位、工位治具配置与工位级看板 | 已接受 |
+| [0020](./0020-device-station-and-station-fixture-model.md) | 设备多工位、工位治具配置与工位级看板 | 已接受（命名更新见 0022） |
+| [0021](./0021-station-status-heartbeat-and-test-lifecycle.md) | 工位状态、心跳与测试生命周期解耦 | 已接受（部分更新见 0022、0025、0026） |
+| [0022](./0022-fixture-naming-testunit-state-and-checkin-gate.md) | 治具命名统一、治具测试单元状态与进站拦截边界 | 已接受（使用次数由 0023 增补） |
+| [0023](./0023-fixture-testunit-usage-limit.md) | 治具测试单元使用次数与次数上限 | 已接受 |
+| [0024](./0024-resource-list-effective-status-and-usage-summary.md) | 设备与治具列表的有效状态、启用数量和最高使用率 | 已接受 |
+| [0025](./0025-dashboard-slot-elapsed-time.md) | 看板条码槽位的按状态累计测试时间 | 已接受 |
+| [0026](./0026-server-authoritative-test-end.md) | 测试结束接口采用服务端结束时间并移除额外请求字段 | 已接受 |
+| [0027](./0027-dashboard-card-process-today-scope.md) | 设备卡片统计与失败详情按选中工艺今日口径 | 已接受 |
 
 ## 维护约定
 

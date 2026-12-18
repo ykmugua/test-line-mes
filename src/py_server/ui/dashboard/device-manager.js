@@ -20,6 +20,24 @@ function processOptionsFromMaster(master) {
     .sort((left, right) => left.code.localeCompare(right.code));
 }
 
+function sortMonitorRows(rows) {
+  return [...(rows || [])].sort((left, right) => {
+    const deviceOrder = String(left?.device_id || "").localeCompare(
+      String(right?.device_id || ""),
+      "zh-CN",
+      { numeric: true, sensitivity: "base" },
+    );
+    if (deviceOrder !== 0) return deviceOrder;
+    return Number(left?.station_no || 1) - Number(right?.station_no || 1);
+  });
+}
+
+function activeProcessRows(rows, processCode) {
+  return sortMonitorRows(
+    (rows || []).filter((row) => row.process_code === processCode && row.active),
+  );
+}
+
 function stepLabel(row) {
   const steps = Array.isArray(row.steps) ? row.steps : [];
   if (steps.length) {
@@ -137,7 +155,7 @@ export async function openDeviceManager({
             { visible: nextVisible },
           );
           const nextRows = Array.isArray(result?.devices) ? result.devices : rows;
-          rows = nextRows.filter((item) => item.process_code === selectedProcess && item.active);
+          rows = activeProcessRows(nextRows, selectedProcess);
           onToast?.(`${deviceId} 工位 ${stationNo} 看板已${nextVisible ? "显示" : "隐藏"}`, "success");
           await onChanged?.();
           render();
@@ -162,7 +180,7 @@ export async function openDeviceManager({
         process_code: processCode,
       });
       const nextRows = Array.isArray(result?.devices) ? result.devices : [];
-      rows = nextRows.filter((row) => row.process_code === processCode && row.active);
+      rows = activeProcessRows(nextRows, processCode);
       syncing = false;
       render();
       await onChanged?.();

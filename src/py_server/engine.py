@@ -153,19 +153,36 @@ trays = Table(
     CheckConstraint("enabled IN (0, 1)"),
 )
 
-needle_beds = Table(
-    "needle_beds", metadata,
+fixtures = Table(
+    "fixtures", metadata,
     _pk(),
-    Column("needle_bed_code", Text, nullable=False, unique=True),
-    Column("needle_bed_name", Text, nullable=False),
-    Column("needle_bed_number", Text),
-    Column("needle_bed_model", Text),
+    Column("fixture_code", Text, nullable=False, unique=True),
+    Column("fixture_name", Text, nullable=False),
+    Column("fixture_number", Text),
+    Column("fixture_model", Text),
     Column("unit_count", Integer, nullable=False, default=1, server_default="1"),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("remark", Text, nullable=False, default="", server_default=""),
     Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("unit_count > 0"),
     CheckConstraint("enabled IN (0, 1)"),
+)
+
+fixture_testunit_states = Table(
+    "fixture_testunit_states", metadata,
+    _pk(),
+    Column("fixture_id", Integer, nullable=False),
+    Column("fixture_unit_no", Integer, nullable=False),
+    Column("enabled", Integer, nullable=False, default=1, server_default="1"),
+    Column("usage_count", Integer, nullable=False, default=0, server_default="0"),
+    Column("max_usage_count", Integer),
+    Column("updated_at", Text, nullable=False, default="", server_default=""),
+    UniqueConstraint("fixture_id", "fixture_unit_no"),
+    CheckConstraint("fixture_unit_no > 0"),
+    CheckConstraint("enabled IN (0, 1)"),
+    CheckConstraint("usage_count >= 0"),
+    CheckConstraint("max_usage_count IS NULL OR max_usage_count > 0"),
+    ForeignKeyConstraint(["fixture_id"], ["fixtures.id"], **_fk()),
 )
 
 programs = Table(
@@ -234,13 +251,59 @@ variables = Table(
     UniqueConstraint("key1", "key2", "key3"),
 )
 
-device_heartbeats = Table(
-    "device_heartbeats", metadata,
+dashboard_device_heartbeats = Table(
+    "dashboard_device_heartbeats", metadata,
     Column("device_id", Integer, primary_key=True),
+    Column("station_no", Integer, primary_key=True, default=1, server_default="1"),
     Column("last_seen_at", Text, nullable=False),
     Column("created_at", Text, nullable=False, default="", server_default=""),
     Column("updated_at", Text, nullable=False, default="", server_default=""),
+    CheckConstraint("station_no > 0"),
     ForeignKeyConstraint(["device_id"], ["devices.id"], **_fk()),
+)
+
+device_station_states = Table(
+    "device_station_states", metadata,
+    _pk(),
+    Column("device_id", Integer, nullable=False),
+    Column("station_no", Integer, nullable=False),
+    Column("enabled", Integer, nullable=False, default=1, server_default="1"),
+    Column("updated_at", Text, nullable=False, default="", server_default=""),
+    UniqueConstraint("device_id", "station_no"),
+    CheckConstraint("station_no > 0"),
+    CheckConstraint("enabled IN (0, 1)"),
+    ForeignKeyConstraint(["device_id"], ["devices.id"], **_fk()),
+)
+
+station_test_states = Table(
+    "station_test_states", metadata,
+    _pk(),
+    Column("device_id", Integer, nullable=False),
+    Column("device_code", Text, nullable=False, default="", server_default=""),
+    Column("station_no", Integer, nullable=False),
+    Column("fixture_unit_no", Integer, nullable=False),
+    Column("barcode", Text, nullable=False, default="", server_default=""),
+    Column("status", Text, nullable=False),
+    Column("started_at", Text, nullable=False, default="", server_default=""),
+    Column("ended_at", Text, nullable=False, default="", server_default=""),
+    Column("reason", Text, nullable=False, default="", server_default=""),
+    Column("updated_at", Text, nullable=False, default="", server_default=""),
+    UniqueConstraint("device_id", "station_no", "fixture_unit_no"),
+    CheckConstraint("station_no > 0"),
+    CheckConstraint("fixture_unit_no > 0"),
+    CheckConstraint("status IN ('testing','pass','fail','cancel')"),
+    ForeignKeyConstraint(["device_id"], ["devices.id"], **_fk()),
+)
+
+dashboard_settings = Table(
+    "dashboard_settings", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("heartbeat_timeout_seconds", Integer, nullable=False, default=90, server_default="90"),
+    Column("idle_threshold_seconds", Integer, nullable=False, default=300, server_default="300"),
+    Column("updated_at", Text, nullable=False, default="", server_default=""),
+    CheckConstraint("id = 1"),
+    CheckConstraint("heartbeat_timeout_seconds > 0"),
+    CheckConstraint("idle_threshold_seconds > 0"),
 )
 
 flow_workpieces = Table(
@@ -330,7 +393,7 @@ test_records = Table(
     Column("step_no", Text),
     Column("device_id", Integer),
     Column("device_code", Text),
-    Column("needle_bed_id", Integer),
+    Column("fixture_id", Integer),
     Column("station_no", Integer),
     Column("fixture_unit_no", Integer),
     Column("fixture_code", Text),
@@ -354,7 +417,7 @@ test_records = Table(
     ForeignKeyConstraint(["process_id"], ["processes.id"], **_fk()),
     ForeignKeyConstraint(["step_id"], ["steps.id"], **_fk()),
     ForeignKeyConstraint(["device_id"], ["devices.id"], **_fk()),
-    ForeignKeyConstraint(["needle_bed_id"], ["needle_beds.id"], **_fk()),
+    ForeignKeyConstraint(["fixture_id"], ["fixtures.id"], **_fk()),
     ForeignKeyConstraint(["program_version_id"], ["program_versions.id"], **_fk()),
 )
 

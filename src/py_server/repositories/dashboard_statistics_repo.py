@@ -181,8 +181,8 @@ def statistics_options(conn: Conn | None = None) -> dict:
     }
 
 
-def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, int], dict]:
-    """按设备工位统计业务时区“今天”的看板卡片指标。"""
+def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, str, int], dict]:
+    """按工艺、设备工位统计业务时区“今天”的看板卡片指标。"""
     if conn is None:
         with with_read_conn() as own:
             return device_today_metrics(own)
@@ -190,14 +190,15 @@ def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, int], dict
     start = _day_start(now.date())
     end = start + timedelta(days=1)
     records = [row for row in _final_records(conn) if start <= row["ts"] < end]
-    by_station: dict[tuple[str, int], list[dict]] = {}
+    by_station: dict[tuple[str, str, int], list[dict]] = {}
     for row in records:
         device_code = str(row.get("device_code") or "")
+        process_code = str(row.get("process_code") or "")
         station_no = int(row.get("station_no") or 1)
         if device_code:
-            by_station.setdefault((device_code, station_no), []).append(row)
+            by_station.setdefault((process_code, device_code, station_no), []).append(row)
 
-    result: dict[tuple[str, int], dict] = {}
+    result: dict[tuple[str, str, int], dict] = {}
     for station_key, rows in by_station.items():
         total = len(rows)
         pass_rows = [row for row in rows if str(row.get("result") or "") == RESULT_PASS]

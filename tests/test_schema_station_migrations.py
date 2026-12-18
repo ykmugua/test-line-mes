@@ -6,15 +6,20 @@ import json
 
 from sqlalchemy import create_engine, text
 
+from py_server import engine as eg
 from py_server.repositories import schema_migration_repo
-from py_server.repositories.base import Conn
+from py_server.repositories.base import Conn, with_read_conn
 
 
 def _columns(raw, table: str) -> list[str]:
     return [str(row[1]) for row in raw.execute(text(f"PRAGMA table_info({table})")).fetchall()]
 
 
-def test_device_station_count_migration_defaults_to_one():
+def _model_columns(table) -> list[str]:
+    return [str(column.name) for column in table.columns]
+
+
+def test_device_station_count_migration_rebuilds_missing_column():
     engine = create_engine("sqlite:///:memory:", future=True)
     with engine.begin() as raw:
         raw.execute(text("""
@@ -29,8 +34,84 @@ def test_device_station_count_migration_defaults_to_one():
         row = raw.execute(text("SELECT station_count FROM devices WHERE device_code='D1'")).fetchone()
         columns = _columns(raw, "devices")
     assert changed is True
-    assert "station_count" in columns
+    assert columns == _model_columns(eg.devices)
     assert int(row[0]) == 1
+
+
+def test_device_station_count_migration_reorders_appended_column():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text("""
+            CREATE TABLE devices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_code TEXT NOT NULL UNIQUE,
+                device_name TEXT NOT NULL,
+                device_model TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                remark TEXT NOT NULL DEFAULT '',
+                deleted INTEGER NOT NULL DEFAULT 0,
+                station_count INTEGER NOT NULL DEFAULT 1
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO devices (device_code, device_name, device_model, station_count)
+            VALUES ('D2', '设备2', 'DM-2', 2)
+        """))
+        changed = schema_migration_repo.ensure_device_station_count(conn=Conn(raw))
+        columns = _columns(raw, "devices")
+        row = raw.execute(text(
+            "SELECT station_count, device_model FROM devices WHERE device_code='D2'"
+        )).fetchone()
+    assert changed is True
+    assert columns == _model_columns(eg.devices)
+    assert int(row[0]) == 2
+    assert row[1] == "DM-2"
+
+
+def test_device_station_rows_migration_materializes_and_prunes_legacy_rows():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text("""
+            CREATE TABLE devices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_code TEXT NOT NULL,
+                station_count INTEGER NOT NULL DEFAULT 1,
+                deleted INTEGER NOT NULL DEFAULT 0
+            )
+        """))
+        raw.execute(text("""
+            CREATE TABLE device_station_states (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                station_no INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL DEFAULT '',
+                UNIQUE (device_id, station_no)
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO devices (id, device_code, station_count, deleted)
+            VALUES (1, 'D1', 2, 0), (2, 'D2', 1, 0), (3, 'D3', 1, 1)
+        """))
+        raw.execute(text("""
+            INSERT INTO device_station_states (device_id, station_no, enabled, updated_at)
+            VALUES (1, 1, 0, 'kept'), (1, 3, 0, 'stale')
+        """))
+        changed = schema_migration_repo.ensure_device_station_rows(conn=Conn(raw))
+        rows = raw.execute(text(
+            "SELECT device_id, station_no, enabled, updated_at "
+            "FROM device_station_states ORDER BY device_id, station_no"
+        )).fetchall()
+        assert changed is True
+        assert [(int(row[0]), int(row[1]), bool(row[2])) for row in rows] == [
+            (1, 1, False),
+            (1, 2, True),
+            (2, 1, True),
+        ]
+        assert rows[0][3] == "kept"
+        assert rows[1][3] != ""
+        assert rows[2][3] != ""
+        assert schema_migration_repo.ensure_device_station_rows(conn=Conn(raw)) is False
 
 
 def test_process_step_resource_migration_maps_old_device_models_to_station_one():
@@ -68,8 +149,8 @@ def test_process_step_resource_migration_maps_old_device_models_to_station_one()
         "remark", "deleted",
     ]
     assert json.loads(row[0]) == [
-        {"device_model": "DM-OLD", "station_no": 1, "needle_bed_model": ""},
-        {"device_model": "DM-2", "station_no": 1, "needle_bed_model": ""},
+        {"device_model": "DM-OLD", "station_no": 1, "fixture_model": ""},
+        {"device_model": "DM-2", "station_no": 1, "fixture_model": ""},
     ]
     assert row[1] == '["TM-1"]'
     assert row[2] == "old"
@@ -120,22 +201,278 @@ def test_dashboard_devices_id_scoped_migration_adds_station_one():
     assert row[4] == "u"
 
 
-def test_test_record_migration_adds_station_and_renames_fixture_unit():
+def _old_test_records_sql(*, include_appended_station: bool) -> str:
+    station_column = ",\n                station_no INTEGER" if include_appended_station else ""
+    return f"""
+        CREATE TABLE test_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            test_no TEXT NOT NULL,
+            workpiece_id INTEGER NOT NULL,
+            barcode TEXT NOT NULL,
+            unit_no INTEGER,
+            result TEXT NOT NULL{station_column}
+        )
+    """
+
+
+def test_test_record_migration_rebuilds_unit_no_and_station_order():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text(_old_test_records_sql(include_appended_station=True)))
+        raw.execute(text("""
+            INSERT INTO test_records (test_no, workpiece_id, barcode, unit_no, result, station_no)
+            VALUES ('T1', 1, 'W1', 2, 'PASS', 3)
+        """))
+        changed = schema_migration_repo.ensure_test_record_station_fields(conn=Conn(raw))
+        columns = _columns(raw, "test_records")
+        row = raw.execute(text("""
+            SELECT station_no, fixture_unit_no, result FROM test_records WHERE test_no='T1'
+        """)).fetchone()
+    assert changed is True
+    assert columns == _model_columns(eg.test_records)
+    assert int(row[0]) == 3
+    assert int(row[1]) == 2
+    assert row[2] == "PASS"
+
+
+def test_test_record_migration_adds_missing_station_as_null():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text(_old_test_records_sql(include_appended_station=False)))
+        raw.execute(text("""
+            INSERT INTO test_records (test_no, workpiece_id, barcode, unit_no, result)
+            VALUES ('T2', 1, 'W2', 4, 'PASS')
+        """))
+        changed = schema_migration_repo.ensure_test_record_station_fields(conn=Conn(raw))
+        row = raw.execute(text("""
+            SELECT station_no, fixture_unit_no FROM test_records WHERE test_no='T2'
+        """)).fetchone()
+    assert changed is True
+    assert row[0] is None
+    assert int(row[1]) == 4
+
+
+def test_test_record_rebuild_preserves_child_foreign_keys(isolated):
+    pool = eg.get_engine().raw_connection()
+    raw = pool.driver_connection
+    try:
+        raw.execute("PRAGMA foreign_keys=OFF")
+        raw.executescript(f"""
+            DROP TABLE test_records;
+            {_old_test_records_sql(include_appended_station=False)};
+            INSERT INTO components (component_code, component_name, remark, enabled, created_at, updated_at, deleted)
+            VALUES ('C1', 'C1', '', 1, '', '', 0);
+            INSERT INTO flow_workpieces (
+                barcode, component_id, component_code, workpiece_status,
+                is_locked, created_at, updated_at
+            ) VALUES (
+                'W-FK',
+                (SELECT id FROM components WHERE component_code='C1'),
+                'C1', 'PENDING', 0, '', ''
+            );
+            INSERT INTO test_records (test_no, workpiece_id, barcode, unit_no, result)
+            VALUES (
+                'T-FK',
+                (SELECT id FROM flow_workpieces WHERE barcode='W-FK'),
+                'W-FK', 2, 'PASS'
+            );
+        """)
+        raw.commit()
+        raw.execute("PRAGMA foreign_keys=ON")
+    finally:
+        pool.close()
+
+    changed = schema_migration_repo.ensure_test_record_station_fields()
+    assert changed is True
+    with with_read_conn() as conn:
+        columns = [
+            str(row[1])
+            for row in conn.execute(text("PRAGMA table_info(test_records)")).fetchall()
+        ]
+        row = conn.execute(text(
+            "SELECT station_no, fixture_unit_no FROM test_records WHERE test_no='T-FK'"
+        )).fetchone()
+        child_sql = {
+            str(child[0]): str(child[1])
+            for child in conn.execute(text(
+                "SELECT name, sql FROM sqlite_master "
+                "WHERE type='table' AND name IN ('test_record_details', 'flow_product_route_logs')"
+            )).fetchall()
+        }
+        violations = conn.execute(text("PRAGMA foreign_key_check")).fetchall()
+    assert columns == _model_columns(eg.test_records)
+    assert row[0] is None
+    assert int(row[1]) == 2
+    assert "REFERENCES test_records" in child_sql["test_record_details"]
+    assert "REFERENCES test_records" in child_sql["flow_product_route_logs"]
+    assert violations == []
+
+
+def test_device_heartbeat_migration_replicates_to_all_stations():
     engine = create_engine("sqlite:///:memory:", future=True)
     with engine.begin() as raw:
         raw.execute(text("""
-            CREATE TABLE test_records (
+            CREATE TABLE devices (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                unit_no INTEGER
+                device_code TEXT NOT NULL UNIQUE,
+                station_count INTEGER NOT NULL DEFAULT 1
             )
         """))
-        raw.execute(text("INSERT INTO test_records (unit_no) VALUES (2)"))
-        changed = schema_migration_repo.ensure_test_record_station_fields(conn=Conn(raw))
-        columns = _columns(raw, "test_records")
-        row = raw.execute(text("SELECT fixture_unit_no, station_no FROM test_records")).fetchone()
+        raw.execute(text("INSERT INTO devices (device_code, station_count) VALUES ('D-MULTI', 2)"))
+        raw.execute(text("""
+            CREATE TABLE device_heartbeats (
+                device_id INTEGER PRIMARY KEY,
+                last_seen_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT ''
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO device_heartbeats (device_id, last_seen_at, created_at, updated_at)
+            VALUES (1, '2026/12/18 10:00:00.000', '2026/12/18 09:00:00.000', '2026/12/18 10:00:00.000')
+        """))
+        changed = schema_migration_repo.ensure_device_heartbeat_station_fields(conn=Conn(raw))
+        columns = _columns(raw, "dashboard_device_heartbeats")
+        rows = raw.execute(text(
+            "SELECT station_no, last_seen_at FROM dashboard_device_heartbeats ORDER BY station_no"
+        )).fetchall()
+        legacy_table = raw.execute(text(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='device_heartbeats'"
+        )).fetchone()
     assert changed is True
-    assert "unit_no" not in columns
-    assert "fixture_unit_no" in columns
-    assert "station_no" in columns
-    assert int(row[0]) == 2
-    assert row[1] is None
+    assert columns == ["device_id", "station_no", "last_seen_at", "created_at", "updated_at"]
+    assert legacy_table is None
+    assert [(int(row[0]), row[1]) for row in rows] == [
+        (1, "2026/12/18 10:00:00.000"),
+        (2, "2026/12/18 10:00:00.000"),
+    ]
+
+def test_fixture_schema_migration_renames_table_columns_and_json():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text("""
+            CREATE TABLE needle_beds (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                needle_bed_code TEXT NOT NULL UNIQUE,
+                needle_bed_name TEXT NOT NULL,
+                needle_bed_number TEXT,
+                needle_bed_model TEXT,
+                unit_count INTEGER NOT NULL DEFAULT 1,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                remark TEXT NOT NULL DEFAULT '',
+                deleted INTEGER NOT NULL DEFAULT 0
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO needle_beds
+                (id, needle_bed_code, needle_bed_name, needle_bed_number, needle_bed_model, unit_count, enabled, remark, deleted)
+            VALUES
+                (7, 'F100-1', 'ICT治具', '0001', 'F100', 2, 1, 'ok', 0)
+        """))
+        raw.execute(text("""
+            CREATE TABLE test_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                test_no TEXT NOT NULL,
+                workpiece_id INTEGER NOT NULL,
+                barcode TEXT NOT NULL,
+                needle_bed_id INTEGER,
+                fixture_code TEXT,
+                result TEXT NOT NULL
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO test_records
+                (id, test_no, workpiece_id, barcode, needle_bed_id, fixture_code, result)
+            VALUES (3, 'T-1', 10, 'W-1', 7, 'F100-1', 'PASS')
+        """))
+        raw.execute(text("""
+            CREATE TABLE process_step_resources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                station_fixtures_json TEXT
+            )
+        """))
+        raw.execute(
+            text("INSERT INTO process_step_resources (id, station_fixtures_json) VALUES (5, :payload)"),
+            {"payload": '[{"device_model":"DM-1","station_no":1,"needle_bed_model":"F100"}]'},
+        )
+        changed = schema_migration_repo.ensure_fixture_schema(conn=Conn(raw))
+        fixture_columns = _columns(raw, "fixtures")
+        fixture_row = raw.execute(text(
+            "SELECT id, fixture_code, fixture_name, fixture_model, unit_count, enabled, remark FROM fixtures"
+        )).fetchone()
+        record_columns = _columns(raw, "test_records")
+        record_row = raw.execute(text(
+            "SELECT fixture_id, fixture_code FROM test_records WHERE id=3"
+        )).fetchone()
+        fk_rows = raw.execute(text("PRAGMA foreign_key_list(test_records)")).fetchall()
+        resource_json = raw.execute(text(
+            "SELECT station_fixtures_json FROM process_step_resources WHERE id=5"
+        )).fetchone()[0]
+        legacy_fixture_table = raw.execute(text(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='needle_beds'"
+        )).fetchone()
+        second_changed = schema_migration_repo.ensure_fixture_schema(conn=Conn(raw))
+    assert changed is True
+    assert fixture_columns == _model_columns(eg.fixtures)
+    assert fixture_row[:6] == (7, "F100-1", "ICT治具", "F100", 2, 1)
+    assert record_columns == _model_columns(eg.test_records)
+    assert int(record_row[0]) == 7
+    assert record_row[1] == "F100-1"
+    assert any(row[2] == "fixtures" and row[3] == "fixture_id" for row in fk_rows)
+    assert json.loads(resource_json) == [
+        {"device_model": "DM-1", "station_no": 1, "fixture_model": "F100"}
+    ]
+    assert legacy_fixture_table is None
+    assert second_changed is False
+
+
+def test_fixture_testunit_rows_migration_materializes_and_prunes():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text("""
+            CREATE TABLE fixtures (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fixture_code TEXT,
+                fixture_name TEXT,
+                unit_count INTEGER NOT NULL DEFAULT 1,
+                deleted INTEGER NOT NULL DEFAULT 0
+            )
+        """))
+        raw.execute(text("""
+            CREATE TABLE fixture_testunit_states (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fixture_id INTEGER NOT NULL,
+                fixture_unit_no INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL DEFAULT '',
+                UNIQUE(fixture_id, fixture_unit_no)
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO fixtures (id, fixture_code, fixture_name, unit_count, deleted)
+            VALUES (1, 'F1', 'F1', 2, 0), (2, 'F2', 'F2', 1, 0), (3, 'F3', 'F3', 1, 1)
+        """))
+        raw.execute(text("""
+            INSERT INTO fixture_testunit_states
+                (fixture_id, fixture_unit_no, enabled, updated_at)
+            VALUES (1, 1, 0, 'kept'), (1, 3, 0, 'stale')
+        """))
+        usage_changed = schema_migration_repo.ensure_fixture_testunit_usage_fields(conn=Conn(raw))
+        changed = schema_migration_repo.ensure_fixture_testunit_rows(conn=Conn(raw))
+        rows = raw.execute(text(
+            "SELECT fixture_id, fixture_unit_no, enabled, usage_count, max_usage_count, updated_at "
+            "FROM fixture_testunit_states ORDER BY fixture_id, fixture_unit_no"
+        )).fetchall()
+        columns = _columns(raw, "fixture_testunit_states")
+    assert usage_changed is True
+    assert changed is True
+    assert columns == _model_columns(eg.fixture_testunit_states)
+    assert [(int(row[0]), int(row[1]), bool(row[2])) for row in rows] == [
+        (1, 1, False),
+        (1, 2, True),
+        (2, 1, True),
+    ]
+    assert all(int(row[3]) == 0 and row[4] is None for row in rows)
+    assert rows[0][5] == "kept"
+    assert rows[1][5] != ""
+    assert rows[2][5] != ""

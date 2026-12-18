@@ -6,7 +6,9 @@ from datetime import date
 
 from fastapi import APIRouter
 
+from ...websocket.dashboard import dashboard_events
 from ....services import dashboard as services
+from ...schemas import DashboardSettingsIn, StationEnabledIn
 
 router = APIRouter(tags=["dashboard"])
 
@@ -61,6 +63,23 @@ def ui_dashboard_statistics_options() -> dict:
     return services.dashboard_statistics_options()
 
 
+@router.get("/api/ui/dashboard/settings")
+def ui_dashboard_settings() -> dict:
+    """读取看板离线/空闲阈值配置。"""
+    return services.dashboard_settings()
+
+
+@router.put("/api/ui/dashboard/settings")
+def ui_dashboard_settings_update(payload: DashboardSettingsIn) -> dict:
+    """保存看板离线/空闲阈值配置。"""
+    result = services.update_dashboard_settings(
+        payload.heartbeat_timeout_seconds,
+        payload.idle_threshold_seconds,
+    )
+    dashboard_events.notify("devices")
+    return result
+
+
 @router.get("/api/ui/stations/{device_id}/{station_no}")
 def ui_station_summary(device_id: str, station_no: int) -> dict | None:
     """按设备工位读取 station_summary 汇总。"""
@@ -73,6 +92,18 @@ def ui_device_status(device_id: str, station_no: int) -> dict:
     return services.device_status(device_id, station_no)
 
 
+@router.patch("/api/ui/stations/{device_id}/{station_no}/enabled")
+def ui_set_station_enabled(
+    device_id: str,
+    station_no: int,
+    payload: StationEnabledIn,
+) -> dict:
+    """启用或禁用物理工位。"""
+    result = services.set_station_enabled(device_id, station_no, payload.enabled)
+    dashboard_events.notify("devices")
+    return result
+
+
 @router.get("/api/ui/stations/{device_id}/{station_no}/barcodes")
 def ui_station_barcode_cards(device_id: str, station_no: int) -> list[dict]:
     """按设备工位读取最新工件所在载具的条码卡片。"""
@@ -80,6 +111,16 @@ def ui_station_barcode_cards(device_id: str, station_no: int) -> list[dict]:
 
 
 @router.get("/api/ui/stations/{device_id}/{station_no}/fail-details")
-def ui_station_fail_details(device_id: str, station_no: int, limit: int = 50) -> list[dict]:
-    """按设备工位读取失败项明细。"""
-    return services.station_fail_details(device_id, station_no, limit=limit)
+def ui_station_fail_details(
+    device_id: str,
+    station_no: int,
+    limit: int = 50,
+    process_code: str | None = None,
+) -> list[dict]:
+    """按设备工位读取选中工艺今日的失败项明细。"""
+    return services.station_fail_details(
+        device_id,
+        station_no,
+        limit=limit,
+        process_code=process_code,
+    )

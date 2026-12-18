@@ -1,5 +1,6 @@
 /** 通用格式化与安全转义。 */
 const STATUS_TONES = {
+  在线: "online",
   空闲: "idle",
   测试中: "testing",
   通过: "pass",

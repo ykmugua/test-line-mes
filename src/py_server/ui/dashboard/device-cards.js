@@ -5,29 +5,116 @@ import { disposeChart, renderDeviceMetricsChart } from "./charts.js";
 
 const VIEWS = ["监控", "统计", "失败详情", "设备控制"];
 const STORAGE_KEY = "mes_dashboard_card_views";
+const ENDED_STATUSES = new Set(["pass", "fail", "cancel"]);
+const SLOT_STATUSES = new Set(["idle", "testing", "pass", "fail", "cancel"]);
 
 function stationKey(device) {
   return `${String(device?.device_id || "")}::${Number(device?.station_no || 1)}`;
 }
 
+function failureKey(device) {
+  return `${String(device?.process_code || "")}::${stationKey(device)}`;
+}
+
+function barcodeSlotsFor(device) {
+  const unitCount = Math.max(1, Number(device?.fixture_unit_count) || 1);
+  const cards = Array.isArray(device?.barcode_cards) ? device.barcode_cards : [];
+  return Array.isArray(device?.barcode_slots) && device.barcode_slots.length
+    ? device.barcode_slots
+    : Array.from({ length: unitCount }, (_, index) => ({
+        unit_no: index + 1,
+        barcode: cards[index]?.barcode || "",
+        traycode: cards[index]?.traycode || "",
+        tray_slot: cards[index]?.tray_slot || "",
+        test_status: cards[index]?.test_status || "idle",
+        test_time: cards[index]?.test_time || "",
+      }));
+}
+
+function epochMs(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function slotDurationSeconds(slot, nowMs, idleBaselineMs) {
+  const status = String(slot?.test_status || "idle");
+  const startedAt = epochMs(slot?.started_at_ms);
+  const endedAt = epochMs(slot?.ended_at_ms);
+  if (status === "testing") {
+    return startedAt === null ? 0 : (nowMs - startedAt) / 1000;
+  }
+  if (ENDED_STATUSES.has(status)) {
+    return startedAt === null || endedAt === null ? 0 : (endedAt - startedAt) / 1000;
+  }
+  const lastEndedAt = epochMs(slot?.last_ended_at_ms);
+  const baseline = lastEndedAt ?? idleBaselineMs;
+  return baseline === null ? 0 : (nowMs - baseline) / 1000;
+}
+
+// 在线/离线不显示心跳提示，仅禁用工位保留提示文案。
 const STATUS_HINTS = {
-  空闲: "等待测试",
-  测试中: "测试进行中",
-  通过: "最近一次测试通过",
-  失败: "最近一次测试失败",
-  离线: "心跳超时",
+  在线: "",
+  离线: "",
+  禁用: "工位已禁用",
 };
 
 export class DeviceCardsView {
-  constructor(container, { onReorder } = {}) {
+  constructor(container, { onReorder, onToggleStation } = {}) {
     this.container = container;
     this.onReorder = onReorder;
+    this.onToggleStation = onToggleStation;
     this.devices = [];
     this.cards = new Map();
     this.failureCache = new Map();
     this.views = this._loadViews();
     this.dragging = false;
     this.draggedId = null;
+    this.serverClockOffsetMs = 0;
+    this.idleBaselineMs = null;
+    this.timerId = window.setInterval(() => this._refreshSlotTimers(), 1000);
+  }
+
+  setServerClock(generatedAtMs, resetIdleBaseline = false) {
+    const serverNow = epochMs(generatedAtMs);
+    if (serverNow !== null) {
+      this.serverClockOffsetMs = serverNow - Date.now();
+      if (resetIdleBaseline || this.idleBaselineMs === null) {
+        this.idleBaselineMs = serverNow;
+      }
+    } else if (resetIdleBaseline || this.idleBaselineMs === null) {
+      this.idleBaselineMs = Date.now() + this.serverClockOffsetMs;
+    }
+    this._refreshSlotTimers();
+  }
+
+  _serverNowMs() {
+    return Date.now() + this.serverClockOffsetMs;
+  }
+
+  _slotDurationValue(slot) {
+    const seconds = slotDurationSeconds(slot, this._serverNowMs(), this.idleBaselineMs);
+    return formatDuration(seconds);
+  }
+
+  _slotDurationText(slot) {
+    return `测试时间 ${this._slotDurationValue(slot)}`;
+  }
+
+  _refreshSlotTimers() {
+    for (const card of this.cards.values()) {
+      const slotsByUnit = new Map(
+        barcodeSlotsFor(card.device).map((slot) => [Number(slot.unit_no || 1), slot]),
+      );
+      card.root.querySelectorAll(".barcode-slot").forEach((node) => {
+        const slot = slotsByUnit.get(Number(node.dataset.unitNo || 1));
+        const target = node.querySelector('[data-role="slot-duration"]');
+        if (!slot || !target) return;
+        const value = target.querySelector(".barcode-slot__duration");
+        if (value) value.textContent = this._slotDurationValue(slot);
+        else target.textContent = this._slotDurationText(slot);
+      });
+    }
   }
 
   get isDragging() {
@@ -55,6 +142,7 @@ export class DeviceCardsView {
         const card = this.cards.get(stationKey(device));
         if (card) this._updateCard(card, device);
       }
+      this._refreshSlotTimers();
       return;
     }
     if (!this.devices.length) {
@@ -81,6 +169,7 @@ export class DeviceCardsView {
       this._updateCard(card, device);
       this.container.appendChild(card.root);
     }
+    this._refreshSlotTimers();
   }
 
   _createCard(device) {
@@ -102,7 +191,10 @@ export class DeviceCardsView {
             </div>
           </div>
         </div>
-        <span class="status-badge"></span>
+        <div class="device-card__actions">
+          <button class="station-toggle" type="button" data-role="station-toggle" aria-label="切换工位状态"></button>
+          <span class="status-badge"></span>
+        </div>
       </div>
       <div class="device-card__statusline">
         <span class="device-card__timer"></span>
@@ -127,6 +219,8 @@ export class DeviceCardsView {
         step: root.querySelector(".step-chip"),
         id: root.querySelector(".device-card__id"),
         badge: root.querySelector(".status-badge"),
+        stationToggle: root.querySelector("[data-role=station-toggle]"),
+        statusline: root.querySelector(".device-card__statusline"),
         timer: root.querySelector(".device-card__timer"),
         hint: root.querySelector(".device-card__hint"),
         body: root.querySelector(".device-card__body"),
@@ -135,6 +229,18 @@ export class DeviceCardsView {
     };
     card.refs.viewButtons.forEach((button) => {
       button.addEventListener("click", () => this._setView(card, button.dataset.view));
+    });
+    card.refs.stationToggle?.addEventListener("click", async () => {
+      if (card.stationToggleBusy) return;
+      const enabled = card.device?.enabled !== false;
+      card.stationToggleBusy = true;
+      card.refs.stationToggle.disabled = true;
+      try {
+        await this.onToggleStation?.(card.device.device_id, Number(card.device.station_no || 1), !enabled);
+      } finally {
+        card.stationToggleBusy = false;
+        card.refs.stationToggle.disabled = false;
+      }
     });
     root.draggable = true;
     root.addEventListener("dragstart", (event) => this._onDragStart(event, card));
@@ -208,8 +314,9 @@ export class DeviceCardsView {
 
   _updateCard(card, device) {
     card.device = device;
-    const status = String(device.status || "空闲");
+    const status = String(device.status || "离线");
     const tone = statusTone(status);
+    card.root.dataset.status = tone;
     const name = device.name || device.device_id || "未命名设备";
     card.refs.name.textContent = `${name} · 工位 ${Number(device.station_no || 1)}`;
     card.refs.name.title = device.fixture_models?.length
@@ -222,10 +329,18 @@ export class DeviceCardsView {
     card.refs.badge.textContent = status;
     card.refs.badge.className = `status-badge status-${tone}`;
     card.refs.dot.className = `device-card__dot status-${tone}`;
-    card.refs.timer.textContent = device.show_timer && device.elapsed !== null && device.elapsed !== undefined
-      ? formatDuration(device.elapsed)
-      : "";
-    card.refs.hint.textContent = STATUS_HINTS[status] || "";
+    card.refs.timer.textContent = "";
+    const hint = STATUS_HINTS[status] || "";
+    card.refs.hint.textContent = hint;
+    card.refs.hint.title = device.last_seen_at ? `最近心跳：${device.last_seen_at}` : "";
+    if (card.refs.statusline) card.refs.statusline.hidden = !hint;
+    const stationEnabled = device.enabled !== false;
+    if (card.refs.stationToggle) {
+      card.refs.stationToggle.textContent = stationEnabled ? "禁用" : "启用";
+      card.refs.stationToggle.dataset.enabled = String(stationEnabled);
+      card.refs.stationToggle.title = stationEnabled ? "点击禁用该工位" : "点击启用该工位";
+      card.refs.stationToggle.setAttribute("aria-label", stationEnabled ? "禁用该工位" : "启用该工位");
+    }
     this._renderViewButtons(card);
 
     const signature = this._bodySignature(device, card.view);
@@ -237,7 +352,10 @@ export class DeviceCardsView {
 
   _bodySignature(device, view) {
     if (view === "监控") {
-      return JSON.stringify({ status: device.status || "", cards: device.barcode_cards || [] });
+      return JSON.stringify({
+        unitCount: device.fixture_unit_count || 1,
+        slots: device.barcode_slots || device.barcode_cards || [],
+      });
     }
     if (view === "统计") {
       return JSON.stringify(device.metrics || {});
@@ -245,7 +363,7 @@ export class DeviceCardsView {
     if (view === "设备控制") {
       return "control";
     }
-    return "failure";
+    return `failure:${String(device.process_code || "")}`;
   }
 
   _clearBody(card) {
@@ -265,28 +383,29 @@ export class DeviceCardsView {
   }
 
   _renderMonitorBody(card, device) {
-    const cards = Array.isArray(device.barcode_cards) ? device.barcode_cards : [];
-    if (!cards.length) {
-      const message = device.status === "离线"
-        ? "设备离线，暂无最近工件"
-        : "暂无在制工件";
-      card.refs.body.innerHTML = `<div class="empty-state compact">${message}</div>`;
-      return;
-    }
+    const slots = barcodeSlotsFor(device);
+    const statusLabels = { idle: "空闲", testing: "测试中", pass: "通过", fail: "失败", cancel: "取消" };
     card.refs.body.innerHTML = `
-      <div class="barcode-grid">
-        ${cards.map((item) => `
-          <div class="barcode-card">
-            <div class="barcode-card__head">
-              <span class="barcode-card__slot">${item.tray_slot ? `仓位 ${escapeHtml(item.tray_slot)}` : "在制工件"}</span>
-              ${item.board_status ? `<span class="mini-badge">${escapeHtml(item.board_status)}</span>` : ""}
+      <div class="barcode-slot-list">
+        ${slots.map((slot) => {
+          const barcode = String(slot.barcode || "");
+          const statusKey = SLOT_STATUSES.has(slot.test_status) ? slot.test_status : "idle";
+          const statusLabel = statusLabels[statusKey];
+          const titleParts = [
+            barcode ? `条码 ${barcode}` : "暂无条码",
+            slot.traycode && slot.traycode !== "/" ? `载具 ${slot.traycode}` : "",
+            slot.tray_slot ? `仓位 ${slot.tray_slot}` : "",
+          ].filter(Boolean);
+          return `
+          <div class="barcode-slot ${barcode ? "" : "is-empty"}" data-unit-no="${Number(slot.unit_no || 1)}" data-test-status="${statusKey}" title="${escapeHtml(titleParts.join(" · "))}">
+            <div class="barcode-slot__head">
+              <span class="barcode-slot__unit">单元 ${Number(slot.unit_no || 1)}</span>
+              <span class="barcode-slot__status status-${statusKey}">${statusLabel}</span>
             </div>
-            <div class="barcode-card__code">${escapeHtml(item.barcode || "")}</div>
-            <div class="barcode-card__meta">
-              <span>载具 ${escapeHtml(item.traycode || "/")}</span>
-              <span>工序 ${escapeHtml(item.current_step || "/")}</span>
-            </div>
-          </div>`).join("")}
+            <div class="barcode-slot__code">${barcode ? escapeHtml(barcode) : "—"}</div>
+            <div class="barcode-slot__time" data-role="slot-duration"><span class="barcode-slot__time-label">测试时间</span><span class="barcode-slot__duration">${escapeHtml(this._slotDurationValue({ ...slot, test_status: statusKey }))}</span></div>
+          </div>`;
+        }).join("")}
       </div>`;
   }
 
@@ -309,7 +428,8 @@ export class DeviceCardsView {
   _renderFailureBody(card, device) {
     const deviceId = String(device.device_id || "");
     const stationNo = Number(device.station_no || 1);
-    const key = stationKey(device);
+    const processCode = String(device.process_code || "");
+    const key = failureKey(device);
     if (this.failureCache.has(key)) {
       this._renderFailureList(card, device, this.failureCache.get(key));
       return;
@@ -317,7 +437,10 @@ export class DeviceCardsView {
     if (card.failureLoading) return;
     card.refs.body.innerHTML = '<div class="empty-state compact">正在加载失败记录...</div>';
     card.failureLoading = true;
-    api.get(`/api/ui/stations/${encodeURIComponent(deviceId)}/${stationNo}/fail-details`, { limit: 20 })
+    api.get(`/api/ui/stations/${encodeURIComponent(deviceId)}/${stationNo}/fail-details`, {
+      limit: 20,
+      process_code: processCode,
+    })
       .then((rows) => {
         this.failureCache.set(key, rows || []);
         if (card.view === "失败详情") this._renderFailureList(card, card.device, rows || []);
@@ -332,29 +455,29 @@ export class DeviceCardsView {
 
   _renderFailureList(card, device, rows) {
     if (!rows.length) {
-      card.refs.body.innerHTML = '<div class="empty-state compact">暂无失败记录</div>';
+      card.refs.body.innerHTML = '<div class="empty-state compact">今日暂无失败记录</div>';
       return;
     }
     card.refs.body.innerHTML = `
       <div class="failure-list">
-        <div class="failure-list__head">
-          <span>最近 ${rows.length} 条</span>
-          <button type="button" class="text-btn" data-role="refresh-failures">刷新</button>
-        </div>
-        <div class="failure-list__scroll">
-          ${rows.map((row) => `
-            <div class="failure-item">
-              <div class="failure-item__barcode">${escapeHtml(row.barcode || "")}</div>
-              <div class="failure-item__item">${escapeHtml(row.test_item || "")}</div>
-              <div class="failure-item__time">${escapeHtml(row.failed_at || "")}</div>
-            </div>`).join("")}
+        <div class="failure-table" role="table" aria-label="今日失败明细">
+          <div class="failure-table__head" role="row">
+            <span role="columnheader">条码</span>
+            <span role="columnheader">失败步骤</span>
+          </div>
+          <div class="failure-table__scroll" role="rowgroup">
+            ${rows.map((row) => {
+              const barcode = String(row.barcode || "");
+              const step = String(row.failed_step || row.test_step || row.test_item || "");
+              return `
+              <div class="failure-table__row" role="row">
+                <span class="failure-table__barcode" role="cell" title="${escapeHtml(barcode)}">${escapeHtml(barcode || "—")}</span>
+                <span class="failure-table__step" role="cell" title="${escapeHtml(step)}">${escapeHtml(step || "—")}</span>
+              </div>`;
+            }).join("")}
+          </div>
         </div>
       </div>`;
-    card.refs.body.querySelector('[data-role="refresh-failures"]')?.addEventListener("click", () => {
-      this.failureCache.delete(stationKey(device));
-      card.bodySignature = null;
-      this._renderFailureBody(card, card.device);
-    });
   }
 
   _renderControlBody(card) {
@@ -381,6 +504,10 @@ export class DeviceCardsView {
   }
 
   dispose() {
+    if (this.timerId !== null) {
+      window.clearInterval(this.timerId);
+      this.timerId = null;
+    }
     this._disposeAllCards();
     this.container.replaceChildren();
   }

@@ -9,7 +9,7 @@ from ..constants import is_missing_traycode
 from ..domain.interlock.policy import InterlockPolicy, InterlockReason
 from ..domain.trust.verdict import TrustVerdict
 from ..domain.workpiece.model import Workpiece
-from ..repositories import workpiece_checkin_repo
+from ..repositories import device_station_repo, fixture_testunit_repo, workpiece_checkin_repo
 from ..repositories.base import Conn, with_read_conn, with_read_conn
 
 
@@ -21,6 +21,7 @@ class CheckInRequest:
     devicecode: str
     stationunit: str
     fixturecode: str
+    fixtureunit: str
     traycode: str
 
 
@@ -142,9 +143,16 @@ def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckI
     device = workpiece_checkin_repo.find_device(mes_conn, request.devicecode)
     if device is None:
         return _reject(f"当前设备 {request.devicecode} 未注册")
+    if not bool(device.get("enabled")):
+        return _reject(f"当前设备 {request.devicecode} 已禁用")
     station_count = max(1, int(device.get("station_count") or 1))
     if station_no > station_count:
         return _reject(f"工位 {station_no} 超出设备 {request.devicecode} 的工位数 {station_count}")
+    station_state = device_station_repo.get_station_state(request.devicecode, station_no, conn=mes_conn)
+    if station_state is None:
+        return _reject(f"当前设备 {request.devicecode} 工位 {station_no} 不存在")
+    if not station_state["enabled"]:
+        return _reject(f"设备 {request.devicecode} 工位 {station_no} 已禁用")
     device_model = str(device.get("device_model") or "")
     if not device_model:
         return _reject(f"当前设备 {request.devicecode} 缺少设备型号配置")
@@ -160,23 +168,55 @@ def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckI
         return _reject(
             f"工艺 {processcode} 工序 {stepon} 未给设备型号 {device_model} 的工位 {station_no} 配置治具"
         )
-    assigned_fixture_model = str(assignment.get("needle_bed_model") or "").strip()
+    assigned_fixture_model = str(assignment.get("fixture_model") or "").strip()
     if assigned_fixture_model:
         if request.fixturecode == constants.MISSING_VALUE:
             return _reject(f"当前设备工位要求治具型号 {assigned_fixture_model}，不能上报空治具")
-        needle_bed = workpiece_checkin_repo.find_needle_bed(mes_conn, request.fixturecode)
-        if needle_bed is None:
+        fixture = workpiece_checkin_repo.find_fixture(mes_conn, request.fixturecode)
+        if fixture is None:
             return _reject(f"当前治具 {request.fixturecode} 未注册")
-        needle_bed_model = str(needle_bed.get("needle_bed_model") or "")
-        if not needle_bed_model:
+        fixture_model = str(fixture.get("fixture_model") or "")
+        if not fixture_model:
             return _reject(f"当前治具 {request.fixturecode} 缺少治具型号配置")
-        if needle_bed_model != assigned_fixture_model:
+        if fixture_model != assigned_fixture_model:
             return _reject(
-                f"当前治具 {request.fixturecode} 的型号为 {needle_bed_model}，"
+                f"当前治具 {request.fixturecode} 的型号为 {fixture_model}，"
                 f"与设备工位要求的型号 {assigned_fixture_model} 不匹配"
+            )
+        if not bool(fixture.get("enabled")):
+            return _reject(f"当前治具 {request.fixturecode} 已禁用")
+        raw_fixture_unit = str(request.fixtureunit or "").strip()
+        if not raw_fixture_unit or raw_fixture_unit == constants.MISSING_VALUE:
+            return _reject("当前设备工位要求治具测试单元，fixtureunit 不能为 /")
+        try:
+            fixture_unit_no = int(raw_fixture_unit)
+        except (TypeError, ValueError):
+            return _reject(f"治具测试单元号 {request.fixtureunit} 不合法")
+        if fixture_unit_no <= 0:
+            return _reject(f"治具测试单元号 {request.fixtureunit} 必须为正整数")
+        unit_count = max(1, int(fixture.get("unit_count") or 1))
+        if fixture_unit_no > unit_count:
+            return _reject(
+                f"治具测试单元 {fixture_unit_no} 超出当前治具 {request.fixturecode} 的单元数 {unit_count}"
+            )
+        unit_state = fixture_testunit_repo.get_fixture_testunit_state(
+            request.fixturecode,
+            fixture_unit_no,
+            conn=mes_conn,
+        )
+        if unit_state is None:
+            return _reject(f"当前治具 {request.fixturecode} 测试单元 {fixture_unit_no} 不存在")
+        if not unit_state["testunit_enabled"]:
+            return _reject(f"当前治具 {request.fixturecode} 测试单元 {fixture_unit_no} 已禁用")
+        if unit_state["usage_limit_reached"]:
+            return _reject(
+                f"当前治具 {request.fixturecode} 测试单元 {fixture_unit_no} 已达到使用次数上限"
+                f"（{unit_state['usage_count']}/{unit_state['max_usage_count']}）"
             )
     elif request.fixturecode != constants.MISSING_VALUE:
         return _reject(f"设备型号 {device_model} 工位 {station_no} 未配置治具，治具码必须为 /")
+    elif str(request.fixtureunit or "").strip() != constants.MISSING_VALUE:
+        return _reject(f"设备型号 {device_model} 工位 {station_no} 未配置治具，fixtureunit 必须为 /")
 
     if resource["tray_model_set"]:
         tray = workpiece_checkin_repo.find_tray(mes_conn, request.traycode)

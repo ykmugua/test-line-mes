@@ -279,6 +279,8 @@ flowchart TD
 - 响应码：`"200"` 成功，`"400"` 业务失败；`message` 返回具体原因。
 - 请求体字段顺序与示例文件 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。
 - 服务端写入 `test_records` 与 `test_record_details`，并更新流转总览、当前在制和流转事件。
+- 本接口只写入测试报告、测试履历、工序流转和统计，不修改看板工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；看板监控状态由 `/api/device/test-start` 和 `/api/device/test-end` 控制。
+- 每次成功写入一条新的整单报告时，服务端对报告对应的 `fixture_id + fixture_unit_no` 增加 1 次使用次数；`PASS`/`FAIL` 都计入，一条整单报告只计 1 次，不按 `details` 条数计，重复幂等上传不增加。
 - 服务端按设备编号校验 `stationunit` 不超过设备 `station_count`；按当前工序的设备型号 + 工位号查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`，未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
 - 上传协议不携带 `traycode`，测试报告不保存载具字段。
 

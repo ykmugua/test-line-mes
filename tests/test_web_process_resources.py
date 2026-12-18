@@ -3,6 +3,44 @@
 from __future__ import annotations
 
 
+def _device_station_rows(device_code: str) -> list[tuple[int, bool]]:
+    from sqlalchemy import select
+
+    from py_server import engine as eg
+    from py_server.repositories.base import with_read_conn
+
+    with with_read_conn() as conn:
+        rows = conn.execute(
+            select(
+                eg.device_station_states.c.station_no,
+                eg.device_station_states.c.enabled,
+            )
+            .join(eg.devices, eg.devices.c.id == eg.device_station_states.c.device_id)
+            .where(eg.devices.c.device_code == device_code)
+            .order_by(eg.device_station_states.c.station_no)
+        ).fetchall()
+    return [(int(row[0]), bool(row[1])) for row in rows]
+
+
+def _fixture_testunit_rows(fixture_code: str) -> list[tuple[int, bool]]:
+    from sqlalchemy import select
+
+    from py_server import engine as eg
+    from py_server.repositories.base import with_read_conn
+
+    with with_read_conn() as conn:
+        rows = conn.execute(
+            select(
+                eg.fixture_testunit_states.c.fixture_unit_no,
+                eg.fixture_testunit_states.c.enabled,
+            )
+            .join(eg.fixtures, eg.fixtures.c.id == eg.fixture_testunit_states.c.fixture_id)
+            .where(eg.fixtures.c.fixture_code == fixture_code)
+            .order_by(eg.fixture_testunit_states.c.fixture_unit_no)
+        ).fetchall()
+    return [(int(row[0]), bool(row[1])) for row in rows]
+
+
 def test_program_master_save_preserves_versions_and_patch_delete(client):
     created = client.post(
         "/api/ui/programs",
@@ -148,8 +186,8 @@ def test_process_resources_master_roundtrip(client):
             "program_version": "",
             "program_plan_name": "方案A",
             "station_fixtures": [
-                {"device_model": "DM-1", "station_no": 1, "needle_bed_model": "NB-1"},
-                {"device_model": "DM-1", "station_no": 2, "needle_bed_model": "NB-2"},
+                {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-1"},
+                {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-2"},
             ],
             "tray_models": ["TM-1"],
             "remark": "",
@@ -164,11 +202,11 @@ def test_process_resources_master_roundtrip(client):
     resource = next(item for item in master["process_step_resources"] if item["process_code"] == "P1")
     assert resource["program_plan_name"] == "方案A"
     assert resource["station_fixtures"] == [
-        {"device_model": "DM-1", "station_no": 1, "needle_bed_model": "NB-1"},
-        {"device_model": "DM-1", "station_no": 2, "needle_bed_model": "NB-2"},
+        {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-1"},
+        {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-2"},
     ]
     assert "device_models" not in resource
-    assert "needle_bed_models" not in resource
+    assert "fixture_models" not in resource
     assert resource["tray_models"] == "TM-1"
 
     invalid = client.post(
@@ -177,7 +215,7 @@ def test_process_resources_master_roundtrip(client):
             "process_code": "P1",
             "step_no": "S1",
             "station_fixtures": [
-                {"device_model": "DM-1", "station_no": 3, "needle_bed_model": "NB-1"},
+                {"device_model": "DM-1", "station_no": 3, "fixture_model": "NB-1"},
             ],
             "tray_models": ["TM-1"],
             "remark": "",
@@ -185,6 +223,232 @@ def test_process_resources_master_roundtrip(client):
     )
     assert invalid.status_code == 400
     assert "超出该型号最大工位数 2" in invalid.json()["detail"]
+
+def test_device_master_materializes_station_rows_and_persists_toggles(client):
+    saved = client.post(
+        "/api/ui/master/devices",
+        json={"rows": [{
+            "device_id": "D-STATION",
+            "device_name": "工位测试设备",
+            "device_model": "DM-STATION",
+            "station_count": 2,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert saved.status_code == 200, saved.text
+
+    master = client.get("/api/ui/master").json()
+    device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
+    assert device["station_states"] == [
+        {"station_no": 1, "enabled": True},
+        {"station_no": 2, "enabled": True},
+    ]
+    assert _device_station_rows("D-STATION") == [(1, True), (2, True)]
+
+    disabled = client.patch(
+        "/api/ui/stations/D-STATION/2/enabled",
+        json={"enabled": False},
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["enabled"] is False
+    assert disabled.json()["status"] == "禁用"
+
+    master = client.get("/api/ui/master").json()
+    device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
+    assert device["enabled"] is True
+    assert device["station_states"] == [
+        {"station_no": 1, "enabled": True},
+        {"station_no": 2, "enabled": False},
+    ]
+    assert _device_station_rows("D-STATION") == [(1, True), (2, False)]
+
+    device_disabled = client.patch(
+        "/api/ui/master/devices/enabled",
+        json={"record_id": "D-STATION", "enabled": False},
+    )
+    assert device_disabled.status_code == 200, device_disabled.text
+    effective = client.get("/api/ui/stations/D-STATION/1/status")
+    assert effective.status_code == 200, effective.text
+    assert effective.json()["enabled"] is False
+    assert effective.json()["status"] == "禁用"
+
+    master = client.get("/api/ui/master").json()
+    device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
+    assert device["enabled"] is False
+    assert device["station_states"] == [
+        {"station_no": 1, "enabled": True},
+        {"station_no": 2, "enabled": False},
+    ]
+
+    resized = client.post(
+        "/api/ui/master/devices",
+        json={"rows": [{
+            "device_id": "D-STATION",
+            "device_name": "工位测试设备",
+            "device_model": "DM-STATION",
+            "station_count": 3,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert resized.status_code == 200, resized.text
+    master = client.get("/api/ui/master").json()
+    device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
+    assert device["station_states"] == [
+        {"station_no": 1, "enabled": True},
+        {"station_no": 2, "enabled": False},
+        {"station_no": 3, "enabled": True},
+    ]
+    assert _device_station_rows("D-STATION") == [(1, True), (2, False), (3, True)]
+
+    shrunk = client.post(
+        "/api/ui/master/devices",
+        json={"rows": [{
+            "device_id": "D-STATION",
+            "device_name": "工位测试设备",
+            "device_model": "DM-STATION",
+            "station_count": 1,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert shrunk.status_code == 200, shrunk.text
+    assert _device_station_rows("D-STATION") == [(1, True)]
+    master = client.get("/api/ui/master").json()
+    device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
+    assert device["station_states"] == [{"station_no": 1, "enabled": True}]
+
+    regrown = client.post(
+        "/api/ui/master/devices",
+        json={"rows": [{
+            "device_id": "D-STATION",
+            "device_name": "工位测试设备",
+            "device_model": "DM-STATION",
+            "station_count": 2,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert regrown.status_code == 200, regrown.text
+    assert _device_station_rows("D-STATION") == [(1, True), (2, True)]
+
+
+def test_fixture_master_materializes_testunit_rows_and_persists_toggles(client):
+    saved = client.post(
+        "/api/ui/master/fixtures",
+        json={"rows": [{
+            "fixture_code": "F-UNIT",
+            "fixture_name": "单元测试治具",
+            "fixture_number": "0001",
+            "fixture_model": "FM-UNIT",
+            "unit_count": 2,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert saved.status_code == 200, saved.text
+
+    master = client.get("/api/ui/master").json()
+    fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
+    assert fixture["testunit_states"] == [
+        {
+            "fixture_unit_no": 1,
+            "enabled": True,
+            "usage_count": 0,
+            "max_usage_count": None,
+            "usage_limit_reached": False,
+        },
+        {
+            "fixture_unit_no": 2,
+            "enabled": True,
+            "usage_count": 0,
+            "max_usage_count": None,
+            "usage_limit_reached": False,
+        },
+    ]
+    assert _fixture_testunit_rows("F-UNIT") == [(1, True), (2, True)]
+
+    disabled = client.patch(
+        "/api/ui/fixtures/F-UNIT/testunits/2/enabled",
+        json={"enabled": False},
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["enabled"] is False
+    assert disabled.json()["testunit_enabled"] is False
+    assert _fixture_testunit_rows("F-UNIT") == [(1, True), (2, False)]
+
+    limited = client.patch(
+        "/api/ui/fixtures/F-UNIT/testunits/2/usage-limit",
+        json={"max_usage_count": 5},
+    )
+    assert limited.status_code == 200, limited.text
+    assert limited.json()["max_usage_count"] == 5
+    assert limited.json()["usage_count"] == 0
+    assert limited.json()["usage_limit_reached"] is False
+
+    from py_server.repositories import fixture_testunit_repo, master_data_repo
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        fixture_row = next(
+            item for item in master_data_repo.list_fixtures(conn)
+            if item["fixture_code"] == "F-UNIT"
+        )
+        fixture_testunit_repo.increment_usage(conn, int(fixture_row["id"]), 2, delta=3)
+
+    master = client.get("/api/ui/master").json()
+    fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
+    unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 2)
+    assert unit2["usage_count"] == 3
+    assert unit2["max_usage_count"] == 5
+    assert unit2["usage_limit_reached"] is False
+
+    shrunk = client.post(
+        "/api/ui/master/fixtures",
+        json={"rows": [{
+            "fixture_code": "F-UNIT",
+            "fixture_name": "单元测试治具",
+            "fixture_number": "0001",
+            "fixture_model": "FM-UNIT",
+            "unit_count": 1,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert shrunk.status_code == 200, shrunk.text
+    assert _fixture_testunit_rows("F-UNIT") == [(1, True)]
+    master = client.get("/api/ui/master").json()
+    fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
+    assert fixture["testunit_states"] == [{
+        "fixture_unit_no": 1,
+        "enabled": True,
+        "usage_count": 0,
+        "max_usage_count": None,
+        "usage_limit_reached": False,
+    }]
+
+    regrown = client.post(
+        "/api/ui/master/fixtures",
+        json={"rows": [{
+            "fixture_code": "F-UNIT",
+            "fixture_name": "单元测试治具",
+            "fixture_number": "0001",
+            "fixture_model": "FM-UNIT",
+            "unit_count": 3,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert regrown.status_code == 200, regrown.text
+    assert _fixture_testunit_rows("F-UNIT") == [(1, True), (2, True), (3, True)]
+    master = client.get("/api/ui/master").json()
+    fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
+    unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 2)
+    assert unit2["usage_count"] == 0
+    assert unit2["max_usage_count"] is None
+    assert unit2["usage_limit_reached"] is False
+
 
 def test_master_enabled_patch_updates_all_resource_types(client):
     resources = {
@@ -200,13 +464,13 @@ def test_master_enabled_patch_updates_all_resource_types(client):
             "device_id",
             {"device_id": "D-TOGGLE", "device_name": "切换设备", "device_model": "DM", "enabled": True, "remark": ""},
         ),
-        "needle_beds": (
-            "needle_bed_code",
+        "fixtures": (
+            "fixture_code",
             {
-                "needle_bed_code": "NB-TOGGLE",
-                "needle_bed_name": "切换针床",
-                "needle_bed_number": "1",
-                "needle_bed_model": "NBM",
+                "fixture_code": "F-TOGGLE",
+                "fixture_name": "切换治具",
+                "fixture_number": "1",
+                "fixture_model": "NBM",
                 "unit_count": 1,
                 "enabled": True,
                 "remark": "",
@@ -315,8 +579,72 @@ def test_process_resources_ui_configures_station_fixtures_and_device_station_cou
     assert "data-add-station-fixture" in processes_js
     assert "data-station-field" in processes_js
     assert "station_fixtures" in processes_js
-    assert 'needle_bed_model: ""' in processes_js
+    assert "nextStationFixture" in processes_js
+    assert "deviceOptions[0]" not in processes_js
+    assert "datalist" not in processes_js
+    assert 'max="${limit}"' in processes_js
+    assert "validateStationFixtures(draft.station_fixtures, stationCounts)" in processes_js
+    assert "stationNo > limit" in processes_js
+    assert "超出最大工位数" in processes_js
+    assert 'fixture_model: ""' in processes_js
     assert "validateStationFixtures" in processes_js
     assert "parseStationFixtures" in shared_js
     assert ".station-fixture-editor" in css
     assert ".station-fixture-row" in css
+
+
+def test_process_resources_device_list_opens_station_manager_modal(client):
+    simple_js = client.get("/ui/process-resources/simple-views.js").text
+    store_js = client.get("/ui/process-resources/resource-store.js").text
+    css = client.get("/ui/process-resources/process-resources.css").text
+
+    assert simple_js.index('label: "设备状态"') < simple_js.index('label: "工位数"') < simple_js.index('label: "启用工位数"') < simple_js.index('label: "工位设置"')
+    assert 'type: "enabled-count"' in simple_js
+    assert 'type: "stations"' in simple_js
+    assert "resourceEffectiveEnabled" in simple_js
+    assert "resourceEffectiveEnabledCount" in simple_js
+    assert "_toggleAggregateEnabled" in simple_js
+    assert "data-derived-enabled-count" in simple_js
+    assert "data-station-manager" in simple_js
+    assert "data-station-modal-toggle" in simple_js
+    assert "data-station-modal-done" in simple_js
+    assert "unit-switch" in simple_js
+    assert "_openStationManager" in simple_js
+    assert "_toggleStationInModal" in simple_js
+    assert "renderStationToggles" not in simple_js
+    assert "data-station-toggle" not in simple_js
+    assert "设备当前已停用。请先在设备列表中启用设备，再设置工位。" in simple_js
+    assert "setStationEnabled" in store_js
+    assert "/api/ui/stations/${encodeURIComponent(deviceId)}/${encodeURIComponent(stationNo)}/enabled" in store_js
+    assert ".resource-unit-manage-btn" in css
+    assert ".unit-manager-modal" in css
+    assert ".unit-manager-grid" in css
+    assert ".unit-switch" in css
+    assert ".device-table" in css
+    assert ".fixture-table" in css
+    assert 'key: "fixtures"' in simple_js
+    assert simple_js.index('label: "治具状态"') < simple_js.index('label: "测试单元数"') < simple_js.index('label: "启用单元数"') < simple_js.index('label: "最高使用率"') < simple_js.index('label: "测试单元设置"')
+    assert 'type: "testunits"' in simple_js
+    assert "fixtureHighestUsageState" in simple_js
+    assert "fixtureHighestUsageText" in simple_js
+    assert '${state.max_usage_count === null ? "不限" : state.max_usage_count}' in simple_js
+    assert "usage_count * best.max_usage_count" in simple_js
+    assert "data-testunit-manager" in simple_js
+    assert "data-testunit-modal-toggle" in simple_js
+    assert "data-testunit-limit-input" in simple_js
+    assert "data-testunit-reset" in simple_js
+    assert 'label: "最高使用率"' in simple_js
+    assert "resource-usage-value" in simple_js
+    assert "_openFixtureTestunitManager" in simple_js
+    assert "_toggleFixtureTestunit" in simple_js
+    assert "_saveFixtureTestunitUsageLimit" in simple_js
+    assert "_resetFixtureTestunitUsage" in simple_js
+    assert "setFixtureTestunitEnabled" in store_js
+    assert "setFixtureTestunitUsageLimit" in store_js
+    assert "resetFixtureTestunitUsage" in store_js
+    assert "/api/ui/fixtures/${encodeURIComponent(fixtureCode)}/testunits/${encodeURIComponent(fixtureUnitNo)}/enabled" in store_js
+    assert "/api/ui/fixtures/${encodeURIComponent(fixtureCode)}/testunits/${encodeURIComponent(fixtureUnitNo)}/usage-limit" in store_js
+    assert ".unit-manager-limit-input" in css
+    assert ".resource-enabled-count" in css
+    assert ".resource-usage-value" in css
+    assert ".resource-usage-value.is-limit" in css

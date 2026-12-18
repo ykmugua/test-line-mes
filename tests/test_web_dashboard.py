@@ -29,6 +29,13 @@ def test_web_dashboard_page_and_assets_are_served_offline(client, isolated):
     assert 'id="account-button"' in page.text
     assert 'id="stats-detail"' in page.text
     assert 'data-open-detail="products"' in page.text
+    assert 'id="kpi-devices"' not in page.text
+    assert 'id="kpi-online"' not in page.text
+    assert 'id="kpi-total"' not in page.text
+    assert 'id="kpi-pass"' not in page.text
+    assert 'id="kpi-yield"' not in page.text
+    assert 'id="kpi-fail"' not in page.text
+    assert 'class="kpi-grid"' not in page.text
 
     for asset in (
         "/ui/dashboard/dashboard.css",
@@ -89,7 +96,7 @@ def test_dashboard_live_api_and_websocket_initial_snapshot(client, seeded_master
         item for item in body["devices"]
         if item["device_id"] == "TEST-01" and item["process_code"] == "PROC-001" and item["station_no"] == 1
     )
-    assert row["status"] in {"在线", "测试中", "通过", "失败", "空闲", "离线"}
+    assert row["status"] == "在线"
     metrics = row["metrics"]
     assert metrics["total"] == 2
     assert metrics["first_pass"] == 1
@@ -259,8 +266,8 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
         resource = {**row}
         if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
             resource["station_fixtures"] = list(row["station_fixtures"]) + [
-                {"device_model": "DM-T01", "station_no": 1, "needle_bed_model": "NB-A"},
-                {"device_model": "DM-T01", "station_no": 2, "needle_bed_model": "NB-B"},
+                {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-A"},
+                {"device_model": "DM-T01", "station_no": 2, "fixture_model": "NB-B"},
             ]
         resource.pop("station_fixtures_json", None)
         resources.append(resource)
@@ -396,20 +403,277 @@ def test_dashboard_device_manager_uses_process_autosync_and_visibility(client, s
     assert "治具型号" in manager_js
     assert "工位" in manager_js
     assert "可见性" not in manager_js
+    assert "function sortMonitorRows" in manager_js
+    assert "function activeProcessRows" in manager_js
+    assert "numeric: true" in manager_js
+    assert "Number(left?.station_no || 1) - Number(right?.station_no || 1)" in manager_js
+    assert "rows = activeProcessRows(nextRows, processCode)" in manager_js
 
+    assert 'id="open-monitor-settings"' in index_html
+    assert '#open-monitor-settings' in dashboard_js
+    assert "/api/ui/dashboard/settings" in dashboard_js
+    assert "monitor-settings-form" in dashboard_js
+    assert "onToggleStation" in dashboard_js
+    assert "/api/ui/stations/" in dashboard_js
+    assert "/enabled" in dashboard_js
     assert "selectedDeviceRows" in dashboard_js
     assert "station_no" in dashboard_js
     assert "stations:" in dashboard_js
     assert "process_code" in dashboard_js
     assert "/api/ui/dashboard/devices/order" in dashboard_js
-    assert "globalUniqueStations" in dashboard_js
     assert "handleToggleDevice" not in dashboard_js
-    assert "/enabled" not in dashboard_js
     assert 'VIEWS = ["监控", "统计", "失败详情", "设备控制"]' in device_cards_js
     assert "暂无设备控制项" in device_cards_js
     assert "function stationKey" in device_cards_js
     assert "/${stationNo}/fail-details" in device_cards_js
     assert "设备开启" not in device_cards_js
+    assert "station-toggle" in device_cards_js
+    assert "在线" in device_cards_js and "离线" in device_cards_js and "禁用" in device_cards_js
     assert ".dashboard-process-filter" in css
     assert ".view-toolbar__actions" in css
     assert ".manager-visible-toggle.is-visible" in css
+    assert ".station-toggle" in css
+    assert ".status-online" in css
+    assert ".status-cancel" in css
+    assert "#0f766e" in css  # 工位在线
+    assert "#1d4ed8" in css  # 测试中
+    assert "#15803d" in css  # 通过
+    assert "#b91c1c" in css  # 失败
+    assert "#b45309" in css  # 取消
+    assert "#334155" in css  # 工位禁用
+    assert '.barcode-slot[data-test-status="pass"]' in css
+    assert ".monitor-settings-form" in css
+
+def test_station_monitor_slots_follow_fixture_units_and_show_test_status(client, seeded_master):
+    synced = client.post(
+        "/api/ui/dashboard/devices/process",
+        json={"process_code": "PROC-001"},
+    )
+    assert synced.status_code == 200, synced.text
+    beat = client.post(
+        "/api/device/heartbeat",
+        json={"device_id": "TEST-01", "stationunit": 1},
+    )
+    assert beat.status_code == 200, beat.text
+    assert beat.json()["status"] == "在线"
+
+    for unit_no, barcode in ((1, "SLOT-001"), (2, "SLOT-002")):
+        started = client.post(
+            "/api/device/test-start",
+            json={
+                "device_id": "TEST-01",
+                "stationunit": 1,
+                "fixtureunit": unit_no,
+                "barcode": barcode,
+            },
+        )
+        assert started.status_code == 200, started.text
+
+    live = client.get("/api/ui/dashboard/live").json()
+    assert isinstance(live["generated_at_ms"], int)
+    row = next(
+        item for item in live["devices"]
+        if item["process_code"] == "PROC-001"
+        and item["device_id"] == "TEST-01"
+        and item["station_no"] == 1
+    )
+    assert row["status"] == "在线"
+    assert row["fixture_unit_count"] == 2
+    slots = row["barcode_slots"]
+    assert [slot["unit_no"] for slot in slots] == [1, 2]
+    assert [slot["barcode"] for slot in slots] == ["SLOT-001", "SLOT-002"]
+    assert [slot["test_status"] for slot in slots] == ["testing", "testing"]
+    assert all(slot["test_time"] for slot in slots)
+    assert all(slot["started_at"] and isinstance(slot["started_at_ms"], int) for slot in slots)
+    assert all(slot["ended_at_ms"] is None for slot in slots)
+
+    ended = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "TEST-01",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SLOT-001",
+            "result": 1,
+        },
+    )
+    assert ended.status_code == 200, ended.text
+    cancelled = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "TEST-01",
+            "stationunit": 1,
+            "fixtureunit": 2,
+            "barcode": "SLOT-002",
+            "result": -1,
+        },
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+    # /api/v1/test-results 只写报告/统计，不改变监控槽位状态。
+    push_result(client, "SLOT-001", "TEST-01", result="FAIL", stationunit="1")
+    live_after = client.get("/api/ui/dashboard/live").json()
+    row_after = next(
+        item for item in live_after["devices"]
+        if item["process_code"] == "PROC-001"
+        and item["device_id"] == "TEST-01"
+        and item["station_no"] == 1
+    )
+    assert [slot["test_status"] for slot in row_after["barcode_slots"]] == ["pass", "cancel"]
+    assert [slot["barcode"] for slot in row_after["barcode_slots"]] == ["SLOT-001", "SLOT-002"]
+    assert all(slot["started_at"] and slot["ended_at"] for slot in row_after["barcode_slots"])
+    assert all(
+        isinstance(slot["started_at_ms"], int)
+        and isinstance(slot["ended_at_ms"], int)
+        and slot["ended_at_ms"] >= slot["started_at_ms"]
+        for slot in row_after["barcode_slots"]
+    )
+
+
+def test_dashboard_monitor_slot_assets_and_status_labels(client, isolated):
+    card_js = client.get("/ui/dashboard/device-cards.js").text
+    dashboard_js = client.get("/ui/dashboard/dashboard.js").text
+    css = client.get("/ui/dashboard/dashboard.css").text
+
+    assert "fixture_unit_count" in dashboard_js
+    assert "barcode_slots" in dashboard_js
+    assert "enabled" in dashboard_js
+    assert "last_seen_at" in dashboard_js
+    assert "barcode-slot-list" in card_js
+    assert "barcode-slot__status" in card_js
+    assert "barcode-slot__time" in card_js
+    assert "data-role=\"slot-duration\"" in card_js
+    assert "测试时间" in card_js
+    assert "formatDuration" in card_js
+    assert "started_at_ms" in card_js and "last_ended_at_ms" in card_js
+    assert "slotDurationSeconds" in card_js
+    assert "setServerClock" in card_js
+    assert "resetIdleBaseline" in dashboard_js
+    assert "空闲" in card_js and "通过" in card_js and "失败" in card_js and "测试中" in card_js and "取消" in card_js
+    assert "在线" in card_js and "离线" in card_js and "禁用" in card_js
+    assert "station-toggle" in card_js
+    assert ".device-card__body { flex: 0 0 auto; height: 264px; min-height: 264px; overflow: hidden; }" in css
+    assert ".barcode-slot-list" in css
+    assert "height: 100%" in css
+    assert "gap: 4px" in css
+    assert "overflow-y: auto" in css
+    assert "height: 63px" in css
+    assert ".barcode-monitor__empty" not in css
+    assert ".status-online" in css
+    assert ".status-cancel" in css
+
+def test_station_barcode_slots_follow_fixture_unit_count():
+    from py_server import db
+    from py_server.services.dashboard import _build_station_barcode_slots
+
+    now_text = "2026/12/18 12:00:00.000"
+    now_ts = int(db.parse_ts(now_text).timestamp())
+    states = {
+        1: {"barcode": "BC-01", "status": "pass", "started_at": "2026/12/18 11:58:00.000", "ended_at": "2026/12/18 11:59:00.000"},
+        2: {"barcode": "BC-02", "status": "testing", "started_at": "2026/12/18 11:59:30.000", "ended_at": ""},
+        3: {"barcode": "BC-03", "status": "cancel", "started_at": "", "ended_at": "2026/12/18 10:00:00.000"},
+    }
+    slots = _build_station_barcode_slots(
+        states,
+        4,
+        idle_threshold_seconds=300,
+        now_ts=now_ts,
+    )
+    assert len(slots) == 4
+    assert [slot["unit_no"] for slot in slots] == [1, 2, 3, 4]
+    assert [slot["barcode"] for slot in slots] == ["BC-01", "BC-02", "", ""]
+    assert [slot["test_status"] for slot in slots] == ["pass", "testing", "idle", "idle"]
+    assert slots[0]["test_time"] == "2026/12/18 11:59:00.000"
+    assert slots[0]["started_at_ms"] < slots[0]["ended_at_ms"]
+    assert slots[1]["test_time"] == "2026/12/18 11:59:30.000"
+    assert slots[1]["ended_at_ms"] is None
+    assert slots[2]["test_status"] == "idle"
+    assert slots[2]["last_ended_at"] == "2026/12/18 10:00:00.000"
+    assert isinstance(slots[2]["last_ended_at_ms"], int)
+    assert slots[3]["test_status"] == "idle"
+    assert slots[3]["last_ended_at_ms"] is None
+
+
+def test_dashboard_threshold_settings_api(client, isolated):
+    defaults = client.get("/api/ui/dashboard/settings")
+    assert defaults.status_code == 200, defaults.text
+    assert defaults.json() == {
+        "heartbeat_timeout_seconds": 90,
+        "idle_threshold_seconds": 300,
+    }
+    updated = client.put(
+        "/api/ui/dashboard/settings",
+        json={"heartbeat_timeout_seconds": 30, "idle_threshold_seconds": 60},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json() == {
+        "heartbeat_timeout_seconds": 30,
+        "idle_threshold_seconds": 60,
+    }
+    assert client.get("/api/ui/dashboard/settings").json() == updated.json()
+
+
+def test_dashboard_card_views_assets(client, isolated):
+    card_js = client.get("/ui/dashboard/device-cards.js").text
+    charts_js = client.get("/ui/dashboard/charts.js").text
+    css = client.get("/ui/dashboard/dashboard.css").text
+
+    assert "今日测试" in card_js and "一次通过" in card_js
+    assert "复测通过" in card_js and "今日失败" in card_js
+    assert "条码" in card_js and "失败步骤" in card_js
+    assert "failure-table__barcode" in card_js
+    assert "failure-table__step" in card_js
+    assert "今日暂无失败记录" in card_js
+    assert 'type: "pie"' in charts_js
+    assert "今日暂无测试数据" in charts_js
+    assert ".metric-mini-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }" in css
+    assert ".failure-table__scroll" in css
+
+
+def test_dashboard_card_stats_and_failure_details_are_process_today_scoped(client, seeded_master):
+    """设备卡片统计与失败详情按选中工艺的今日数据聚合。"""
+    from sqlalchemy import text
+
+    from py_server.repositories.base import with_conn
+
+    for code in ("PROC-001", "PROC-002"):
+        synced = client.post("/api/ui/dashboard/devices/process", json={"process_code": code})
+        assert synced.status_code == 200, synced.text
+
+    push_result(client, "SCOPE-P1-FAIL", "TEST-01", product="P-1001", result="FAIL", is_final_report=True, test_item="电压")
+    push_result(client, "SCOPE-P1-PASS", "TEST-01", product="P-1001", result="PASS", is_final_report=True, test_item="温度")
+    push_result(client, "SCOPE-P2-PASS", "TEST-01", product="P-1002", result="PASS", is_final_report=True, test_item="温度")
+
+    live = client.get("/api/ui/dashboard/live").json()
+    metrics = {
+        row["process_code"]: row["metrics"]
+        for row in live["devices"]
+        if row["device_id"] == "TEST-01" and row["station_no"] == 1
+    }
+    assert metrics["PROC-001"]["total"] == 2
+    assert metrics["PROC-001"]["first_pass"] == 1
+    assert metrics["PROC-001"]["retest_pass"] == 0
+    assert metrics["PROC-001"]["fail"] == 1
+    assert metrics["PROC-002"]["total"] == 1
+    assert metrics["PROC-002"]["first_pass"] == 1
+    assert metrics["PROC-002"]["fail"] == 0
+
+    p1 = client.get(
+        "/api/ui/stations/TEST-01/1/fail-details",
+        params={"process_code": "PROC-001"},
+    ).json()
+    assert [(row["barcode"], row["failed_step"]) for row in p1] == [("SCOPE-P1-FAIL", "电压")]
+    p2 = client.get(
+        "/api/ui/stations/TEST-01/1/fail-details",
+        params={"process_code": "PROC-002"},
+    ).json()
+    assert p2 == []
+
+    with with_conn() as conn:
+        conn.execute(
+            text("UPDATE test_records SET create_time = '2020/01/01 08:00:00.000' WHERE barcode = 'SCOPE-P1-FAIL'")
+        )
+    assert client.get(
+        "/api/ui/stations/TEST-01/1/fail-details",
+        params={"process_code": "PROC-001"},
+    ).json() == []

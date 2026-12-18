@@ -6,10 +6,16 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from ....repositories import master_data_repo
+from ....repositories import fixture_testunit_repo, master_data_repo
 from ....repositories.base import with_conn
 from ...websocket.dashboard import dashboard_events
-from ...schemas import MasterDataIn, MasterEnabledPatch, ProgramVersionPatch
+from ...schemas import (
+    FixtureTestUnitEnabledIn,
+    FixtureTestUnitUsageLimitIn,
+    MasterDataIn,
+    MasterEnabledPatch,
+    ProgramVersionPatch,
+)
 
 router = APIRouter(tags=["master_data"])
 
@@ -73,6 +79,80 @@ def update_master_enabled(key: str, payload: MasterEnabledPatch) -> dict:
     return {"key": key, "record_id": payload.record_id, "enabled": result}
 
 
+@router.patch("/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/enabled")
+def update_fixture_testunit_enabled(
+    fixture_code: str,
+    fixture_unit_no: int,
+    payload: FixtureTestUnitEnabledIn,
+) -> dict:
+    """启用或禁用治具的单个测试单元。"""
+    try:
+        with with_conn() as conn:
+            result = fixture_testunit_repo.set_fixture_testunit_enabled(
+                fixture_code,
+                fixture_unit_no,
+                payload.enabled,
+                conn=conn,
+            )
+    except ValueError as exc:
+        from ....services.common import ValidationError
+
+        raise ValidationError(str(exc)) from exc
+    if result is None:
+        from ....services.common import NotFoundError
+
+        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no} 不存在")
+    dashboard_events.notify("devices")
+    return result
+
+
+@router.patch("/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage-limit")
+def update_fixture_testunit_usage_limit(
+    fixture_code: str,
+    fixture_unit_no: int,
+    payload: FixtureTestUnitUsageLimitIn,
+) -> dict:
+    """设置治具测试单元的使用次数上限；null 表示不限。"""
+    try:
+        with with_conn() as conn:
+            result = fixture_testunit_repo.set_fixture_testunit_usage_limit(
+                fixture_code,
+                fixture_unit_no,
+                payload.max_usage_count,
+                conn=conn,
+            )
+    except ValueError as exc:
+        from ....services.common import ValidationError
+
+        raise ValidationError(str(exc)) from exc
+    if result is None:
+        from ....services.common import NotFoundError
+
+        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no} 不存在")
+    return result
+
+
+@router.post("/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage/reset")
+def reset_fixture_testunit_usage(fixture_code: str, fixture_unit_no: int) -> dict:
+    """将治具测试单元使用次数重置为 0。"""
+    try:
+        with with_conn() as conn:
+            result = fixture_testunit_repo.reset_fixture_testunit_usage(
+                fixture_code,
+                fixture_unit_no,
+                conn=conn,
+            )
+    except ValueError as exc:
+        from ....services.common import ValidationError
+
+        raise ValidationError(str(exc)) from exc
+    if result is None:
+        from ....services.common import NotFoundError
+
+        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no} 不存在")
+    return result
+
+
 @router.get("/api/ui/master/{key}")
 def get_master_key(key: str) -> list[dict]:
     """获取master_key。"""
@@ -80,7 +160,7 @@ def get_master_key(key: str) -> list[dict]:
         "steps": master_data_repo.list_steps,
         "devices": master_data_repo.list_devices,
         "trays": master_data_repo.list_trays,
-        "needle_beds": master_data_repo.list_needle_beds,
+        "fixtures": master_data_repo.list_fixtures,
         "programs": master_data_repo.list_program_masters,
         "program_versions": master_data_repo.list_program_versions,
         "components": master_data_repo.list_products,
@@ -109,7 +189,7 @@ def save_master_key(key: str, payload: MasterDataIn) -> dict:
         "steps": master_data_repo.replace_steps,
         "devices": master_data_repo.replace_devices,
         "trays": master_data_repo.replace_trays,
-        "needle_beds": master_data_repo.replace_needle_beds,
+        "fixtures": master_data_repo.replace_fixtures,
         "programs": master_data_repo.replace_programs,
         "program_versions": master_data_repo.replace_program_versions,
         "components": master_data_repo.replace_products,

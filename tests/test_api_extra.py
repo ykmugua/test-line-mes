@@ -50,7 +50,10 @@ def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch)
     response = client.get("/api/ui/stations/TEST-01/1/barcodes")
 
     assert response.status_code == 200
-    assert [row["barcode"] for row in response.json()] == ["B1", "B2", "B3", "B4", "B5"]
+    body = response.json()
+    assert [row["barcode"] for row in body] == ["B1", "B2", "B3", "B4", "B5"]
+    assert all(row["test_status"] == "idle" for row in body)
+    assert all(row["test_time"] == "" for row in body)
 
 
 def test_dashboard_device_reorder_is_process_scoped(client, seeded_master):

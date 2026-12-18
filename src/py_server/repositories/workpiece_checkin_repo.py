@@ -148,7 +148,7 @@ def _station_fixtures(value: object) -> tuple[dict, ...]:
             rows.append({
                 "device_model": device_model,
                 "station_no": station_no,
-                "needle_bed_model": str(item.get("needle_bed_model") or "").strip(),
+                "fixture_model": str(item.get("fixture_model") or "").strip(),
             })
     return tuple(rows)
 
@@ -175,17 +175,32 @@ def find_step_resource(conn: Conn, process_code: str, step_no: str) -> dict | No
 
 
 def find_device(conn: Conn, station: str) -> dict | None:
-    row = conn.execute(select(eg.devices).where(eg.devices.c.device_code == station)).fetchone()
+    row = conn.execute(
+        select(eg.devices).where(
+            eg.devices.c.device_code == station,
+            eg.devices.c.deleted == 0,
+        )
+    ).fetchone()
     return _row_dict(row) if row is not None else None
 
 
-def find_needle_bed(conn: Conn, fixturecode: str) -> dict | None:
-    row = conn.execute(select(eg.needle_beds).where(eg.needle_beds.c.needle_bed_code == fixturecode)).fetchone()
+def find_fixture(conn: Conn, fixturecode: str) -> dict | None:
+    row = conn.execute(
+        select(eg.fixtures).where(
+            eg.fixtures.c.fixture_code == fixturecode,
+            eg.fixtures.c.deleted == 0,
+        )
+    ).fetchone()
     return _row_dict(row) if row is not None else None
 
 
 def find_tray(conn: Conn, traycode: str) -> dict | None:
-    row = conn.execute(select(eg.trays).where(eg.trays.c.traycode == traycode)).fetchone()
+    row = conn.execute(
+        select(eg.trays).where(
+            eg.trays.c.traycode == traycode,
+            eg.trays.c.deleted == 0,
+        )
+    ).fetchone()
     return _row_dict(row) if row is not None else None
 
 

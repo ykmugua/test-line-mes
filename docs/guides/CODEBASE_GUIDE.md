@@ -128,12 +128,12 @@ src/py_server/
   - `program.py`：健康检查、程序查询、程序下载与程序状态上报；
   - `test_result.py`：V1.4 测试结果整单上传；
   - `workpiece_check_in.py`：设备扫描工件后的放行查询；
-  - `control.py`：设备心跳和测试开始信号；
+  - `control.py`：设备工位心跳、测试开始和测试结束信号；
   - `open_variables.py`：开放性变量查询与更新。
 - `api/routers/ui/`：
   - `master_data.py`：主数据快照与分类保存；
   - `product_query.py`：产品流转、测试报告、CSV 模板、工位操作台接口；
-  - `dashboard.py` / `dashboard_devices.py`：看板实时数据与按工艺、设备工位保存的监控配置；
+  - `dashboard.py` / `dashboard_devices.py`：看板实时数据、工位状态/启停、监控阈值与按工艺、设备工位保存的监控配置；
   - `users.py`：账号登录和管理。
 - `api/routers/common/interlock.py`：设备与页面共用的放行判定查询。
 - `api/websocket/dashboard.py`：看板连接管理、首屏快照和事件失效广播。
@@ -150,19 +150,20 @@ src/py_server/
 | `workbench.py` | 工位配方、入站校验、载具载荷与仓位规则 |
 | `flows.py` | 载具解绑、工件释放、无载具工件下线、结束当前在制 |
 | `workpieces.py` | 工件查询、流转查询与产品追溯 |
-| `dashboard.py` | 设备工位状态、看板快照、监控设备工位配置与统计入口 |
+| `dashboard.py` | 工位在线/离线/禁用、测试单元条码状态、看板快照、监控阈值、监控设备工位配置与统计入口 |
 | `variables.py` | 开放性变量读写 |
 
 服务层负责输入校验、错误映射和用例调用；复杂多步事务交给 `application/`。
 
 ### 5.4 应用层 `application/`
 
-- `upload_test_result_v1.py`：V1.4 整单上报编排：解析时间、幂等、测项上报、测试主子表写入和流转更新。
+- `upload_test_result_v1.py`：V1.4 整单上报编排：解析时间、幂等、测项上报、测试主子表写入、治具测试单元使用次数累计和流转更新。
 - `station_workbench.py`：手动入站、整盘解绑、单个工件释放、无载具工件下线和当前在制清理。
 - `unlock_workpiece.py`：人工解锁、原因确认、锁定日志和流转日志。
 - `report_program_status.py`：设备程序状态上报和可信判定。
 - `report_test_result.py`：单条测试结果的领域判定与入库协调。
-- `workpiece_check_in.py`：扫描工件后的工序路线和放行校验。
+- `workpiece_check_in.py`：扫描工件后的工序路线和放行校验（只读，不自动开始测试）。
+- `device_status.py`：工位启用状态与心跳超时的在线/离线计算。
 - `device_status.py`：设备状态优先级与计时展示计算。
 
 ### 5.5 领域层 `domain/`
@@ -176,14 +177,14 @@ src/py_server/
 ### 5.6 数据访问层 `repositories/`
 
 - `base.py`：事务上下文、结果适配和通用连接工具。
-- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数）、治具、载具、程序、版本、组件、工艺、路线、工序资源（按设备型号 + 工位配置治具）和前道规则。
+- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数和工位启停状态快照）、治具、载具、程序、版本、组件、工艺、路线、工序资源（按设备型号 + 工位配置治具）和前道规则。
 - `flow_store.py`：统一库中当前在制、流转总览、流转事件和锁定事件的读写辅助。
 - `active_product_repo.py` / `product_flow_store.py`：在制与流程兼容适配层，不改变统一库数据语义。
 - `workpiece_repo.py`：工件档案、状态和锁定字段。
 - `report_details_store.py`：写入和读取 `test_records`、`test_record_details`。
 - `report_query_store.py`：测试报告筛选、明细合并、关联报告和记录明细读取。
 - `dashboard_repo.py` / `dashboard_statistics_repo.py` / `dashboard_device_repo.py`：看板统计、设备工位快照和按“工艺 + 设备 + 工位”保存的监控显示配置。
-- `device_heartbeat_repo.py` / `runtime_state.py` / `station_repo.py`：设备心跳、设备工位测试中运行态和工位状态摘要。
+- `device_heartbeat_repo.py` / `device_station_repo.py` / `fixture_testunit_repo.py` / `station_test_state_repo.py` / `station_repo.py`：看板设备心跳、工位状态全量落库与启停、治具测试单元状态全量落库与启停及使用次数/上限维护、测试单元条码状态、报告聚合和工位状态摘要。
 - `open_variable_repo.py`：开放性变量存储。
 - `program_files.py`：程序压缩包安全路径、下载地址与包校验。
 - `schema_migration_repo.py` / `hard_delete_migration_repo.py` / `open_variable_migration_repo.py`：启动时的轻量结构迁移。
@@ -197,21 +198,21 @@ src/py_server/
 ### 5.8 原生 Web UI
 
 - `shared/`：同源 API 客户端、WebSocket 重连、账号权限、模态框、表格搜索与 CSV 下载、公共 CSS。
-- `dashboard/`：看板 KPI、设备卡片、实时连接、统计页、工序汇总和监控设备管理。
+- `dashboard/`：看板 KPI、工位状态卡片、条码槽位、实时连接、统计页、工序汇总、监控设置和监控设备管理。槽位测试时间由 `started_at_ms / ended_at_ms / last_ended_at_ms` 计算并每秒刷新；页面加载和手动刷新重建空闲基准，WebSocket 推送只校准服务端时钟。
 - `workbench/`：工件入站扫描、配置进度折叠、载具仓位、在制与载具、工件释放与解锁。
 - `product-query/`：工件流转明细、测试履历、测试报告查询与模板 CSV 下载。
-- `process-resources/`：工艺、工序、程序、组件、设备（含工位数）、治具、载具及工艺路线/工序资源。
+- `process-resources/`：工艺、工序、程序、组件、设备（含工位数、工位设置、汇总有效状态和启用工位数）、治具（含测试单元数、测试单元启停、汇总有效状态、启用单元数、最高使用率和次数上限设置）、载具及工艺路线/工序资源。设备/治具列表的汇总状态由父级总开关与子项原始状态实时计算，不回写父级字段。
 - `variables/`：开放性变量列表、JSON 编辑、层级视图与接口示例。
 - `assets/echarts/`：本地 ECharts 资源，离线可用。
 
 ## 6. 数据库设计
 
-统一库为 `data/mes.db`，当前 Schema 共 22 张表，按逻辑划分为：
+统一库为 `data/mes.db`，当前 Schema 共 26 张表，按逻辑划分为：
 
 | 逻辑域 | 表 |
 | --- | --- |
-| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_resources`、`devices`、`needle_beds`、`trays`、`programs`、`program_versions`、`upstream_devices` |
-| 运行配置与支持 | `dashboard_devices`、`users`、`variables`、`device_heartbeats` |
+| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_resources`、`devices`、`fixtures`、`trays`、`programs`、`program_versions`、`upstream_devices` |
+| 运行配置与支持 | `dashboard_devices`、`dashboard_settings`、`dashboard_device_heartbeats`、`device_station_states`、`fixture_testunit_states`、`station_test_states`、`users`、`variables` |
 | 工件流转 | `flow_workpieces`、`flow_active_components`、`flow_product_overview`、`flow_product_route_logs`、`flow_product_lock_logs` |
 | 测试记录 | `test_records`、`test_record_details` |
 
@@ -221,7 +222,7 @@ src/py_server/
 - `flow_workpieces` 保存工件档案和锁定状态；`flow_product_overview` 保存当前产品流转视图；`flow_product_route_logs`、`flow_product_lock_logs` 保存不可变历史事件。
 - `test_records` 和 `test_record_details` 保存测试报告主子表，不随当前态释放而删除。
 - 外部接口用业务编号；数据库通过内部代理键和事实快照关联历史。
-- 配置资源的软删除规则见 ADR-0006；表级约定见 [数据库约定](../database/测试报告数据库约定.md)、[产品流转数据库约定](../database/产品流转数据库约定.md)、[工艺配置数据库约定](../database/工艺配置数据库约定.md)。
+- 配置资源的软删除规则见 ADR-0006；表级约定见 [数据库约定](../database/测试报告数据库约定.md)、[产品流转数据库约定](../database/产品流转数据库约定.md)、[工艺配置数据库约定](../database/工艺配置数据库约定.md)、[工位与看板状态数据库约定](../database/工位与看板状态数据库约定.md)。
 
 ## 7. 设计模式
 
@@ -244,12 +245,35 @@ POST /api/v1/test-results
      -> 校验设备工位范围、工位治具配置与幂等键
      -> 逐条执行程序可信/联锁判定
      -> 写 test_records + test_record_details
+     -> 对报告的 fixture_id + fixture_unit_no 累计 1 次使用次数
      -> 更新 flow_product_overview、flow_active_components
      -> 追加 flow_product_route_logs / flow_product_lock_logs
-     -> 刷新设备状态与看板数据
+     -> 刷新报告查询、KPI 和统计；不修改监控工位/条码槽位
 ```
 
-### 8.2 手动入站
+### 8.2 工位监控与测试生命周期
+
+```text
+POST /api/device/heartbeat
+  -> 记录 device_id + stationunit 最后心跳
+  -> 读取工位启用状态与阈值
+  -> 页面计算 禁用 > 离线 > 在线；响应告诉设备是否禁用
+
+POST /api/device/test-start
+  -> device_id + stationunit + fixtureunit + barcode
+  -> station_test_states 置为 testing
+  -> 看板对应槽位显示“测试中”
+
+POST /api/device/test-end
+  -> device_id + stationunit + fixtureunit + barcode + result（不接受 ended_at/reason）
+  -> MES 以服务端当前时间作为结束时间
+  -> result 1/0/-1 映射 通过/失败/取消
+  -> 看板对应槽位显示结果和服务端结束时间
+```
+
+`/api/v1/test-results` 不参与上述监控状态更新；测试报告、测试履历、工序流转、KPI 和统计仍由它驱动，并累计治具测试单元使用次数。设备、工位、治具、测试单元禁用或达到使用次数上限只在进站校验拦截。工艺与资源列表不修改这些运行时规则，只做汇总展示：父级总开关关闭或全部子项关闭时显示停用，治具最高使用率取有限上限单元中 `usage_count / max_usage_count` 最大者，全部不限时取使用次数最高者。
+
+### 8.3 手动入站
 
 ```text
 POST /api/ui/workbench/inbound
@@ -263,14 +287,14 @@ POST /api/ui/workbench/inbound
      -> 追加 flow_product_route_logs
 ```
 
-### 8.3 载具解绑、工件释放与下线
+### 8.4 载具解绑、工件释放与下线
 
 - **载具解绑**：释放整盘工件的 `flow_active_components`，写流转事件，保留历史与测试数据。
 - **工件释放**：释放单个工件的当前在制记录，同载具其他工件保持原位；释放后的仓位可补入新条码。
 - **无载具工件下线**：仅对无载具工件结束当前流转；有载具工件必须走工件释放或载具解绑。
 - 三种操作都只改变当前态，不删除 `flow_product_*` 历史或 `test_records`。
 
-### 8.4 程序发布与可信判断
+### 8.5 程序发布与可信判断
 
 ```text
 新增程序主数据 -> 新增程序版本（manifestHash + 压缩包）

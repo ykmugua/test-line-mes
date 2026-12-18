@@ -12,8 +12,9 @@ EXPECTED_TABLES = {
     "users",
     "dashboard_devices",
     "components", "processes", "steps", "process_routes", "process_step_resources",
-    "devices", "trays", "needle_beds", "programs", "program_versions",
-    "upstream_devices", "variables", "device_heartbeats",
+    "devices", "trays", "fixtures", "programs", "program_versions",
+    "upstream_devices", "variables", "dashboard_device_heartbeats",
+    "device_station_states", "station_test_states", "fixture_testunit_states", "dashboard_settings",
     "flow_workpieces", "flow_active_components", "flow_product_overview",
     "flow_product_route_logs", "flow_product_lock_logs",
     "test_records", "test_record_details",
@@ -29,7 +30,7 @@ def _tables(conn) -> set[str]:
 
 
 def test_unified_database_has_only_new_tables(isolated):
-    """新版设计只有一个 SQLite 数据库，且只包含 21 张正式表。"""
+    """新版设计只有一个 SQLite 数据库，且只包含 26 张正式表。"""
     with with_conn() as conn:
         tables = _tables(conn)
         route_columns = {row[1] for row in conn.execute(

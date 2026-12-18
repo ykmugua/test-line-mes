@@ -34,11 +34,11 @@ from ..constants import (
 )
 from ..repositories import (
     active_product_repo,
+    fixture_testunit_repo,
     flow_store,
     product_flow_store,
     report_repo,
     report_route,
-    runtime_state,
     workpiece_repo,
 )
 from ..repositories.base import (
@@ -91,7 +91,6 @@ def execute(
         raise UploadValidationError(f"stationunit 不合法：{station_raw}") from exc
     if station_no <= 0:
         raise UploadValidationError(f"stationunit 必须为正整数：{station_raw}")
-    runtime_state.clear_testing(devicecode, station_no)
     fixturecode = str(payload.get("fixturecode") or MISSING_VALUE).strip() or MISSING_VALUE
     fixtureunit_raw = str(payload.get("fixtureunit") or "").strip()
     if fixtureunit_raw in ("", MISSING_VALUE):
@@ -156,12 +155,12 @@ def execute(
         station_count = max(1, int(device_meta.get("station_count") or 1)) if device_meta is not None else 1
         if station_no > station_count:
             raise UploadValidationError(f"stationunit {station_no} 超出设备 {devicecode} 的工位数 {station_count}")
-        needle_bed_id = _lookup_required(conn, eg.needle_beds, "needle_bed_code", fixturecode, "fixturecode")
-        needle_bed_meta = None
-        if needle_bed_id is not None:
-            needle_bed_meta = conn.execute(
-                select(eg.needle_beds.c.needle_bed_model, eg.needle_beds.c.unit_count).where(
-                    eg.needle_beds.c.id == needle_bed_id
+        fixture_id = _lookup_required(conn, eg.fixtures, "fixture_code", fixturecode, "fixturecode")
+        fixture_meta = None
+        if fixture_id is not None:
+            fixture_meta = conn.execute(
+                select(eg.fixtures.c.fixture_model, eg.fixtures.c.unit_count).where(
+                    eg.fixtures.c.id == fixture_id
                 )
             ).fetchone()
 
@@ -186,7 +185,7 @@ def execute(
 
     resolved_component_id = component_id
     resolved_device_id = device_id_internal
-    resolved_needle_bed_id = needle_bed_id
+    resolved_fixture_id = fixture_id
     resolved_program_version_id = program_version_id
 
     duration = _duration_seconds(payload["testlongtime"])
@@ -256,18 +255,18 @@ def execute(
             raise UploadValidationError(
                 f"工艺 {process_code} 工序 {step_no} 未给设备型号 {device_model} 的工位 {station_no} 配置治具"
             )
-        assigned_fixture_model = str(assignment.get("needle_bed_model") or "").strip()
+        assigned_fixture_model = str(assignment.get("fixture_model") or "").strip()
         if assigned_fixture_model:
-            if fixturecode == MISSING_VALUE or needle_bed_meta is None:
+            if fixturecode == MISSING_VALUE or fixture_meta is None:
                 raise UploadValidationError(f"设备工位要求治具型号 {assigned_fixture_model}，fixturecode 不能为 /")
-            actual_fixture_model = str(needle_bed_meta.get("needle_bed_model") or "").strip()
+            actual_fixture_model = str(fixture_meta.get("fixture_model") or "").strip()
             if actual_fixture_model != assigned_fixture_model:
                 raise UploadValidationError(
                     f"治具 {fixturecode} 的型号 {actual_fixture_model or '/'} 与工位要求的型号 {assigned_fixture_model} 不匹配"
                 )
             if fixtureunit is None:
                 raise UploadValidationError("fixtureunit 不能为 /")
-            unit_count = int(needle_bed_meta.get("unit_count") or 1)
+            unit_count = int(fixture_meta.get("unit_count") or 1)
             if fixtureunit > unit_count:
                 raise UploadValidationError(f"fixtureunit {fixtureunit} 超出治具 {fixturecode} 的测试单元数 {unit_count}")
         else:
@@ -306,7 +305,7 @@ def execute(
         "device_id": resolved_device_id,
         "stationunit": station_no,
         "fixturecode": fixturecode,
-        "needle_bed_id": resolved_needle_bed_id,
+        "fixture_id": resolved_fixture_id,
         "program_version_id": resolved_program_version_id,
         "fixtureunit": fixtureunit,
         "programname": payload["programname"],
@@ -342,6 +341,8 @@ def execute(
         test_record_id = report_repo.insert_report(
             conn, report=report, details=detail_rows
         )
+        if resolved_fixture_id is not None and fixtureunit is not None:
+            fixture_testunit_repo.increment_usage(conn, resolved_fixture_id, fixtureunit)
         flow_store.refresh_overview_snapshot(conn, barcode=barcode)
         if step_info and is_final_report == FINAL_REPORT_TRUE:
             current_step = str(step_info["step_no"])

@@ -1,97 +1,220 @@
-"""设备看板状态与新设备接口的规则测试。"""
+"""工位状态、心跳、工位禁用与测试开始/结束接口测试。"""
 
 from __future__ import annotations
 
 from py_server import constants
-from py_server.application.device_status import resolve_display_status
+from py_server.application.device_status import resolve_station_status
 
 
-def test_disabled_has_priority(client):
-    state = resolve_display_status(
-        summary={"device_id": "D1", "status": "通过", "status_since": 1},
+def test_station_status_priorities():
+    disabled = resolve_station_status(
         enabled=False,
-        now_ts=10,
+        last_seen_at=100,
+        heartbeat_timeout=90,
+        now_ts=110,
     )
-    assert state["status"] == constants.DEVICE_STATUS_DISABLED
-    assert state["elapsed"] == 9
-    assert state["show_timer"] is True
-
-
-def test_offline_when_no_heartbeat(client):
-    state = resolve_display_status(
-        summary={
-            "device_id": "D-NEVER",
-            "status": constants.STATUS_PASS_TEXT,
-            "status_since": 1,
-        },
+    offline = resolve_station_status(
         enabled=True,
-        now_ts=10,
+        last_seen_at=None,
+        heartbeat_timeout=90,
+        now_ts=110,
     )
-    assert state["status"] == constants.DEVICE_STATUS_OFFLINE
-    assert state["show_timer"] is False
-
-
-def test_pass_falls_to_idle_after_threshold(client, monkeypatch):
-    from sqlalchemy import text
-    from py_server.repositories import device_heartbeat_repo
-    from py_server.repositories.base import with_conn
-
-    with with_conn() as conn:
-        conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D-STATUS','D-STATUS',1)"))
-
-    device_heartbeat_repo.touch("D-STATUS", now_ts=100)
-    state = resolve_display_status(
-        summary={
-            "device_id": "D-STATUS",
-            "status": constants.STATUS_PASS_TEXT,
-            "status_since": 10,
-            "test_duration": 3,
-        },
+    timed_out = resolve_station_status(
         enabled=True,
-        now_ts=100 + constants.DEVICE_IDLE_THRESHOLD_SECONDS + 1,
+        last_seen_at=10,
+        heartbeat_timeout=90,
+        now_ts=101,
     )
-    assert state["status"] in {
-        constants.DEVICE_STATUS_IDLE,
-        constants.DEVICE_STATUS_OFFLINE,
-        constants.DEVICE_STATUS_DISABLED,
-    }
+    online = resolve_station_status(
+        enabled=True,
+        last_seen_at=20,
+        heartbeat_timeout=90,
+        now_ts=100,
+    )
+    assert disabled["status"] == constants.STATION_STATUS_DISABLED
+    assert disabled["online"] is False
+    assert offline["status"] == constants.STATION_STATUS_OFFLINE
+    assert timed_out["status"] == constants.STATION_STATUS_OFFLINE
+    assert online["status"] == constants.STATION_STATUS_ONLINE
+    assert online["online"] is True
 
 
-def test_idle_elapsed_grows_with_refresh_time(client):
-    """空闲状态每次按刷新时重新计算，计时应随时间递增。"""
-    from sqlalchemy import text
-    from py_server.repositories import device_heartbeat_repo
-    from py_server.repositories.base import with_conn
-
-    with with_conn() as conn:
-        conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D-IDLE-TIMER','D-IDLE-TIMER',1)"))
-
-    device_heartbeat_repo.touch("D-IDLE-TIMER", now_ts=1000)
-    summary = {
-        "device_id": "D-IDLE-TIMER",
-        "status": constants.DEVICE_STATUS_IDLE,
-        "status_since": 800,
-    }
-    first = resolve_display_status(summary=summary, enabled=True, now_ts=1000)
-    second = resolve_display_status(summary=summary, enabled=True, now_ts=1003)
-    assert first["status"] == constants.DEVICE_STATUS_IDLE
-    assert second["status"] == constants.DEVICE_STATUS_IDLE
-    assert second["elapsed"] == first["elapsed"] + 3
-
-
-def test_heartbeat_and_test_start_api(client, monkeypatch, tmp_path):
+def test_heartbeat_and_station_enabled_api(client):
     from sqlalchemy import text
     from py_server.repositories.base import with_conn
 
     with with_conn() as conn:
-        conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D1','D1',1)"))
+        conn.execute(text(
+            "INSERT INTO devices (device_code, device_name, station_count, enabled) "
+            "VALUES ('D1', 'D1', 2, 1)"
+        ))
 
-    beat = client.post("/api/device/heartbeat", json={"device_id": "D1"})
-    assert beat.status_code == 200
-    started = client.post("/api/device/test-start", json={"device_id": "D1", "stationunit": "1", "workpiece": "W1"})
-    assert started.status_code == 200
-    assert started.json()["status"] == "测试中"
+    beat = client.post("/api/device/heartbeat", json={"device_id": "D1", "stationunit": 1})
+    assert beat.status_code == 200, beat.text
+    body = beat.json()
+    assert body["status"] == constants.STATION_STATUS_ONLINE
+    assert body["enabled"] is True
+    assert body["last_seen_at"]
+    assert body["heartbeat_timeout_seconds"] == constants.DEVICE_HEARTBEAT_TIMEOUT_SECONDS
 
-    status = client.get("/api/ui/stations/D1/1/status")
-    assert status.status_code == 200
-    assert status.json()["status"] == "测试中"
+    disabled = client.patch(
+        "/api/ui/stations/D1/1/enabled",
+        json={"enabled": False},
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["status"] == constants.STATION_STATUS_DISABLED
+    assert disabled.json()["enabled"] is False
+
+    beat_disabled = client.post(
+        "/api/device/heartbeat",
+        json={"device_id": "D1", "stationunit": 1},
+    )
+    assert beat_disabled.status_code == 200
+    assert beat_disabled.json()["status"] == constants.STATION_STATUS_DISABLED
+
+    enabled = client.patch(
+        "/api/ui/stations/D1/1/enabled",
+        json={"enabled": True},
+    )
+    assert enabled.status_code == 200
+    assert enabled.json()["status"] == constants.STATION_STATUS_ONLINE
+
+
+def test_test_start_and_end_are_per_fixture_unit(client):
+    from sqlalchemy import text
+    from py_server.repositories import station_test_state_repo
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        conn.execute(text(
+            "INSERT INTO devices (device_code, device_name, station_count, enabled) "
+            "VALUES ('D2', 'D2', 1, 1)"
+        ))
+
+    started = client.post(
+        "/api/device/test-start",
+        json={
+            "device_id": "D2",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-001",
+        },
+    )
+    assert started.status_code == 200, started.text
+    assert started.json()["status"] == constants.DEVICE_STATUS_TESTING
+
+    station = client.get("/api/ui/stations/D2/1/status")
+    assert station.status_code == 200
+    assert station.json()["status"] == constants.STATION_STATUS_OFFLINE
+
+    rejected_extra = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "D2",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-001",
+            "result": 1,
+            "ended_at": "2026/12/18 14:06:56.000",
+            "reason": "manual",
+        },
+    )
+    assert rejected_extra.status_code == 422
+
+    ended = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "D2",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-001",
+            "result": 1,
+        },
+    )
+    assert ended.status_code == 200, ended.text
+    assert ended.json()["status"] == constants.STATUS_PASS_TEXT
+    states = station_test_state_repo.list_states("D2", 1)
+    assert states[1]["status"] == constants.SLOT_STATUS_PASS
+    assert states[1]["barcode"] == "SN-001"
+    assert states[1]["ended_at"]
+    assert states[1]["reason"] == ""
+
+    repeated = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "D2",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-001",
+            "result": 1,
+        },
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["status"] == constants.STATUS_PASS_TEXT
+
+    client.post(
+        "/api/device/test-start",
+        json={
+            "device_id": "D2",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-002",
+        },
+    )
+    cancelled = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "D2",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-002",
+            "result": -1,
+        },
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "取消"
+def test_disabled_device_and_station_do_not_block_test_lifecycle(client):
+    created = client.post(
+        "/api/ui/master/devices",
+        json={"rows": [{
+            "device_id": "D-NOGATE",
+            "device_name": "不拦截测试设备",
+            "device_model": "DM-NOGATE",
+            "station_count": 1,
+            "enabled": True,
+            "remark": "",
+        }]},
+    )
+    assert created.status_code == 200, created.text
+    station_disabled = client.patch(
+        "/api/ui/stations/D-NOGATE/1/enabled",
+        json={"enabled": False},
+    )
+    assert station_disabled.status_code == 200, station_disabled.text
+    device_disabled = client.patch(
+        "/api/ui/master/devices/enabled",
+        json={"record_id": "D-NOGATE", "enabled": False},
+    )
+    assert device_disabled.status_code == 200, device_disabled.text
+
+    started = client.post(
+        "/api/device/test-start",
+        json={
+            "device_id": "D-NOGATE",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-NOGATE-001",
+        },
+    )
+    assert started.status_code == 200, started.text
+    ended = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "D-NOGATE",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "SN-NOGATE-001",
+            "result": 1,
+        },
+    )
+    assert ended.status_code == 200, ended.text

@@ -30,7 +30,7 @@ def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engin
         device_id=report.get("device_id"),
         stationunit=int(report.get("stationunit") or 1),
         fixturecode=report.get("fixturecode") or constants.MISSING_VALUE,
-        needle_bed_id=report.get("needle_bed_id"),
+        fixture_id=report.get("fixture_id"),
         program_version_id=report.get("program_version_id"),
         fixtureunit=report.get("fixtureunit"),
         traycode=report.get("traycode") or constants.MISSING_VALUE,

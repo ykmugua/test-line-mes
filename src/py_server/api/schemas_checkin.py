@@ -13,6 +13,7 @@ class WorkpieceCheckInIn(BaseModel):
     devicecode: str = Field(min_length=1)
     stationunit: str = Field(min_length=1)
     fixturecode: str = Field(min_length=1)
+    fixtureunit: str = Field(min_length=1)
     traycode: str = Field(min_length=1)
 
 

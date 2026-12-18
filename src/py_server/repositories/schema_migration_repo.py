@@ -3,17 +3,125 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 
 from sqlalchemy import text
+from sqlalchemy.dialects import sqlite
+from sqlalchemy.schema import CreateTable
 
 from .. import engine as eg
-from .base import Conn, with_conn
+from .base import Conn, with_conn, with_read_conn
 
 SOFT_DELETE_TABLES = (
     "components", "processes", "steps", "process_routes",
-    "devices", "trays", "needle_beds", "programs", "program_versions",
+    "devices", "trays", "fixtures", "programs", "program_versions",
     "process_step_resources", "upstream_devices",
 )
+
+
+@contextmanager
+def _sqlite_rebuild_session():
+    """在关闭外键并保留旧子表引用的连接上执行父表重建。"""
+    pool = eg.get_engine().raw_connection()
+    dbapi = pool.driver_connection
+    try:
+        if getattr(dbapi, "in_transaction", False):
+            dbapi.rollback()
+        dbapi.execute("PRAGMA foreign_keys=OFF")
+        dbapi.execute("PRAGMA legacy_alter_table=ON")
+        dbapi.execute("BEGIN IMMEDIATE")
+        yield dbapi
+        violations = dbapi.execute("PRAGMA foreign_key_check").fetchall()
+        if violations:
+            raise RuntimeError(f"外键校验失败：{violations[:5]}")
+        dbapi.commit()
+    except Exception:
+        try:
+            dbapi.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        try:
+            dbapi.execute("PRAGMA legacy_alter_table=OFF")
+            dbapi.execute("PRAGMA foreign_keys=ON")
+        finally:
+            pool.close()
+
+
+def _execute_sql(active, sql: str):
+    return active.execute(text(sql)) if isinstance(active, Conn) else active.execute(sql)
+
+
+def _table_exists(active, table_name: str) -> bool:
+    row = _execute_sql(
+        active,
+        f"SELECT name FROM sqlite_master WHERE type='table' AND name='{table_name}'",
+    ).fetchone()
+    return row is not None
+
+
+def _table_columns(active, table_name: str) -> list[str]:
+    return [
+        str(row[1])
+        for row in _execute_sql(active, f"PRAGMA table_info({table_name})").fetchall()
+    ]
+
+
+def _table_primary_keys(active, table_name: str) -> set[str]:
+    return {
+        str(row[1])
+        for row in _execute_sql(active, f"PRAGMA table_info({table_name})").fetchall()
+        if int(row[5] or 0) > 0
+    }
+
+
+def _sql_literal(value) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, (int, float)):
+        return str(int(value))
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _rebuild_table_in_order(
+    active,
+    table,
+    *,
+    aliases: dict[str, str] | None = None,
+) -> bool:
+    table_name = str(table.name)
+    if not _table_exists(active, table_name):
+        return False
+    desired = [str(column.name) for column in table.columns]
+    existing = _table_columns(active, table_name)
+    if existing == desired:
+        return False
+    aliases = aliases or {}
+    insert_columns: list[str] = []
+    select_expressions: list[str] = []
+    existing_set = set(existing)
+    for column in desired:
+        if column in existing_set:
+            insert_columns.append(column)
+            select_expressions.append(column)
+        elif column in aliases and aliases[column] in existing_set:
+            insert_columns.append(column)
+            select_expressions.append(aliases[column])
+    old_name = f"{table_name}__migration_old"
+    if _table_exists(active, old_name):
+        raise RuntimeError(f"迁移临时表已存在：{old_name}")
+    _execute_sql(active, f"ALTER TABLE {table_name} RENAME TO {old_name}")
+    ddl = str(CreateTable(table).compile(dialect=sqlite.dialect()))
+    _execute_sql(active, ddl)
+    if insert_columns:
+        _execute_sql(
+            active,
+            f"INSERT INTO {table_name} ({', '.join(insert_columns)}) "
+            f"SELECT {', '.join(select_expressions)} FROM {old_name}",
+        )
+    _execute_sql(active, f"DROP TABLE {old_name}")
+    return True
 
 
 def ensure_deleted_columns(*, conn: Conn | None = None) -> int:
@@ -122,22 +230,107 @@ def ensure_program_fields(*, conn: Conn | None = None) -> bool:
     with with_conn() as own:
         return _run(own)
 
+def _table_needs_rebuild(active, table) -> bool:
+    exists = _table_exists(active, str(table.name))
+    if not exists:
+        return False
+    desired = [str(column.name) for column in table.columns]
+    return _table_columns(active, str(table.name)) != desired
+
+
 def ensure_device_station_count(*, conn: Conn | None = None) -> bool:
-    """为旧 devices 表补充工位数量，默认每个设备 1 个工位。"""
+    """重建 devices 为正式列顺序，并补齐 station_count（默认 1）。"""
+    def _run(active) -> bool:
+        return _rebuild_table_in_order(active, eg.devices)
+
+    if conn is not None:
+        return _run(conn)
+    with with_read_conn() as own:
+        if not _table_needs_rebuild(own, eg.devices):
+            return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
+
+def ensure_device_station_rows(*, conn: Conn | None = None) -> bool:
+    """为设备补齐 1..station_count 工位状态，并删除超出当前工位数的旧记录。"""
+    from . import device_station_repo
+
     def _run(active: Conn) -> bool:
-        exists = active.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='devices'")).fetchone()
-        if exists is None:
+        if not _table_exists(active, "device_station_states") or not _table_exists(active, "devices"):
             return False
-        columns = {str(row[1]) for row in active.execute(text("PRAGMA table_info(devices)")).fetchall()}
-        if "station_count" in columns:
-            return False
-        active.execute(text("ALTER TABLE devices ADD COLUMN station_count INTEGER NOT NULL DEFAULT 1 CHECK (station_count > 0)"))
-        return True
+        return device_station_repo.sync_all_device_stations(active)
 
     if conn is not None:
         return _run(conn)
     with with_conn() as own:
         return _run(own)
+
+
+def ensure_device_heartbeat_station_fields(*, conn: Conn | None = None) -> bool:
+    """迁移旧 device_heartbeats 到 dashboard_device_heartbeats；设备级心跳复制到所有工位。"""
+    def _run(active) -> bool:
+        if not _table_exists(active, "device_heartbeats"):
+            return False
+        columns = set(_table_columns(active, "device_heartbeats"))
+        if not _table_exists(active, "dashboard_device_heartbeats"):
+            _execute_sql(
+                active,
+                str(CreateTable(eg.dashboard_device_heartbeats).compile(dialect=sqlite.dialect())),
+            )
+        station_counts: dict[int, int] = {}
+        if _table_exists(active, "devices"):
+            device_columns = set(_table_columns(active, "devices"))
+            if "id" in device_columns and "station_count" in device_columns:
+                for row in _execute_sql(active, "SELECT id, station_count FROM devices").fetchall():
+                    station_counts[int(row[0])] = max(1, int(row[1] or 1))
+        if "station_no" in columns:
+            insert_columns = ["device_id", "station_no", "last_seen_at", "created_at", "updated_at"]
+            select_expressions = [
+                name if name in columns else fallback
+                for name, fallback in (
+                    ("device_id", "NULL"),
+                    ("station_no", "1"),
+                    ("last_seen_at", "''"),
+                    ("created_at", "''"),
+                    ("updated_at", "''"),
+                )
+            ]
+            _execute_sql(
+                active,
+                f"INSERT OR IGNORE INTO dashboard_device_heartbeats ({', '.join(insert_columns)}) "
+                f"SELECT {', '.join(select_expressions)} FROM device_heartbeats",
+            )
+        else:
+            old_rows = _execute_sql(
+                active,
+                "SELECT device_id, last_seen_at, created_at, updated_at FROM device_heartbeats",
+            ).fetchall()
+            for row in old_rows:
+                if row[0] is None:
+                    continue
+                device_id = int(row[0])
+                last_seen = str(row[1] or "")
+                created_at = str(row[2] or "")
+                updated_at = str(row[3] or "")
+                for station_no in range(1, station_counts.get(device_id, 1) + 1):
+                    _execute_sql(
+                        active,
+                        "INSERT OR IGNORE INTO dashboard_device_heartbeats "
+                        "(device_id, station_no, last_seen_at, created_at, updated_at) VALUES "
+                        f"({device_id}, {station_no}, {_sql_literal(last_seen)}, "
+                        f"{_sql_literal(created_at)}, {_sql_literal(updated_at)})",
+                    )
+        _execute_sql(active, "DROP TABLE device_heartbeats")
+        return True
+
+    if conn is not None:
+        return _run(conn)
+    with with_read_conn() as own:
+        if not _table_exists(own, "device_heartbeats"):
+            return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
 
 
 def ensure_process_step_resource_fields(*, conn: Conn | None = None) -> bool:
@@ -196,7 +389,7 @@ def ensure_process_step_resource_fields(*, conn: Conn | None = None) -> bool:
                             {
                                 "device_model": str(model or "").strip(),
                                 "station_no": 1,
-                                "needle_bed_model": "",
+                                "fixture_model": "",
                             }
                             for model in models
                             if str(model or "").strip()
@@ -229,6 +422,147 @@ def ensure_process_step_resource_fields(*, conn: Conn | None = None) -> bool:
         return _run(conn)
     with with_conn() as own:
         return _run(own)
+
+def ensure_fixture_schema(*, conn: Conn | None = None) -> bool:
+    """迁移 needle_beds 到 fixtures，并同步测试记录与工序资源中的 fixture 命名。"""
+    def _needs(active) -> bool:
+        if _table_exists(active, "needle_beds"):
+            return True
+        if _table_exists(active, "test_records") and "needle_bed_id" in set(_table_columns(active, "test_records")):
+            return True
+        if _table_exists(active, "process_step_resources") and "station_fixtures_json" in set(
+            _table_columns(active, "process_step_resources")
+        ):
+            row = _execute_sql(
+                active,
+                "SELECT station_fixtures_json FROM process_step_resources "
+                "WHERE station_fixtures_json LIKE '%needle_bed_model%' LIMIT 1",
+            ).fetchone()
+            if row is not None:
+                return True
+        return False
+
+    def _run(active) -> bool:
+        changed = False
+        if _table_exists(active, "needle_beds"):
+            if not _table_exists(active, "fixtures"):
+                _execute_sql(active, str(CreateTable(eg.fixtures).compile(dialect=sqlite.dialect())))
+            old_columns = set(_table_columns(active, "needle_beds"))
+
+            def pick(*names: str, fallback: str = "NULL") -> str:
+                for name in names:
+                    if name in old_columns:
+                        return name
+                return fallback
+
+            insert_columns = [
+                "id", "fixture_code", "fixture_name", "fixture_number",
+                "fixture_model", "unit_count", "enabled", "remark", "deleted",
+            ]
+            select_expressions = [
+                pick("id"),
+                pick("needle_bed_code", "fixture_code", fallback="''"),
+                pick("needle_bed_name", "fixture_name", fallback="''"),
+                pick("needle_bed_number", "fixture_number"),
+                pick("needle_bed_model", "fixture_model"),
+                pick("unit_count", fallback="1"),
+                pick("enabled", fallback="1"),
+                pick("remark", fallback="''"),
+                pick("deleted", fallback="0"),
+            ]
+            _execute_sql(
+                active,
+                f"INSERT OR IGNORE INTO fixtures ({', '.join(insert_columns)}) "
+                f"SELECT {', '.join(select_expressions)} FROM needle_beds",
+            )
+            _execute_sql(active, "DROP TABLE needle_beds")
+            changed = True
+
+        if _table_exists(active, "test_records"):
+            if _rebuild_table_in_order(
+                active,
+                eg.test_records,
+                aliases={"fixture_id": "needle_bed_id", "fixture_unit_no": "unit_no"},
+            ):
+                changed = True
+
+        if _table_exists(active, "process_step_resources") and "station_fixtures_json" in set(
+            _table_columns(active, "process_step_resources")
+        ):
+            rows = _execute_sql(
+                active,
+                "SELECT id, station_fixtures_json FROM process_step_resources",
+            ).fetchall()
+            for row in rows:
+                raw = row[1]
+                if not raw:
+                    continue
+                try:
+                    parsed = json.loads(raw)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(parsed, list):
+                    continue
+                converted = []
+                dirty = False
+                for item in parsed:
+                    if not isinstance(item, dict):
+                        converted.append(item)
+                        continue
+                    normalized = dict(item)
+                    if "needle_bed_model" in normalized:
+                        model = normalized.pop("needle_bed_model")
+                        normalized.setdefault("fixture_model", model)
+                        dirty = True
+                    converted.append(normalized)
+                if not dirty:
+                    continue
+                new_value = json.dumps(converted, ensure_ascii=False)
+                _execute_sql(
+                    active,
+                    "UPDATE process_step_resources SET station_fixtures_json = "
+                    f"{_sql_literal(new_value)} WHERE id = {int(row[0])}",
+                )
+                changed = True
+        return changed
+
+    if conn is not None:
+        return _run(conn)
+    with with_read_conn() as own:
+        if not _needs(own):
+            return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
+
+def ensure_fixture_testunit_rows(*, conn: Conn | None = None) -> bool:
+    """按治具测试单元数补齐 fixture_testunit_states，并删除超出范围的旧记录。"""
+    from . import fixture_testunit_repo
+
+    def _run(active) -> bool:
+        if not _table_exists(active, "fixtures") or not _table_exists(active, "fixture_testunit_states"):
+            return False
+        return fixture_testunit_repo.sync_all_fixture_testunits(active)
+
+    if conn is not None:
+        return _run(conn)
+    with with_conn() as own:
+        return _run(own)
+
+
+def ensure_fixture_testunit_usage_fields(*, conn: Conn | None = None) -> bool:
+    """为旧 fixture_testunit_states 补齐使用次数和次数上限字段。"""
+    def _run(active) -> bool:
+        return _rebuild_table_in_order(active, eg.fixture_testunit_states)
+
+    if conn is not None:
+        return _run(conn)
+    with with_read_conn() as own:
+        if not _table_needs_rebuild(own, eg.fixture_testunit_states):
+            return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
 
 def ensure_test_record_detail_measure_unit(*, conn: Conn | None = None) -> bool:
     """为旧库增量补充测试明细测量单位字段。"""
@@ -396,31 +730,21 @@ def ensure_dashboard_device_fields(*, conn: Conn | None = None) -> bool:
 
 
 def ensure_test_record_station_fields(*, conn: Conn | None = None) -> bool:
-    """为 test_records 增加 station_no，并把 unit_no 重命名为 fixture_unit_no。"""
-    def _run(active: Conn) -> bool:
-        exists = active.execute(
-            text("SELECT name FROM sqlite_master WHERE type='table' AND name='test_records'")
-        ).fetchone()
-        if exists is None:
-            return False
-        columns = [
-            str(row[1])
-            for row in active.execute(text("PRAGMA table_info(test_records)")).fetchall()
-        ]
-        changed = False
-        if "unit_no" in columns and "fixture_unit_no" not in columns:
-            active.execute(text("ALTER TABLE test_records RENAME COLUMN unit_no TO fixture_unit_no"))
-            columns = ["fixture_unit_no" if col == "unit_no" else col for col in columns]
-            changed = True
-        if "station_no" not in columns:
-            active.execute(text(
-                "ALTER TABLE test_records ADD COLUMN station_no INTEGER "
-                "CHECK (station_no IS NULL OR station_no > 0)"
-            ))
-            changed = True
-        return changed
+    """重建 test_records 为正式列顺序，并兼容旧 unit_no。"""
+    def _run(active) -> bool:
+        return _rebuild_table_in_order(
+            active,
+            eg.test_records,
+            aliases={
+                "fixture_unit_no": "unit_no",
+                "fixture_id": "needle_bed_id",
+            },
+        )
 
     if conn is not None:
         return _run(conn)
-    with with_conn() as own:
-        return _run(own)
+    with with_read_conn() as own:
+        if not _table_needs_rebuild(own, eg.test_records):
+            return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)

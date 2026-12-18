@@ -1,8 +1,9 @@
 /** 测试数据看板主入口：工艺面板、数据合并、WebSocket、KPI 与页签控制。 */
 import { api } from "../shared/api.js";
 import { initAccountUI } from "../shared/account.js";
-import { escapeHtml, formatDateTime, formatInt, formatPercent } from "../shared/format.js";
+import { escapeHtml, formatDateTime } from "../shared/format.js";
 import { createDashboardSocket } from "../shared/websocket.js";
+import { openModal } from "../shared/modal.js";
 import { DeviceCardsView } from "./device-cards.js";
 import { openDeviceManager } from "./device-manager.js";
 import { ProcessStepsView } from "./process-steps.js";
@@ -40,18 +41,12 @@ const elements = {
   fullscreenButton: document.querySelector("#fullscreen-toggle"),
   processSelect: document.querySelector("#dashboard-process-select"),
   deviceManagerButton: document.querySelector("#open-device-manager"),
+  monitorSettingsButton: document.querySelector("#open-monitor-settings"),
   deviceGrid: document.querySelector("#device-grid"),
   stepsContent: document.querySelector("#steps-content"),
   statisticsRoot: document.querySelector("#statistics-root"),
   toasts: document.querySelector("#toast-stack"),
-  kpis: {
-    devices: document.querySelector("#kpi-devices"),
-    online: document.querySelector("#kpi-online"),
-    total: document.querySelector("#kpi-total"),
-    pass: document.querySelector("#kpi-pass"),
-    yield: document.querySelector("#kpi-yield"),
-    fail: document.querySelector("#kpi-fail"),
-  },
+
   tabButtons: [...document.querySelectorAll("[data-tab]")],
   tabPanels: [...document.querySelectorAll("[data-panel]")],
 };
@@ -83,14 +78,18 @@ function normalizeDevice(device = {}) {
     station_count: Number(device.station_count || 1),
     fixture_models: Array.isArray(device.fixture_models) ? device.fixture_models : [],
     fixture_model: String(device.fixture_model || ""),
+    fixture_unit_count: Math.max(1, Number(device.fixture_unit_count) || 1),
     step_no: String(device.step_no || ""),
     step_name: String(device.step_name || ""),
     visible: device.visible !== false,
     sort_order: Number(device.sort_order || 0),
-    status: String(device.status || "空闲"),
-    elapsed: device.elapsed ?? null,
-    show_timer: Boolean(device.show_timer),
+    status: String(device.status || "离线"),
+    enabled: device.enabled !== false,
+    online: Boolean(device.online),
+    last_seen_at: String(device.last_seen_at || ""),
+    heartbeat_timeout_seconds: Number(device.heartbeat_timeout_seconds || 0),
     barcode_cards: Array.isArray(device.barcode_cards) ? device.barcode_cards : [],
+    barcode_slots: Array.isArray(device.barcode_slots) ? device.barcode_slots : [],
     metrics: { ...ZERO_METRICS, ...(device.metrics || {}) },
   };
 }
@@ -143,13 +142,15 @@ let processSwitching = false;
 
 const deviceCards = new DeviceCardsView(elements.deviceGrid, {
   onReorder: handleReorderDevices,
+  onToggleStation: handleToggleStation,
 });
 const processSteps = new ProcessStepsView(elements.stepsContent);
 const statistics = new StatisticsView(elements.statisticsRoot, {
   onError: (message) => showToast(message, "error"),
 });
 
-function applyLiveSnapshot(data) {
+function applyLiveSnapshot(data, { resetIdleBaseline = false } = {}) {
+  deviceCards.setServerClock(data?.generated_at_ms, resetIdleBaseline);
   state.processes = (Array.isArray(data?.processes) ? data.processes : []).map((process) => ({
     process_code: String(process.process_code || ""),
     process_name: String(process.process_name || process.process_code || ""),
@@ -186,7 +187,6 @@ function renderAll() {
   renderProcessOptions();
   renderDevices();
   processSteps.setSteps(selectedStepRows());
-  updateKpis();
 }
 
 function visibleDevices() {
@@ -197,35 +197,6 @@ function renderDevices() {
   deviceCards.setDevices(visibleDevices());
 }
 
-function globalUniqueStations() {
-  const byStation = new Map();
-  for (const device of state.devices) {
-    if (!byStation.has(device.station_key)) byStation.set(device.station_key, device);
-  }
-  return [...byStation.values()];
-}
-
-function updateKpis() {
-  const devices = globalUniqueStations();
-  const online = devices.filter((device) => device.status !== "离线").length;
-  const testing = devices.filter((device) => device.status === "测试中").length;
-  const totals = devices.reduce((acc, device) => {
-    const metrics = device.metrics || ZERO_METRICS;
-    acc.total += Number(metrics.total || 0);
-    acc.firstPass += Number(metrics.first_pass || 0);
-    acc.retestPass += Number(metrics.retest_pass || 0);
-    acc.fail += Number(metrics.fail || 0);
-    return acc;
-  }, { total: 0, firstPass: 0, retestPass: 0, fail: 0 });
-  const pass = totals.firstPass + totals.retestPass;
-  const yieldRate = totals.total ? pass / totals.total * 100 : 0;
-  elements.kpis.devices.textContent = formatInt(devices.length);
-  elements.kpis.online.textContent = `在线 ${formatInt(online)} · 测试中 ${formatInt(testing)}`;
-  elements.kpis.total.textContent = formatInt(totals.total);
-  elements.kpis.pass.textContent = formatInt(pass);
-  elements.kpis.yield.textContent = formatPercent(yieldRate);
-  elements.kpis.fail.textContent = formatInt(totals.fail);
-}
 
 function setWsState(wsState) {
   const stateName = WS_LABELS[wsState] ? wsState : "disconnected";
@@ -239,16 +210,15 @@ function handleSocketMessage(message) {
     applyLiveSnapshot(message.data || {});
   } else if (message.type === "dashboard.devices") {
     const data = message.data || {};
+    deviceCards.setServerClock(data.generated_at_ms, false);
     state.devices = mergeDeviceStatuses(state.devices, data.devices || [], reorderPending);
     if (!deviceCards.isDragging) renderDevices();
-    updateKpis();
   } else if (message.type === "dashboard.metrics") {
     const data = message.data || {};
     state.devices = mergeDeviceMetrics(state.devices, data.devices || []);
     state.steps = Array.isArray(data.steps) ? data.steps : [];
     renderDevices();
     processSteps.setSteps(selectedStepRows());
-    updateKpis();
   } else if (message.type === "dashboard.invalidate") {
     const topics = Array.isArray(message.topics) ? message.topics : [];
     statistics.invalidate(topics);
@@ -258,10 +228,10 @@ function handleSocketMessage(message) {
   }
 }
 
-async function loadLiveSnapshot() {
+async function loadLiveSnapshot({ resetIdleBaseline = false } = {}) {
   try {
     const data = await api.get("/api/ui/dashboard/live");
-    applyLiveSnapshot(data || {});
+    applyLiveSnapshot(data || {}, { resetIdleBaseline });
     return true;
   } catch (error) {
     showToast(`读取看板实时数据失败：${error.message || error}`, "error");
@@ -324,6 +294,80 @@ async function handleReorderDevices(orderedKeys) {
   } finally {
     reorderPending = false;
   }
+}
+
+async function handleToggleStation(deviceId, stationNo, enabled) {
+  try {
+    await api.patch(
+      `/api/ui/stations/${encodeURIComponent(deviceId)}/${stationNo}/enabled`,
+      { enabled: Boolean(enabled) },
+    );
+    showToast(`工位 ${stationNo} 已${enabled ? "启用" : "禁用"}`, "success");
+    await loadLiveSnapshot();
+  } catch (error) {
+    showToast(`切换工位状态失败：${error.message || error}`, "error");
+    await loadLiveSnapshot();
+  }
+}
+
+async function openMonitorSettings() {
+  const modal = openModal({ title: "监控设置" });
+  modal.body.innerHTML = '<div class="empty-state compact">正在读取监控设置...</div>';
+  let settings;
+  try {
+    settings = await api.get("/api/ui/dashboard/settings");
+  } catch (error) {
+    modal.body.innerHTML = `<div class="form-error">读取设置失败：${escapeHtml(error.message || error)}</div>`;
+    return;
+  }
+  modal.body.innerHTML = `
+    <form class="monitor-settings-form" data-role="monitor-settings-form" novalidate>
+      <p class="monitor-settings-hint">阈值单位为秒；修改后看板会立即按新阈值计算工位在线和条码空闲状态。</p>
+      <div class="monitor-settings-grid">
+        <label class="field-label">离线判定阈值（秒）
+          <input type="number" min="1" step="1" name="heartbeat_timeout_seconds" value="${escapeHtml(settings.heartbeat_timeout_seconds)}" required>
+        </label>
+        <label class="field-label">空闲判定阈值（秒）
+          <input type="number" min="1" step="1" name="idle_threshold_seconds" value="${escapeHtml(settings.idle_threshold_seconds)}" required>
+        </label>
+      </div>
+      <div class="monitor-settings-actions">
+        <button class="btn" type="button" data-role="settings-cancel">取消</button>
+        <button class="btn primary" type="submit">保存设置</button>
+      </div>
+      <div class="form-error" data-role="settings-error" role="alert"></div>
+    </form>`;
+  const form = modal.body.querySelector("[data-role=monitor-settings-form]");
+  const errorEl = modal.body.querySelector("[data-role=settings-error]");
+  modal.body.querySelector("[data-role=settings-cancel]")?.addEventListener("click", () => modal.close());
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (errorEl) errorEl.textContent = "";
+    const heartbeat = Number(form.elements.heartbeat_timeout_seconds.value);
+    const idle = Number(form.elements.idle_threshold_seconds.value);
+    if (!Number.isInteger(heartbeat) || heartbeat < 1) {
+      if (errorEl) errorEl.textContent = "离线判定阈值必须是大于 0 的整数";
+      return;
+    }
+    if (!Number.isInteger(idle) || idle < 1) {
+      if (errorEl) errorEl.textContent = "空闲判定阈值必须是大于 0 的整数";
+      return;
+    }
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    try {
+      await api.put("/api/ui/dashboard/settings", {
+        heartbeat_timeout_seconds: heartbeat,
+        idle_threshold_seconds: idle,
+      });
+      modal.close();
+      showToast("监控设置已保存", "success");
+      await loadLiveSnapshot();
+    } catch (error) {
+      if (errorEl) errorEl.textContent = `保存失败：${error.message || error}`;
+      if (submit) submit.disabled = false;
+    }
+  });
 }
 
 function toggleFullscreen(force) {
@@ -394,7 +438,7 @@ function bindInteractions() {
   elements.refreshButton?.addEventListener("click", async () => {
     elements.refreshButton.disabled = true;
     try {
-      await loadLiveSnapshot();
+      await loadLiveSnapshot({ resetIdleBaseline: true });
       if (state.activeTab === "statistics") await statistics.refresh();
       showToast("看板数据已刷新", "info");
     } finally {
@@ -406,6 +450,9 @@ function bindInteractions() {
     if (event.key === "Escape" && elements.workspace?.classList.contains("is-fullscreen")) {
       toggleFullscreen(false);
     }
+  });
+  elements.monitorSettingsButton?.addEventListener("click", () => {
+    openMonitorSettings();
   });
   elements.deviceManagerButton?.addEventListener("click", async () => {
     if (managerLoading) return;
@@ -444,7 +491,7 @@ const socket = createDashboardSocket({
 async function bootstrap() {
   try {
     const snapshot = await api.get("/api/ui/dashboard/live");
-    applyLiveSnapshot(snapshot || {});
+    applyLiveSnapshot(snapshot || {}, { resetIdleBaseline: true });
     if (state.selectedProcess) {
       const result = await api.post("/api/ui/dashboard/devices/process", {
         process_code: state.selectedProcess,

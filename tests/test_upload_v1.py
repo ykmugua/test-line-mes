@@ -119,3 +119,55 @@ def test_v1_upload_writes_overview(client, seeded_master):
     assert row["FailTestSteps"] == '["S1"]'
     assert len(row["details"]) == 1
     assert row["details"][0]["TestStep"] == "S1"
+def test_v1_upload_not_blocked_by_disabled_device_station_fixture_and_testunit(client, seeded_master):
+    disabled_device = client.patch(
+        "/api/ui/master/devices/enabled",
+        json={"record_id": "TEST-01", "enabled": False},
+    )
+    assert disabled_device.status_code == 200, disabled_device.text
+    disabled_station = client.patch(
+        "/api/ui/stations/TEST-01/1/enabled",
+        json={"enabled": False},
+    )
+    assert disabled_station.status_code == 200, disabled_station.text
+    disabled_fixture = client.patch(
+        "/api/ui/master/fixtures/enabled",
+        json={"record_id": "F-NBA-1", "enabled": False},
+    )
+    assert disabled_fixture.status_code == 200, disabled_fixture.text
+    disabled_testunit = client.patch(
+        "/api/ui/fixtures/F-NBA-1/testunits/1/enabled",
+        json={"enabled": False},
+    )
+    assert disabled_testunit.status_code == 200, disabled_testunit.text
+
+    response = client.post("/api/v1/test-results", json=_payload())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["success"] is True, body
+
+def test_v1_upload_increments_fixture_testunit_usage_once(client, seeded_master):
+    first = _payload(result="FAIL")
+    first["isfinalreport"] = "false"
+    first_response = client.post("/api/v1/test-results", json=first)
+    assert first_response.status_code == 200, first_response.text
+    assert first_response.json()["success"] is True
+
+    duplicate_response = client.post("/api/v1/test-results", json=first)
+    assert duplicate_response.status_code == 200
+    assert duplicate_response.json()["success"] is False
+
+    second = _payload(result="PASS", testexecutetime="2025/4/22 13:55:36.123")
+    second["isfinalreport"] = "false"
+    second["details"][0]["TestResult"] = "true"
+    second_response = client.post("/api/v1/test-results", json=second)
+    assert second_response.status_code == 200, second_response.text
+    assert second_response.json()["success"] is True
+
+    master = client.get("/api/ui/master").json()
+    fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-NBA-1")
+    unit1 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 1)
+    unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 2)
+    assert unit1["usage_count"] == 2
+    assert unit1["max_usage_count"] is None
+    assert unit2["usage_count"] == 0

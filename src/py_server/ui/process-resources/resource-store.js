@@ -5,7 +5,7 @@ export const MASTER_KEYS = [
   "steps",
   "devices",
   "trays",
-  "needle_beds",
+  "fixtures",
   "programs",
   "program_versions",
   "components",
@@ -43,5 +43,32 @@ export const store = {
       record_id: String(recordId),
       enabled: Boolean(enabled),
     });
+  },
+
+  async setStationEnabled(deviceId, stationNo, enabled) {
+    return api.patch(
+      `/api/ui/stations/${encodeURIComponent(deviceId)}/${encodeURIComponent(stationNo)}/enabled`,
+      { enabled: Boolean(enabled) },
+    );
+  },
+
+  async setFixtureTestunitEnabled(fixtureCode, fixtureUnitNo, enabled) {
+    return api.patch(
+      `/api/ui/fixtures/${encodeURIComponent(fixtureCode)}/testunits/${encodeURIComponent(fixtureUnitNo)}/enabled`,
+      { enabled: Boolean(enabled) },
+    );
+  },
+
+  async setFixtureTestunitUsageLimit(fixtureCode, fixtureUnitNo, maxUsageCount) {
+    return api.patch(
+      `/api/ui/fixtures/${encodeURIComponent(fixtureCode)}/testunits/${encodeURIComponent(fixtureUnitNo)}/usage-limit`,
+      { max_usage_count: maxUsageCount === null ? null : Number(maxUsageCount) },
+    );
+  },
+
+  async resetFixtureTestunitUsage(fixtureCode, fixtureUnitNo) {
+    return api.post(
+      `/api/ui/fixtures/${encodeURIComponent(fixtureCode)}/testunits/${encodeURIComponent(fixtureUnitNo)}/usage/reset`,
+    );
   },
 };

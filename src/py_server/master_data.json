@@ -162,21 +162,21 @@
       "program_id": "ICT_Program"
     }
   ],
-  "needle_beds": [
+  "fixtures": [
     {
-      "needle_bed_code": "F-FCT-1",
-      "needle_bed_name": "FCT治具",
-      "needle_bed_number": "1",
-      "needle_bed_model": "NB-FCT",
+      "fixture_code": "F-FCT-1",
+      "fixture_name": "FCT治具",
+      "fixture_number": "1",
+      "fixture_model": "NB-FCT",
       "unit_count": 2,
       "enabled": true,
       "remark": ""
     },
     {
-      "needle_bed_code": "F-ICT-1",
-      "needle_bed_name": "ICT治具",
-      "needle_bed_number": "1",
-      "needle_bed_model": "NB-ICT",
+      "fixture_code": "F-ICT-1",
+      "fixture_name": "ICT治具",
+      "fixture_number": "1",
+      "fixture_model": "NB-ICT",
       "unit_count": 2,
       "enabled": true,
       "remark": ""
@@ -233,7 +233,7 @@
         {
           "device_model": "ICT",
           "station_no": 1,
-          "needle_bed_model": "NB-ICT"
+          "fixture_model": "NB-ICT"
         }
       ]
     },
@@ -248,12 +248,12 @@
         {
           "device_model": "FCT",
           "station_no": 1,
-          "needle_bed_model": "NB-FCT"
+          "fixture_model": "NB-FCT"
         },
         {
           "device_model": "FCT",
           "station_no": 2,
-          "needle_bed_model": "NB-FCT"
+          "fixture_model": "NB-FCT"
         }
       ]
     }

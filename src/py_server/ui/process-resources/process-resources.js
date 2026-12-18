@@ -8,7 +8,7 @@ import { SIMPLE_CONFIGS, SimpleResourceView } from "./simple-views.js";
 import { ProcessesView } from "./processes-view.js";
 import { ProgramsView } from "./programs-view.js";
 
-const TABS = ["processes", "steps", "programs", "components", "devices", "needle_beds", "trays"];
+const TABS = ["processes", "steps", "programs", "components", "devices", "fixtures", "trays"];
 const EDIT_ROLES = new Set(["admin", "engineer"]);
 const state = {
   activeTab: sessionStorage.getItem("mes_process_resources_tab") || "processes",
@@ -59,7 +59,7 @@ const views = {
   programs: new ProgramsView({ container: elements.viewContainer, store, app }),
   components: new SimpleResourceView({ container: elements.viewContainer, store, app, config: SIMPLE_CONFIGS.components }),
   devices: new SimpleResourceView({ container: elements.viewContainer, store, app, config: SIMPLE_CONFIGS.devices }),
-  needle_beds: new SimpleResourceView({ container: elements.viewContainer, store, app, config: SIMPLE_CONFIGS.needle_beds }),
+  fixtures: new SimpleResourceView({ container: elements.viewContainer, store, app, config: SIMPLE_CONFIGS.fixtures }),
   trays: new SimpleResourceView({ container: elements.viewContainer, store, app, config: SIMPLE_CONFIGS.trays }),
 };
 

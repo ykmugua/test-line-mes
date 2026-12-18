@@ -69,27 +69,66 @@ function validateRoutes(rows) {
   return { rows: result, error: null };
 }
 
-function validateStationFixtures(rows) {
+function validateStationFixtures(rows, stationCounts = new Map()) {
   const result = [];
   const seen = new Set();
   for (const row of rows || []) {
     const deviceModel = cleanText(row?.device_model);
-    const needleBedModel = cleanText(row?.needle_bed_model);
+    const fixtureModel = cleanText(row?.fixture_model);
     const rawStation = cleanText(row?.station_no);
-    if (!deviceModel && !needleBedModel && !rawStation) continue;
+    if (!deviceModel && !fixtureModel && !rawStation) continue;
     if (!deviceModel) return { rows: null, error: "工位配置必须选择设备型号" };
     const stationNo = toPositiveInt(rawStation);
     if (stationNo === null) return { rows: null, error: "工位号必须是大于 0 的整数" };
+    const limit = stationCounts.get(deviceModel);
+    if (limit && stationNo > limit) {
+      return { rows: null, error: `设备型号 ${deviceModel} 工位 ${stationNo} 超出最大工位数 ${limit}` };
+    }
     const key = `${deviceModel}::${stationNo}`;
     if (seen.has(key)) return { rows: null, error: `设备型号 ${deviceModel} 工位 ${stationNo} 重复` };
     seen.add(key);
-    result.push({ device_model: deviceModel, station_no: stationNo, needle_bed_model: needleBedModel });
+    result.push({ device_model: deviceModel, station_no: stationNo, fixture_model: fixtureModel });
   }
   return { rows: result, error: null };
 }
 
 function withSelected(options, selected) {
   return uniqueSorted([...(options || []), ...(selected ? [selected] : [])]);
+}
+
+function stationCountsByModel(devices) {
+  const counts = new Map();
+  for (const item of devices || []) {
+    const model = cleanText(item?.device_model);
+    if (!model) continue;
+    const count = Math.max(1, Number(item?.station_count) || 1);
+    counts.set(model, Math.max(counts.get(model) || 1, count));
+  }
+  return counts;
+}
+
+function nextStationFixture(devices, rows) {
+  const counts = stationCountsByModel(devices);
+  const models = uniqueSorted([...counts.keys()]);
+  if (!models.length) return null;
+  const current = Array.isArray(rows) ? rows : [];
+  const preferred = cleanText(current[current.length - 1]?.device_model) || models[0];
+  const modelOrder = [preferred, ...models.filter((model) => model !== preferred)];
+  for (const model of modelOrder) {
+    const used = new Set(
+      current
+        .filter((row) => cleanText(row?.device_model) === model)
+        .map((row) => Number(row?.station_no))
+        .filter((station) => Number.isInteger(station) && station > 0),
+    );
+    const limit = counts.get(model) || 1;
+    for (let station = 1; station <= limit; station += 1) {
+      if (!used.has(station)) {
+        return { device_model: model, station_no: station, fixture_model: "" };
+      }
+    }
+  }
+  return null;
 }
 
 function blankResource(processCode, stepNo) {
@@ -643,35 +682,32 @@ export class ProcessesView {
       .map((item) => String(item.program_version))
       .sort(compareVersionsDesc);
     if (draft.program_version && !versions.includes(draft.program_version)) versions.push(draft.program_version);
-    const devicesByModel = new Map();
-    for (const item of this.store.data.devices || []) {
-      const model = cleanText(item.device_model);
-      if (!model) continue;
-      const count = Math.max(1, Number(item.station_count) || 1);
-      devicesByModel.set(model, Math.max(devicesByModel.get(model) || 1, count));
-    }
+    const devicesByModel = stationCountsByModel(this.store.data.devices);
     const deviceOptions = withSelected(
       uniqueSorted(this.store.data.devices.map((item) => item.device_model)),
       ...(draft.station_fixtures || []).map((item) => item.device_model),
     );
     const fixtureOptions = withSelected(
-      uniqueSorted(this.store.data.needle_beds.map((item) => item.needle_bed_model)),
-      ...(draft.station_fixtures || []).map((item) => item.needle_bed_model),
+      uniqueSorted(this.store.data.fixtures.map((item) => item.fixture_model)),
+      ...(draft.station_fixtures || []).map((item) => item.fixture_model),
     );
     const trayOptions = withSelected(uniqueSorted(this.store.data.trays.map((item) => item.tray_model)), ...(draft.tray_models || []));
     const dirty = this._isStepDirty(code, activeStep);
     const stationRows = draft.station_fixtures || [];
     const stationEditor = stationRows.length
-      ? stationRows.map((row, index) => `
+      ? stationRows.map((row, index) => {
+          const limit = devicesByModel.get(row.device_model) || 0;
+          return `
           <div class="station-fixture-row" data-station-row="${index}">
             <label class="field-label"><span>设备型号</span><select data-station-index="${index}" data-station-field="device_model">${optionHtml(deviceOptions, row.device_model, "请选择设备型号")}</select></label>
-            <label class="field-label"><span>工位号${devicesByModel.has(row.device_model) ? `（最大 ${devicesByModel.get(row.device_model)}）` : ""}</span><input type="number" min="1" step="1" data-station-index="${index}" data-station-field="station_no" value="${escapeHtml(row.station_no ?? 1)}"></label>
-            <label class="field-label"><span>治具型号</span><select data-station-index="${index}" data-station-field="needle_bed_model"><option value="">不使用治具</option>${fixtureOptions.map((model) => `<option value="${escapeHtml(model)}" ${String(model) === String(row.needle_bed_model || "") ? "selected" : ""}>${escapeHtml(model)}</option>`).join("")}</select></label>
+            <label class="field-label"><span>工位号${limit ? `（最大 ${limit}）` : ""}</span><input type="number" min="1"${limit ? ` max="${limit}"` : ""} step="1" data-station-index="${index}" data-station-field="station_no" value="${escapeHtml(row.station_no ?? 1)}"></label>
+            <label class="field-label"><span>治具型号</span><select data-station-index="${index}" data-station-field="fixture_model"><option value="">不使用治具</option>${fixtureOptions.map((model) => `<option value="${escapeHtml(model)}" ${String(model) === String(row.fixture_model || "") ? "selected" : ""}>${escapeHtml(model)}</option>`).join("")}</select></label>
             <button class="btn small danger" type="button" data-delete-station-fixture="${index}">删除</button>
-          </div>`).join("")
+          </div>`;
+        }).join("")
       : '<div class="empty-state compact">当前工序尚未配置设备工位，请点击“新增设备工位”。</div>';
     const stationSummary = stationRows.length
-      ? stationRows.map((row) => `${row.device_model} · 工位 ${row.station_no} → ${row.needle_bed_model || "不使用治具"}`).join("；")
+      ? stationRows.map((row) => `${row.device_model} · 工位 ${row.station_no} → ${row.fixture_model || "不使用治具"}`).join("；")
       : "—";
     const formHtml = editable
       ? `<div class="resource-form-grid">
@@ -785,19 +821,49 @@ export class ProcessesView {
     });
     this.container.querySelector("[data-add-station-fixture]")?.addEventListener("click", () => {
       if (!Array.isArray(draft.station_fixtures)) draft.station_fixtures = [];
-      draft.station_fixtures.push({ device_model: deviceOptions[0] || "", station_no: 1, needle_bed_model: "" });
+      const next = nextStationFixture(this.store.data.devices, draft.station_fixtures);
+      if (!next) {
+        const hasDeviceModels = stationCountsByModel(this.store.data.devices).size > 0;
+        const message = hasDeviceModels
+          ? "当前工序已配置全部设备的可行工位"
+          : "请先在设备页维护设备型号和工位数";
+        this.app.notify(message, "info");
+        return;
+      }
+      draft.station_fixtures.push(next);
       markResourceDirty();
       this._renderDetail();
     });
+    const stationCounts = stationCountsByModel(this.store.data.devices);
     this.container.querySelectorAll("[data-station-field]").forEach((input) => {
       const eventName = input.tagName === "SELECT" ? "change" : "input";
       input.addEventListener(eventName, () => {
         const index = Number(input.dataset.stationIndex);
         const field = input.dataset.stationField;
-        if (!draft.station_fixtures?.[index]) return;
-        draft.station_fixtures[index][field] = field === "station_no" ? Number(input.value) : input.value;
+        const current = draft.station_fixtures?.[index];
+        if (!current) return;
+        if (field === "station_no") {
+          const limit = stationCounts.get(cleanText(current.device_model)) || 0;
+          let stationNo = Number(input.value);
+          if (limit && input.value !== "" && Number.isFinite(stationNo) && stationNo > limit) {
+            stationNo = limit;
+            input.value = String(limit);
+          }
+          current.station_no = stationNo;
+        } else {
+          current[field] = input.value;
+        }
         markResourceDirty();
-        if (field === "device_model") this._renderDetail();
+        if (field === "device_model") {
+          const limit = stationCounts.get(cleanText(current.device_model)) || 0;
+          const currentStation = Number(current.station_no);
+          if (limit && (!Number.isFinite(currentStation) || currentStation < 1)) {
+            current.station_no = 1;
+          } else if (limit && currentStation > limit) {
+            current.station_no = limit;
+          }
+          this._renderDetail();
+        }
       });
     });
     this.container.querySelectorAll("[data-delete-station-fixture]").forEach((button) => {
@@ -884,6 +950,7 @@ export class ProcessesView {
       return;
     }
     const selectedRows = [];
+    const stationCounts = stationCountsByModel(this.store.data.devices);
     for (const stepNo of orderedSteps) {
       const draft = this._resourceDraft(code, stepNo);
       if (draft.program_version && !draft.program_code) {
@@ -892,7 +959,7 @@ export class ProcessesView {
         this.app.notify(message, "error");
         return;
       }
-      const validatedStations = validateStationFixtures(draft.station_fixtures);
+      const validatedStations = validateStationFixtures(draft.station_fixtures, stationCounts);
       if (validatedStations.error) {
         const message = `工序 ${stepNo}：${validatedStations.error}`;
         if (errorEl) errorEl.textContent = message;

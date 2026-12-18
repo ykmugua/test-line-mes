@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 class ProgramStatusIn(BaseModel):
@@ -41,15 +41,28 @@ class ProgramVersionPatch(BaseModel):
 
 
 class DeviceHeartbeatIn(BaseModel):
-    """设备心跳上报。"""
+    """设备工位心跳上报。"""
     device_id: str = Field(min_length=1)
+    stationunit: int | None = Field(default=None, ge=1)
 
 
 class DeviceTestStartIn(BaseModel):
-    """测试开始上报。"""
+    """单个治具测试单元的测试开始上报。"""
     device_id: str = Field(min_length=1)
     stationunit: int = Field(ge=1)
-    workpiece: str | None = None
+    fixtureunit: int = Field(ge=1)
+    barcode: str = Field(min_length=1)
+
+
+class DeviceTestEndIn(BaseModel):
+    """单个治具测试单元的测试结束上报。result: 1=通过、0=失败、-1=取消。"""
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: str = Field(min_length=1)
+    stationunit: int = Field(ge=1)
+    fixtureunit: int = Field(ge=1)
+    barcode: str = Field(min_length=1)
+    result: Literal[-1, 0, 1]
 
 
 class VariableWriteIn(BaseModel):
@@ -149,3 +162,24 @@ class UserRoleIn(BaseModel):
 class UserPasswordIn(BaseModel):
     """重置密码请求。"""
     password: str = Field(min_length=1)
+
+
+class StationEnabledIn(BaseModel):
+    """工位启用/禁用切换。"""
+    enabled: bool
+
+
+class FixtureTestUnitEnabledIn(BaseModel):
+    """治具测试单元启用/禁用切换。"""
+    enabled: bool
+
+
+class FixtureTestUnitUsageLimitIn(BaseModel):
+    """治具测试单元使用次数上限；None 表示不限次数。"""
+    max_usage_count: int | None = Field(default=None, ge=1)
+
+
+class DashboardSettingsIn(BaseModel):
+    """看板阈值配置。"""
+    heartbeat_timeout_seconds: int = Field(ge=1)
+    idle_threshold_seconds: int = Field(ge=1)

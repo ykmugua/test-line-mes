@@ -184,30 +184,30 @@
       "program_id": 3
     }
   ],
-  "needle_beds": [
+  "fixtures": [
     {
-      "needle_bed_code": "F-NBA-1",
-      "needle_bed_name": "治具A-1",
-      "needle_bed_number": "1",
-      "needle_bed_model": "NB-A",
+      "fixture_code": "F-NBA-1",
+      "fixture_name": "治具A-1",
+      "fixture_number": "1",
+      "fixture_model": "NB-A",
       "unit_count": 2,
       "enabled": true,
       "remark": ""
     },
     {
-      "needle_bed_code": "F-NBB-1",
-      "needle_bed_name": "治具B-1",
-      "needle_bed_number": "1",
-      "needle_bed_model": "NB-B",
+      "fixture_code": "F-NBB-1",
+      "fixture_name": "治具B-1",
+      "fixture_number": "1",
+      "fixture_model": "NB-B",
       "unit_count": 2,
       "enabled": true,
       "remark": ""
     },
     {
-      "needle_bed_code": "F-NBC-1",
-      "needle_bed_name": "治具C-1",
-      "needle_bed_number": "1",
-      "needle_bed_model": "NB-C",
+      "fixture_code": "F-NBC-1",
+      "fixture_name": "治具C-1",
+      "fixture_number": "1",
+      "fixture_model": "NB-C",
       "unit_count": 2,
       "enabled": true,
       "remark": ""
@@ -317,17 +317,17 @@
         {
           "device_model": "DM-T01",
           "station_no": 1,
-          "needle_bed_model": "NB-A"
+          "fixture_model": "NB-A"
         },
         {
           "device_model": "DM-T01",
           "station_no": 2,
-          "needle_bed_model": "NB-B"
+          "fixture_model": "NB-B"
         },
         {
           "device_model": "DM-01B",
           "station_no": 1,
-          "needle_bed_model": "NB-A"
+          "fixture_model": "NB-A"
         }
       ]
     },
@@ -340,12 +340,12 @@
         {
           "device_model": "DM-T02",
           "station_no": 1,
-          "needle_bed_model": "NB-B"
+          "fixture_model": "NB-B"
         },
         {
           "device_model": "DM-T02",
           "station_no": 2,
-          "needle_bed_model": "NB-C"
+          "fixture_model": "NB-C"
         }
       ]
     },
@@ -358,7 +358,7 @@
         {
           "device_model": "DM-T03",
           "station_no": 1,
-          "needle_bed_model": "NB-C"
+          "fixture_model": "NB-C"
         }
       ]
     },
@@ -371,12 +371,12 @@
         {
           "device_model": "DM-T01",
           "station_no": 1,
-          "needle_bed_model": "NB-A"
+          "fixture_model": "NB-A"
         },
         {
           "device_model": "DM-T01",
           "station_no": 2,
-          "needle_bed_model": "NB-B"
+          "fixture_model": "NB-B"
         }
       ]
     },
@@ -389,12 +389,12 @@
         {
           "device_model": "DM-T02",
           "station_no": 1,
-          "needle_bed_model": "NB-B"
+          "fixture_model": "NB-B"
         },
         {
           "device_model": "DM-T02",
           "station_no": 2,
-          "needle_bed_model": "NB-C"
+          "fixture_model": "NB-C"
         }
       ]
     },
@@ -407,7 +407,7 @@
         {
           "device_model": "DM-T03",
           "station_no": 1,
-          "needle_bed_model": "NB-C"
+          "fixture_model": "NB-C"
         }
       ]
     }

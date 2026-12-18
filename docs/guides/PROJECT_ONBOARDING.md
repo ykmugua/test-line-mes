@@ -14,7 +14,7 @@
 - 数据库只有一个：`data/mes.db`。
 - 主数据与工艺配置、Flow 流转、Test 测试记录是同一个库内的三个逻辑区域。
 - 页面位于 `src/py_server/ui/`，由 FastAPI 同源托管。
-- 当前 Schema 共 22 张表，表清单见 [代码详解](CODEBASE_GUIDE.md#6-数据库设计)。
+- 当前 Schema 共 25 张表，表清单见 [代码详解](CODEBASE_GUIDE.md#6-数据库设计)。
 
 最重要的边界：
 
@@ -59,6 +59,7 @@ uv sync
 - `src/py_server/constants.py`
 - `src/py_server/engine.py`
 - [数据库约定](../database/测试报告数据库约定.md)
+- [工位与看板状态数据库约定](../database/工位与看板状态数据库约定.md)
 - [产品流转数据库约定](../database/产品流转数据库约定.md)
 - [工艺配置数据库约定](../database/工艺配置数据库约定.md)
 
@@ -179,7 +180,7 @@ POST /api/v1/test-results
       -> repositories/report_details_store.py：写 test_records、test_record_details
       -> repositories/flow_store.py：更新 flow_product_overview、flow_active_components
       -> repositories/flow_store.py：追加 flow_product_route_logs、flow_product_lock_logs
-      -> 刷新设备状态与看板数据
+      -> 刷新报告查询、KPI 和统计（不修改工位/条码监控状态）
 ```
 
 ### 链路 B：手动入站与当前态释放

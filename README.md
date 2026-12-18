@@ -8,12 +8,12 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| 测试数据看板 | 原生 Web 看板（FastAPI 同源托管）：工艺选择、设备工位卡片四视图、按工艺拖拽排序、监控设备工位显示/隐藏、全屏、工序汇总、全局 KPI/统计与 6 个详情钻取、CSV 下载、WebSocket 实时刷新；另含登录与管理员账号管理 |
+| 测试数据看板 | 原生 Web 看板（FastAPI 同源托管）：工艺选择、设备工位卡片四视图、工位在线/离线/禁用状态与顶部禁用开关、按治具测试单元显示条码槽位（空闲/测试中/通过/失败/取消及按状态累计的 `HH:MM:SS` 测试时间）、监控设置阈值、按工艺拖拽排序、监控设备工位显示/隐藏、全屏、工序汇总、全局 KPI/统计与 6 个详情钻取、CSV 下载、WebSocket 实时刷新；另含登录与管理员账号管理 |
 | 工位操作台 | 原生 Web：工件入站（配置进度、载具载荷仓位、空仓位补位、入站草稿跨页面保留）、在制与载具查看、工件解绑/工件释放、无载具工件下线、载具解绑、扫码/批量解锁；按产品型号 + 工序校验载具型号 |
 | 产品查询 | 原生 Web：工件流转追溯、测试履历、测试报告查询；选中测试记录或测试报告后按模板下载 CSV |
-| 工艺与资源 | 原生 Web：7 个标签页维护工艺、工序、程序、组件、设备、治具、载具；设备支持配置工位数，工艺含路线与按设备型号 + 工位配置的工序资源，程序支持发布版本、版本说明编辑与停用/删除，其余资源支持模板新建 |
+| 工艺与资源 | 原生 Web：7 个标签页维护工艺、工序、程序、组件、设备、治具、载具；设备支持配置工位数并通过“设置工位”弹窗按工位独立启用/停用，列表汇总有效状态与启用工位数；治具支持配置测试单元数并通过“设置单元”弹窗按测试单元独立启用/停用，同时记录每个测试单元的使用次数、可配置次数上限并支持人工重置，列表汇总有效状态、启用单元数和最高使用率，工艺含路线与按设备型号 + 工位配置的工序资源，程序支持发布版本、版本说明编辑与停用/删除，其余资源支持模板新建 |
 | 开放性变量 | 原生 Web：三层变量树、变量定义、JSON 值编辑、层级视图与接口示例 |
-| 设备接口 | 程序拉取/下载、程序状态上报、V1.4 整单测试上报、放行查询、变量读写 |
+| 设备接口 | 程序拉取/下载、程序状态上报、工位心跳、测试开始/结束（按治具测试单元）、V1.4 整单测试上报、进站校验、变量读写 |
 
 技术栈：Python 3.14、FastAPI、原生 HTML/CSS/JavaScript、ECharts、SQLAlchemy Core、SQLite。所有页面由 FastAPI 同源托管。
 
@@ -153,12 +153,12 @@ test-line-mes/
 
 | 文件 | 用途 |
 | --- | --- |
-| `mes.db` | 单一统一库：主数据、Flow 流转、Test 测试、变量与设备状态 |
+| `mes.db` | 单一统一库：主数据、Flow 流转、Test 测试、变量、工位状态、治具测试单元状态、条码测试状态、看板阈值与看板设备心跳 |
 | `flow_workpieces` / `flow_active_components` / `flow_product_overview` / `flow_product_route_logs` / `flow_product_lock_logs` | Flow 流转模块：工件档案、当前在制、流转快照、流转事件与锁定审计 |
 | `test_records` / `test_record_details` | Test 测试模块：测试报告主表与测试步骤明细 |
 | `programs/` | 程序文件静态目录 |
 
-新版设计不再使用按工序分库或按工序分表；所有报告写入 `test_records`，明细写入 `test_record_details`。SQLite 使用 WAL；清理或迁移数据时需先停止 8000 服务。
+新版设计不再使用按工序分库或按工序分表；所有报告写入 `test_records`，明细写入 `test_record_details`。SQLite 使用 WAL；清理或迁移数据时需先停止 8000 服务，查看或备份数据库时需连同 `mes.db-wal`、`mes.db-shm`，或先执行 checkpoint。
 
 重建演示数据：
 
@@ -182,10 +182,18 @@ Swagger 文档见 `/docs`。常用接口：
 | POST | `/api/program/status` | 上报程序版本/manifestHash/自检结果 |
 | POST | `/api/v1/test-results` | V1.4 整单测试上报（机台主接口） |
 | GET | `/api/ui/interlock-check` | 工件放行判定 |
-| POST | `/api/workpiece/check-in` | 设备进站资格校验（按设备、工位、治具校验） |
-| POST | `/api/device/test-start` | 设备工位测试开始信号 |
+| POST | `/api/workpiece/check-in` | 设备进站资格校验（按设备、工位、治具、治具测试单元校验，禁用状态在此拦截） |
+| POST | `/api/device/heartbeat` | 设备工位心跳，返回在线/禁用状态 |
+| POST | `/api/device/test-start` | 按治具测试单元开始测试 |
+| POST | `/api/device/test-end` | 按治具测试单元结束测试（1=通过、0=失败、-1=取消） |
 | GET | `/api/open-variables/query` | 按点分路径查询开放变量 |
 | PATCH | `/api/open-variables/update` | 批量设置/删除开放变量 |
+| GET | `/api/ui/dashboard/settings` | 读取看板离线/空闲阈值 |
+| PUT | `/api/ui/dashboard/settings` | 保存看板离线/空闲阈值 |
+| PATCH | `/api/ui/stations/{device_id}/{station_no}/enabled` | 启用/禁用物理工位 |
+| PATCH | `/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/enabled` | 启用/禁用治具测试单元 |
+| PATCH | `/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage-limit` | 设置治具测试单元使用次数上限（为空表示不限） |
+| POST | `/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage/reset` | 将治具测试单元使用次数重置为 0 |
 | GET | `/api/ui/master` | 页面主数据快照 |
 | GET | `/api/ui/product/flow-overview` | 工件流转查询 |
 | GET | `/api/ui/product/report-query` | 测试报告查询（单库 + step_no 筛选） |
@@ -196,11 +204,11 @@ Swagger 文档见 `/docs`。常用接口：
 | POST | `/api/ui/workbench/workpiece-release` | 单个工件释放（解绑） |
 | POST | `/api/ui/workbench/tray-unbind` | 载具解绑 |
 
-设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、进站校验、测试开始、V1.4 报告上传、变量读写。UI 接口不提供给设备端使用。
+设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、工位心跳、进站校验、测试开始、测试结束、V1.4 报告上传、变量读写。UI 接口不提供给设备端使用。
 
 V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
 
-上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照。只有最终报告（`isfinalreport=true`）才推进工序。
+上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照；每次成功写入新报告时，还会对报告对应的治具测试单元增加 1 次使用次数（PASS/FAIL 均计入，重复幂等上传不计）。只有最终报告（`isfinalreport=true`）才推进工序。
 
 ---
 
@@ -213,8 +221,16 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 - 载具码：测试报告不保存载具字段；当前绑定载具在工位操作台“当前已绑定载具”和载具解绑页展示。
 - 载具解绑表示产品下线：写入一条“载具解绑”流转历史，删除 `flow_active_components` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
 - 设备主数据配置 `station_count` 个工位；工序资源按“设备型号 + 工位号”配置治具型号，同一工序内同一设备型号的同一工位最多一种治具，可为空表示不使用治具。
-- 工位入站按产品型号 + 工序校验允许载具型号；设备进站、测试开始和测试报告上传都带工位号，测试报告治具单元写入 `fixture_unit_no`。
+- 工位入站按产品型号 + 工序校验允许载具型号；设备进站、测试开始和测试报告上传都带工位号，测试报告治具单元写入 `fixture_unit_no`。测试结束接口只接收 `device_id / stationunit / fixtureunit / barcode / result`，结束时间由服务端接收时间决定，不接受客户端 `ended_at` 或 `reason`。
 - 看板按“工艺 + 设备 + 工位”显示、隐藏、排序和统计，同一设备不同工位分别展示。
+- 卡片状态分为工位状态（在线/离线/禁用）和条码测试状态（空闲/测试中/通过/失败/取消）；工位状态由工位心跳、启停状态和离线阈值计算，条码状态只由按治具测试单元的 `test-start` / `test-end` 控制。
+- 看板条码槽位的测试时间按 `HH:MM:SS` 展示：测试中为当前服务端时间减开始时间，通过/失败/取消为结束时间减开始时间，空闲为当前服务端时间减上次结束时间；从未有结束记录的空闲槽位从页面首次加载或手动刷新基准开始计时，WebSocket 推送不重置基准。
+- 工位禁用是物理工位级状态，可在看板卡片顶部和工艺与资源设备列表的“设置工位”弹窗中切换；治具测试单元禁用按治具 + 测试单元全局保存，在治具列表的“设置单元”弹窗中切换。设备或治具主数据停用时，其下工位/测试单元按禁用处理，但不覆盖各自的原始状态。
+- 工艺与资源列表中的设备状态/治具状态是汇总有效状态：父级总开关启用且至少一个工位/测试单元启用时才显示“启用”，否则显示“停用”；启用数量按当前有效状态计数。全部子项关闭时点击“启用”会同时启用父级和全部子项；父级关闭时点击“启用”只恢复父级及此前保存的子项状态。
+- 治具列表“最高使用率”从全部测试单元中选取：有有限上限时取 `usage_count / max_usage_count` 最大者，全部不限时取使用次数最高者；显示为 `usage_count / max_usage_count` 或 `usage_count / 不限`。
+- 治具测试单元的使用次数按 `fixture_id + fixture_unit_no` 独立累计，次数上限可空（空值表示不限）；达到上限后不自动修改启停状态，只在 `/api/workpiece/check-in` 拦截，可由 `admin/engineer` 在“设置单元”弹窗中人工重置为 0。
+- 设备、工位、治具、治具测试单元的禁用状态以及测试单元达到使用次数上限的派生状态只在 `/api/workpiece/check-in` 拦截；`test-start`、`test-end` 和 `/api/v1/test-results` 不做这些拦截。看板“监控设置”可配置离线阈值和空闲阈值。
+- `/api/v1/test-results` 只负责完整报告、测试履历、工序流转、锁定、KPI 和统计，不修改看板工位状态与条码槽位状态。
 - 当前产线占用以 `flow_active_components` 为准，历史流转以 `flow_product_route_logs` 为准，测试报告始终在 `test_records`。
 
 ---

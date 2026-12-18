@@ -57,55 +57,40 @@ function setOption(element, option) {
 }
 
 export function renderDeviceMetricsChart(element, metrics = {}) {
-  const categories = ["测试总数", "一次通过", "复测通过", "失败"];
-  const values = [
-    Number(metrics.total || 0),
-    Number(metrics.first_pass || 0),
-    Number(metrics.retest_pass || 0),
-    Number(metrics.fail || 0),
-  ];
-  const total = values[0];
-  const data = values.map((value, index) => ({
-    value,
-    itemStyle: { color: SERIES_COLORS[index], borderRadius: [0, 4, 4, 0] },
-  }));
+  const slices = [
+    { name: "一次通过", value: Number(metrics.first_pass || 0), color: SERIES_COLORS[1] },
+    { name: "复测通过", value: Number(metrics.retest_pass || 0), color: SERIES_COLORS[2] },
+    { name: "失败", value: Number(metrics.fail || 0), color: SERIES_COLORS[3] },
+  ].filter((item) => item.value > 0);
+  if (!slices.length) return setOption(element, emptyOption("今日暂无测试数据"));
   return setOption(element, {
-    animationDuration: 260,
-    grid: { left: 64, right: 58, top: 4, bottom: 4 },
+    animationDuration: 300,
     tooltip: {
-      trigger: "axis",
-      axisPointer: { type: "shadow" },
-      formatter: (items) => {
-        const item = items?.[0];
-        if (!item) return "";
-        const value = Number(item.value || 0);
-        const share = total > 0 ? (value / total * 100).toFixed(1) : "--";
-        return `${item.name}<br/>数量：${value}<br/>占比：${share}%`;
-      },
+      trigger: "item",
+      formatter: (item) => `${item.name}<br/>数量：${item.value}<br/>占比：${item.percent}%`,
     },
-    xAxis: { type: "value", show: false },
-    yAxis: {
-      type: "category",
-      inverse: true,
-      data: categories,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: "#475569", fontSize: 11 },
+    legend: {
+      bottom: 0,
+      left: "center",
+      itemWidth: 9,
+      itemHeight: 9,
+      itemGap: 12,
+      textStyle: { color: "#475569", fontSize: 10 },
     },
     series: [{
-      type: "bar",
-      data,
-      barWidth: 14,
-      label: {
-        show: true,
-        position: "right",
-        color: "#475569",
-        fontSize: 10,
-        formatter: (item) => {
-          const share = total > 0 ? ` (${(Number(item.value) / total * 100).toFixed(0)}%)` : "";
-          return `${item.value}${share}`;
-        },
-      },
+      type: "pie",
+      radius: "58%",
+      center: ["50%", "43%"],
+      avoidLabelOverlap: true,
+      itemStyle: { borderColor: "#fff", borderWidth: 2 },
+      label: { show: false },
+      labelLine: { show: false },
+      emphasis: { scale: true, scaleSize: 5 },
+      data: slices.map((item) => ({
+        name: item.name,
+        value: item.value,
+        itemStyle: { color: item.color },
+      })),
     }],
   });
 }

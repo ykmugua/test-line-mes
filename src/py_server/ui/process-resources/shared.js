@@ -70,7 +70,7 @@ export function parseStationFixtures(value, jsonValue) {
     return {
       device_model: cleanText(item?.device_model),
       station_no: Number.isInteger(station) && station > 0 ? station : 1,
-      needle_bed_model: cleanText(item?.needle_bed_model),
+      fixture_model: cleanText(item?.fixture_model),
     };
   }).filter((item) => item.device_model);
 }

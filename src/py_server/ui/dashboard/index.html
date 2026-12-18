@@ -77,34 +77,6 @@
       </header>
 
       <main class="content">
-        <section class="kpi-grid" aria-label="今日总览">
-          <div class="kpi-card">
-            <span class="kpi-card__label">监控工位</span>
-            <strong id="kpi-devices" class="kpi-card__value">0</strong>
-            <span id="kpi-online" class="kpi-card__hint">在线 0 · 测试中 0</span>
-          </div>
-          <div class="kpi-card accent-blue">
-            <span class="kpi-card__label">今日测试</span>
-            <strong id="kpi-total" class="kpi-card__value">0</strong>
-            <span class="kpi-card__hint">最终测试报告</span>
-          </div>
-          <div class="kpi-card accent-green">
-            <span class="kpi-card__label">今日合格</span>
-            <strong id="kpi-pass" class="kpi-card__value">0</strong>
-            <span class="kpi-card__hint">一次通过 + 复测通过</span>
-          </div>
-          <div class="kpi-card accent-amber">
-            <span class="kpi-card__label">今日良率</span>
-            <strong id="kpi-yield" class="kpi-card__value">--</strong>
-            <span class="kpi-card__hint">目标 98%</span>
-          </div>
-          <div class="kpi-card accent-red">
-            <span class="kpi-card__label">今日失败</span>
-            <strong id="kpi-fail" class="kpi-card__value">0</strong>
-            <span class="kpi-card__hint">需重点关注</span>
-          </div>
-        </section>
-
         <section id="dashboard-workspace" class="dashboard-workspace">
           <section class="dashboard-tabs-bar" aria-label="看板视图">
             <div class="dashboard-tabs" role="tablist">
@@ -125,6 +97,7 @@
                   <span>当前工艺</span>
                   <select id="dashboard-process-select" aria-label="选择看板展示工艺"></select>
                 </label>
+                <button id="open-monitor-settings" class="btn" type="button">监控设置</button>
                 <button id="open-device-manager" class="btn" type="button">监控设备管理</button>
               </div>
             </div>

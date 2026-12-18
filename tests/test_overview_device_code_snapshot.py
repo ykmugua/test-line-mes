@@ -9,7 +9,7 @@ from tests.helpers import push_result
 
 def test_refresh_overview_snapshot_writes_device_code(client, seeded_master):
     with with_conn() as conn:
-        conn.execute("INSERT OR IGNORE INTO needle_beds (needle_bed_code, needle_bed_name, unit_count, enabled) VALUES ('F100-1','F100-1',1,1)")
+        conn.execute("INSERT OR IGNORE INTO fixtures (fixture_code, fixture_name, unit_count, enabled) VALUES ('F100-1','F100-1',1,1)")
         conn.execute("INSERT OR IGNORE INTO flow_workpieces (barcode, component_id, component_code, workpiece_status, is_locked) VALUES ('SNAP-0001', 1, 'P-1001', 'PENDING', 0)")
         conn.execute("INSERT OR IGNORE INTO flow_product_overview (workpiece_id, process_id, process_code, flow_status) VALUES ((SELECT id FROM flow_workpieces WHERE barcode='SNAP-0001'), 1, 'PROC-001', 'IN_PROCESS')")
     push_result(client, "SNAP-0001", "TEST-01")
@@ -36,7 +36,7 @@ def test_backfill_overview_device_code(client, isolated):
 
 def test_route_log_links_test_record(client, seeded_master):
     with with_conn() as conn:
-        conn.execute("INSERT OR IGNORE INTO needle_beds (needle_bed_code, needle_bed_name, unit_count, enabled) VALUES ('F100-1','F100-1',1,1)")
+        conn.execute("INSERT OR IGNORE INTO fixtures (fixture_code, fixture_name, unit_count, enabled) VALUES ('F100-1','F100-1',1,1)")
         conn.execute("INSERT OR IGNORE INTO flow_workpieces (barcode, component_id, component_code, workpiece_status, is_locked) VALUES ('LINK-0001', 1, 'P-1001', 'PENDING', 0)")
         conn.execute("INSERT OR IGNORE INTO flow_product_overview (workpiece_id, process_id, process_code, flow_status) VALUES ((SELECT id FROM flow_workpieces WHERE barcode='LINK-0001'), 1, 'PROC-001', 'IN_PROCESS')")
         conn.execute("INSERT OR IGNORE INTO flow_active_components (workpiece_id, created_at, updated_at) VALUES ((SELECT id FROM flow_workpieces WHERE barcode='LINK-0001'), '', '')")

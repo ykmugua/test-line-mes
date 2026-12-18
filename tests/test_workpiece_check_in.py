@@ -7,6 +7,7 @@ from sqlalchemy import text
 from py_server import db, engine as eg, seed
 from py_server.repositories import active_product_repo, product_flow_store
 from py_server.repositories.base import with_conn, with_conn
+from tests.helpers import push_result
 
 
 def _seed_resources(client):
@@ -20,25 +21,27 @@ def _seed_resources(client):
             if device["device_id"] == "TEST-01":
                 device["device_model"] = "DM-T01"
         master_data_repo.replace_devices(conn, devices)
-        needle_beds = [
+        fixtures = [
             {
-                "needle_bed_code": "F1002",
-                "needle_bed_name": "治具 F1002",
-                "needle_bed_number": "N1002",
-                "needle_bed_model": "NB-T01",
+                "fixture_code": "F1002",
+                "fixture_name": "治具 F1002",
+                "fixture_number": "N1002",
+                "fixture_model": "NB-T01",
+                "unit_count": 2,
                 "enabled": 1,
                 "remark": "",
             },
             {
-                "needle_bed_code": "F9999",
-                "needle_bed_name": "治具 F9999",
-                "needle_bed_number": "N9999",
-                "needle_bed_model": "NB-OTHER",
+                "fixture_code": "F9999",
+                "fixture_name": "治具 F9999",
+                "fixture_number": "N9999",
+                "fixture_model": "NB-OTHER",
+                "unit_count": 1,
                 "enabled": 1,
                 "remark": "",
             },
         ]
-        master_data_repo.replace_needle_beds(conn, needle_beds)
+        master_data_repo.replace_fixtures(conn, fixtures)
         resources = master_data_repo.list_process_step_resources(conn)
         for row in resources:
             if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
@@ -47,8 +50,8 @@ def _seed_resources(client):
                     if item.get("device_model") != "DM-T01"
                 ]
                 mappings.extend([
-                    {"device_model": "DM-T01", "station_no": 1, "needle_bed_model": "NB-T01"},
-                    {"device_model": "DM-T01", "station_no": 2, "needle_bed_model": "NB-OTHER"},
+                    {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-T01"},
+                    {"device_model": "DM-T01", "station_no": 2, "fixture_model": "NB-OTHER"},
                 ])
                 row["station_fixtures"] = mappings
                 row["tray_models"] = ["TM-A"]
@@ -81,6 +84,7 @@ def _check(client, **overrides):
         "devicecode": "TEST-01",
         "stationunit": "1",
         "fixturecode": "F1002",
+        "fixtureunit": "1",
         "traycode": "T02001",
     }
     payload.update(overrides)
@@ -209,6 +213,194 @@ def test_check_in_rejects_missing_required_field(client, isolated):
     _seed_resources(client)
     response = client.post(
         "/api/workpiece/check-in",
-        json={"barcode": "", "devicecode": "TEST-01", "stationunit": "1", "fixturecode": "F1002", "traycode": "T02001"},
+        json={
+            "barcode": "",
+            "devicecode": "TEST-01",
+            "stationunit": "1",
+            "fixturecode": "F1002",
+            "fixtureunit": "1",
+            "traycode": "T02001",
+        },
     )
     assert response.status_code == 422
+def test_check_in_requires_valid_fixtureunit(client, isolated):
+    _seed_resources(client)
+    _inbound(client)
+
+    missing_unit = client.post(
+        "/api/workpiece/check-in",
+        json={
+            "barcode": "CHECK-001",
+            "devicecode": "TEST-01",
+            "stationunit": "1",
+            "fixturecode": "F1002",
+            "traycode": "T02001",
+        },
+    )
+    assert missing_unit.status_code == 422
+
+    empty_unit = _check(client, fixtureunit="/")
+    assert empty_unit.status_code == 200
+    assert empty_unit.json()["success"] is False
+    assert "fixtureunit 不能为 /" in empty_unit.json()["message"]
+
+    invalid_unit = _check(client, fixtureunit="bad")
+    assert invalid_unit.status_code == 200
+    assert invalid_unit.json()["success"] is False
+    assert "不合法" in invalid_unit.json()["message"]
+
+    out_of_range = _check(client, fixtureunit="3")
+    assert out_of_range.status_code == 200
+    assert out_of_range.json()["success"] is False
+    assert "超出当前治具 F1002 的单元数 2" in out_of_range.json()["message"]
+
+
+def test_check_in_rejects_disabled_device_and_station(client, isolated):
+    _seed_resources(client)
+    _inbound(client)
+
+    disabled_device = client.patch(
+        "/api/ui/master/devices/enabled",
+        json={"record_id": "TEST-01", "enabled": False},
+    )
+    assert disabled_device.status_code == 200, disabled_device.text
+    response = _check(client)
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+    assert "设备 TEST-01 已禁用" in response.json()["message"]
+
+    enabled_device = client.patch(
+        "/api/ui/master/devices/enabled",
+        json={"record_id": "TEST-01", "enabled": True},
+    )
+    assert enabled_device.status_code == 200, enabled_device.text
+
+    disabled_station = client.patch(
+        "/api/ui/stations/TEST-01/1/enabled",
+        json={"enabled": False},
+    )
+    assert disabled_station.status_code == 200, disabled_station.text
+    response = _check(client)
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+    assert "工位 1 已禁用" in response.json()["message"]
+
+    enabled_station = client.patch(
+        "/api/ui/stations/TEST-01/1/enabled",
+        json={"enabled": True},
+    )
+    assert enabled_station.status_code == 200, enabled_station.text
+    assert _check(client).json()["success"] is True
+
+
+def test_check_in_rejects_disabled_fixture_and_testunit(client, isolated):
+    _seed_resources(client)
+    _inbound(client)
+
+    disabled_fixture = client.patch(
+        "/api/ui/master/fixtures/enabled",
+        json={"record_id": "F1002", "enabled": False},
+    )
+    assert disabled_fixture.status_code == 200, disabled_fixture.text
+    response = _check(client)
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+    assert "治具 F1002 已禁用" in response.json()["message"]
+
+    enabled_fixture = client.patch(
+        "/api/ui/master/fixtures/enabled",
+        json={"record_id": "F1002", "enabled": True},
+    )
+    assert enabled_fixture.status_code == 200, enabled_fixture.text
+
+    disabled_unit = client.patch(
+        "/api/ui/fixtures/F1002/testunits/2/enabled",
+        json={"enabled": False},
+    )
+    assert disabled_unit.status_code == 200, disabled_unit.text
+    response = _check(client, fixtureunit="2")
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+    assert "测试单元 2 已禁用" in response.json()["message"]
+    assert _check(client, fixtureunit="1").json()["success"] is True
+
+    enabled_unit = client.patch(
+        "/api/ui/fixtures/F1002/testunits/2/enabled",
+        json={"enabled": True},
+    )
+    assert enabled_unit.status_code == 200, enabled_unit.text
+    assert _check(client, fixtureunit="2").json()["success"] is True
+
+def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, isolated):
+    _seed_resources(client)
+    _inbound(client)
+    limited = client.patch(
+        "/api/ui/fixtures/F1002/testunits/1/usage-limit",
+        json={"max_usage_count": 1},
+    )
+    assert limited.status_code == 200, limited.text
+    assert limited.json()["max_usage_count"] == 1
+
+    push_result(
+        client,
+        "CHECK-001",
+        "TEST-01",
+        product="P-1001",
+        result="PASS",
+        tested_at="2025/4/22 13:55:35.123",
+        fixturecode="F1002",
+        fixtureunit="1",
+        stationunit="1",
+    )
+    push_result(
+        client,
+        "CHECK-001",
+        "TEST-01",
+        product="P-1001",
+        result="PASS",
+        tested_at="2025/4/22 13:55:36.123",
+        fixturecode="F1002",
+        fixtureunit="1",
+        stationunit="1",
+    )
+
+    master = client.get("/api/ui/master").json()
+    fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F1002")
+    unit = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 1)
+    assert unit["usage_count"] == 2
+    assert unit["max_usage_count"] == 1
+    assert unit["usage_limit_reached"] is True
+    assert unit["enabled"] is True
+
+    response = _check(client)
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+    assert "已达到使用次数上限（2/1）" in response.json()["message"]
+
+    started = client.post(
+        "/api/device/test-start",
+        json={
+            "device_id": "TEST-01",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "CHECK-001",
+        },
+    )
+    assert started.status_code == 200, started.text
+    ended = client.post(
+        "/api/device/test-end",
+        json={
+            "device_id": "TEST-01",
+            "stationunit": 1,
+            "fixtureunit": 1,
+            "barcode": "CHECK-001",
+            "result": 1,
+        },
+    )
+    assert ended.status_code == 200, ended.text
+
+    reset = client.post("/api/ui/fixtures/F1002/testunits/1/usage/reset")
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["usage_count"] == 0
+    assert reset.json()["usage_limit_reached"] is False
+    assert _check(client).json()["success"] is True

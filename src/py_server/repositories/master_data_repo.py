@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 
 from .. import engine as eg
 from .. import db
+from . import device_station_repo, fixture_testunit_repo
 from .base import Conn, rows_to_dicts, with_conn, with_read_conn
 
 
@@ -116,7 +117,7 @@ _MASTER_ENABLED_TARGETS = {
     "steps": (eg.steps, "step_no"),
     "devices": (eg.devices, "device_code"),
     "trays": (eg.trays, "traycode"),
-    "needle_beds": (eg.needle_beds, "needle_bed_code"),
+    "fixtures": (eg.fixtures, "fixture_code"),
     "programs": (eg.programs, "program_code"),
     "components": (eg.components, "component_code"),
     "processes": (eg.processes, "process_code"),
@@ -169,19 +170,19 @@ def _parse_station_fixtures(value: Any, *, allow_blank: bool = False) -> list[di
         if not isinstance(item, dict):
             raise ValueError("工位治具项格式不合法")
         device_model = str(item.get("device_model") or "").strip()
-        needle_bed_model = str(item.get("needle_bed_model") or "").strip()
+        fixture_model = str(item.get("fixture_model") or "").strip()
         raw_station = item.get("station_no")
         try:
             station_no = int(raw_station)
         except (TypeError, ValueError):
             station_no = 0
-        if not device_model and not needle_bed_model and not raw_station:
+        if not device_model and not fixture_model and not raw_station:
             continue
         if not device_model:
             raise ValueError("工位治具配置缺少设备型号")
         if station_no <= 0:
             raise ValueError("工位号必须是大于 0 的整数")
-        if not needle_bed_model and not allow_blank:
+        if not fixture_model and not allow_blank:
             raise ValueError(f"设备型号 {device_model} 工位 {station_no} 尚未配置治具型号")
         key = (device_model, station_no)
         if key in seen:
@@ -190,7 +191,7 @@ def _parse_station_fixtures(value: Any, *, allow_blank: bool = False) -> list[di
         result.append({
             "device_model": device_model,
             "station_no": station_no,
-            "needle_bed_model": needle_bed_model,
+            "fixture_model": fixture_model,
         })
     return sorted(result, key=lambda item: (item["device_model"], item["station_no"]))
 
@@ -256,10 +257,19 @@ def list_devices(conn: Conn | None = None) -> list[dict]:
         with with_read_conn() as c:
             return list_devices(c)
     rows = _rows(conn, eg.devices, eg.devices.c.id)
+    state_map = device_station_repo.station_enabled_map(
+        conn,
+        [int(row["id"]) for row in rows if row.get("id") is not None],
+    )
     for row in rows:
         row["enabled"] = bool(row.get("enabled"))
         row["station_count"] = max(1, int(row.get("station_count") or 1))
         row["device_id"] = row.get("device_code") or ""
+        station_states = state_map.get(int(row["id"]), {}) if row.get("id") is not None else {}
+        row["station_states"] = [
+            {"station_no": station_no, "enabled": bool(station_states.get(station_no, True))}
+            for station_no in range(1, row["station_count"] + 1)
+        ]
     return rows
 
 
@@ -297,6 +307,7 @@ def replace_devices(conn: Conn, rows: list[dict]) -> None:
             conn.execute(eg.devices.update()
                          .where(eg.devices.c.device_code == row["device_code"])
                          .values(**{k: v for k, v in row.items() if k != "device_code"}))
+    device_station_repo.sync_all_device_stations(conn)
 
 
 # --- trays ---
@@ -311,19 +322,48 @@ def replace_trays(conn: Conn, rows: list[dict]) -> None:
     _replace(conn, eg.trays, rows, ["traycode", "tray_name", "tray_model", "capacity", "enabled", "remark"])
 
 
-# --- needle_beds ---
-def list_needle_beds(conn: Conn | None = None) -> list[dict]:
+# --- fixtures ---
+def list_fixtures(conn: Conn | None = None) -> list[dict]:
     if conn is None:
         with with_read_conn() as c:
-            return list_needle_beds(c)
-    return _bool_rows(_rows(conn, eg.needle_beds, eg.needle_beds.c.id))
+            return list_fixtures(c)
+    rows = _bool_rows(_rows(conn, eg.fixtures, eg.fixtures.c.id))
+    state_map = fixture_testunit_repo.testunit_state_map(
+        conn,
+        [int(row["id"]) for row in rows if row.get("id") is not None],
+    )
+    for row in rows:
+        unit_count = max(1, int(row.get("unit_count") or 1))
+        row["unit_count"] = unit_count
+        unit_states = state_map.get(int(row["id"]), {}) if row.get("id") is not None else {}
+        states_out = []
+        for unit_no in range(1, unit_count + 1):
+            saved = unit_states.get(unit_no) or {}
+            usage_count = int(saved.get("usage_count") or 0)
+            raw_max = saved.get("max_usage_count")
+            max_usage_count = int(raw_max) if raw_max is not None else None
+            states_out.append({
+                "fixture_unit_no": unit_no,
+                "enabled": bool(saved.get("enabled", True)),
+                "usage_count": usage_count,
+                "max_usage_count": max_usage_count,
+                "usage_limit_reached": bool(
+                    saved.get(
+                        "usage_limit_reached",
+                        max_usage_count is not None and usage_count >= max_usage_count,
+                    )
+                ),
+            })
+        row["testunit_states"] = states_out
+    return rows
 
 
-def replace_needle_beds(conn: Conn, rows: list[dict]) -> None:
-    _replace(conn, eg.needle_beds, rows, [
-        "needle_bed_code", "needle_bed_name", "needle_bed_number",
-        "needle_bed_model", "unit_count", "enabled", "remark"
+def replace_fixtures(conn: Conn, rows: list[dict]) -> None:
+    _replace(conn, eg.fixtures, rows, [
+        "fixture_code", "fixture_name", "fixture_number",
+        "fixture_model", "unit_count", "enabled", "remark"
     ])
+    fixture_testunit_repo.sync_all_fixture_testunits(conn)
 
 
 # --- programs/versions ---
@@ -886,7 +926,7 @@ def snapshot(conn: Conn | None = None) -> dict:
         "steps": list_steps(conn),
         "devices": list_devices(conn),
         "trays": list_trays(conn),
-        "needle_beds": list_needle_beds(conn),
+        "fixtures": list_fixtures(conn),
         "programs": list_program_masters(conn),
         "program_versions": list_program_versions(conn),
         "components": list_products(conn),

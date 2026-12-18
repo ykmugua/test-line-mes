@@ -340,4 +340,56 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - 工序资源保存时，`station_fixtures` 的 `device_model` 必须是已注册设备型号，`device_model + station_no` 在工序内唯一，且 `station_no` 不超过同型号设备的最大 `station_count`；同型号多台设备取最大值校验，运行时仅匹配自身工位数覆盖该工位的设备。
 - 设备端 V1.4 上传使用 `stationunit`/`fixtureunit`；进站校验使用 `devicecode/stationunit/fixturecode`；测试开始使用 `device_id/stationunit`。测试报告主表字段为 `station_no` 和 `fixture_unit_no`。
 - 看板设备管理、实时状态、统计和失败详情都必须以 `(device_id, station_no)` 为键；只要其中一处退回设备粒度，就会在 `dashboard_live` 或 KPI 去重时重复计数。
-- 页面及领域术语统一使用“治具”；数据库表 `needle_beds`、字段 `needle_bed_model` 和协议字段 `fixturecode` 为兼容命名保留，不要改表或协议名。
+- 页面、领域术语和数据库统一使用 fixture 命名：表 `fixtures`、列 `fixture_code/fixture_name/fixture_number/fixture_model`、测试报告 `fixture_id`；旧 `needle_bed` 名称只允许出现在旧库升级迁移代码中。
+- 工艺配置“新增设备工位”点击无反应根因：`_bindDetail()` 引用了 `_renderResourceSection()` 局部变量 `deviceOptions`，点击时抛出 `ReferenceError`。绑定逻辑只能使用类/store 可访问的数据；新增工位通过 `stationCountsByModel()` 与 `nextStationFixture()` 计算默认设备型号和下一个未配置工位号。
+- 重建被其他表外键引用的父表（`devices`、`test_records`）不能直接 `ALTER TABLE ... ADD COLUMN` 调顺序，也不能在普通事务中 rename 后重建，否则子表外键会指向 `*_old` 或 DROP 失败。必须用 `_sqlite_rebuild_session()`：在事务开始前设置 `PRAGMA foreign_keys=OFF` 和 `PRAGMA legacy_alter_table=ON`，重建完成后执行 `PRAGMA foreign_key_check` 并恢复连接 pragma。
+- 工位监控条码槽位数量来自当前工艺对应工位治具的 `fixtures.unit_count`（同型号取最大），前端最多显示 4 行；条码测试状态按当前设备工位的最新 `test_records` 计算，设备处于测试中时已填条码状态覆盖为“测试中”，测试时间优先使用对应测试记录时间，测试中显示测试开始时间。
+- 工位监控卡片切换“监控/统计/失败详情/设备控制”时必须保持同一卡片高度：`.device-card__body` 固定 `264px`，监控槽位列表使用 `height: 100%`、`align-content: start`，槽位 `63px` + `4px` 间距正好 4 行；不足 4 行靠空白占位，不额外生成虚假单元槽位，超过 4 行滚动。
+
+## 41. 2026-12-18 工位心跳、禁用与测试生命周期拆分
+- 卡片顶部状态只能是工位状态（在线/离线/禁用），条码槽位状态只能是空闲/测试中/通过/失败/取消；不要把 `test_records` 的 PASS/FAIL 直接写回工位顶部状态。
+- 工位状态优先级固定为 `禁用 > 离线 > 在线`；`devices.enabled=0` 或 `device_station_states.enabled=0` 都要视为禁用，心跳接口仍应返回 200 和禁用状态供设备判断。
+- `dashboard_device_heartbeats` 使用 `(device_id, station_no)` 复合主键。旧设备级 `device_heartbeats` 迁移必须复制到该设备现有全部工位，否则升级后多工位设备会显示离线。
+- `/api/v1/test-results` 不能调用监控状态清理逻辑；监控槽位只由 `test-start` / `test-end` 更新。测试报告上传后保留报告历史、KPI、统计和工序流转，但不应改变工位或槽位状态。
+- `test-end` 的 `result` 是 `1/0/-1` 三值枚举，不是 `PASS/FAIL` 字符串；`-1` 映射“取消”。重复相同结束结果幂等，已结束单元提交不同结果应报业务冲突。
+- `dashboard_settings` 是全局单行配置；离线阈值影响工位状态，空闲阈值只影响已完成条码槽位，测试中不受空闲阈值影响。
+- 监控设备配置的 `visible` 只控制卡片显示/隐藏；卡片顶部禁用按钮控制全局物理工位 `enabled`，两者不能混用。
+- SQLite WAL 模式下，`data/mes.db-wal` 可能包含尚未 checkpoint 的表结构和最新数据；直接复制或只查看 `mes.db` 主文件会看不到 `device_station_states` 等新表或记录。查看/备份需连同 `mes.db-wal`、`mes.db-shm`，或先执行 `PRAGMA wal_checkpoint(TRUNCATE)`；不要删除 WAL。
+- `device_station_states` 在设备保存和初始化迁移时按 `1..station_count` 全量补齐，新工位默认启用，工位数缩小时删除越界行；读取时缺失记录仍按启用兜底，不要退回只保存变更项的稀疏逻辑。
+
+## 42. 2026-12-18 fixture 命名、测试单元状态与禁用拦截
+- 旧库 `schema_migration_repo.ensure_fixture_schema` 必须保留 fixture 主键、`test_records.fixture_id` 引用和 `station_fixtures_json` 数据；`create_all()` 已先创建空 `fixtures` 表时，应使用 `INSERT OR IGNORE` 迁移旧 `needle_beds`，重建 `test_records` 外键后再删除旧表。
+- `fixture_testunit_states` 与 `device_station_states` 同理：保存治具和初始化迁移时按 `1..unit_count` 补齐，新增单元默认启用；`unit_count` 缩小时删除越界行；`fixtures.enabled=0` 只影响有效状态，不覆盖单元原始状态。
+- 设备、工位、治具或治具测试单元禁用只在 `/api/workpiece/check-in` 拦截，且进站校验请求必须包含 `fixtureunit`；`test-start`、`test-end`、`/api/v1/test-results` 不要加入启停拦截，否则会违背现场只拦截进站的约定。
+
+## 43. 2026-12-18 治具测试单元使用次数与上限
+- 使用次数统计必须在测试报告成功插入之后执行，并以 `fixture_id + fixture_unit_no` 为粒度；幂等检查已在插入前拦截重复报告，因此不要按 `details` 或 `fixturecode` 整体计数。
+- `usage_limit_reached` 是派生状态，不能写回或覆盖 `fixture_testunit_states.enabled`；否则管理员重置次数或修改上限后无法恢复人工启停语义。
+- 使用上限只在 `/api/workpiece/check-in` 拦截；不要把该检查加到 `test-start`、`test-end` 或 `/api/v1/test-results`，报告上传仍需正常写入并继续累计次数。
+- `fixtures.unit_count` 缩小时会删除越界测试单元状态及次数/上限，重新增加时按 0 次、不限次数创建；历史测试报告保留在 `test_records`，不回退计数。
+- 旧库升级需要调用 `ensure_fixture_testunit_usage_fields()` 重建表补齐新列，再调用 `ensure_fixture_testunit_rows()` 补齐/清理测试单元行；只调用后者无法给旧表增加次数列。
+
+## 44. 2026-12-18 设备/治具汇总状态与最高使用率
+- `devices.enabled` / `fixtures.enabled` 是父级总开关，不能在全部子项关闭时自动写成 `0`；否则父级停用后子项弹窗只读，会形成无法重新启用子项的闭环。列表应派生显示 `parent && any(child)`。
+- 启用工位数/启用单元数按有效状态计数：父级停用或全部子项关闭时为 `0`；父级重新启用后恢复显示原始子项配置数量。
+- 汇总状态按钮不是普通父级开关：汇总为停用且全部子项原始关闭时，点击启用必须同时启用父级和全部子项；若父级关闭但仍有原始启用的子项，只恢复父级，不强制启用其余子项。
+- 最高使用率只比较有限上限单元，必须用交叉相乘比较 `usage_count / max_usage_count`，同为无限额时才取使用次数最高单元；已停用单元仍参与比较。
+- 父级或子项启停、使用上限修改和次数重置后，要同时刷新列表中的汇总状态、启用数量和最高使用率，不能只更新弹窗。
+
+## 45. 2026-12-18 看板槽位测试时间
+- 空闲计时基准只能在页面首次加载和用户手动点击看板“刷新”时重置；WebSocket `dashboard.devices` 每秒推送不能重置，否则无历史结束时间的空闲槽位会一直接近 `00:00:00`。
+- 测试时间以服务端时间偏移为准：快照提供 `generated_at_ms`，槽位提供 `started_at_ms / ended_at_ms / last_ended_at_ms`；不要用 `new Date()` 直接解析无时区的业务时间字符串进行比较。
+- 超过空闲阈值后槽位显示为空闲，但必须继续把原 `ended_at` 暴露为 `last_ended_at_ms`，否则空闲时间会错误地退化为页面刷新基准。
+- `pass` / `fail` / `cancel` 的持续时间固定为 `ended_at_ms - started_at_ms`；只有 `testing` 和 `idle` 每秒递增。`formatDuration` 已向下取整、负数钳为 0，并允许超过 99 小时。
+
+## 46. 2026-12-18 测试结束接口服务端时间与严格字段
+- `POST /api/device/test-end` 不再兼容 `ended_at` 和 `reason`；`DeviceTestEndIn` 必须保持 `extra="forbid"`，否则旧字段会被静默忽略，无法暴露协议不一致。
+- 结束时间必须由 `record_test_end()` 在服务端取当前业务时间，不能重新加入客户端时间参数；`station_test_states.ended_at` 仍是数据库内部字段，看板计时依赖它。
+- `station_test_states.reason` 列暂保留以兼容现有库结构，但设备结束流程固定写入空字符串，不再从请求读取取消原因。
+
+## 47. 2026-12-18 看板卡片统计与失败详情按工艺今日口径
+- `device_today_metrics` 的键是 `(process_code, device_code, station_no)`，`dashboard_metrics_snapshot` 必须按 `(process_code, device_id, station_no)` 回填；不要退回 `(device_id, station_no)`，否则同一工位跨工艺会串统计。
+- 设备卡片的“今日测试 / 一次通过 / 复测通过 / 今日失败”取今日最终报告（`is_final_report=true`），饼图只展示一次通过/复测通过/失败三类构成。
+- 看板 `/api/ui/stations/{device_id}/{station_no}/fail-details` 固定只返回业务时区“今天”的失败明细（按 `test_records.create_time` 判断），并支持可选 `process_code`；`station_repo.list_fail_details` 默认不加日期/工艺过滤以保持旧调用兼容，不要给默认行为加 today 过滤。
+- 失败详情两列列表的“失败步骤”优先取 `test_step`（TestStep），为空才回退 `test_item`；接口同时返回 `failed_step`，前端缓存键与卡片 body 签名必须包含 `process_code`，避免切换工艺后显示上一工艺的失败记录。
+- 看板顶部五张今日总览 KPI 卡片（含监控工位）已全部移除；`dashboard.js` 不再有 `updateKpis()` / `globalUniqueStations()`。

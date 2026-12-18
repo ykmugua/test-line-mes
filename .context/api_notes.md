@@ -38,7 +38,7 @@ POST /api/device/test-start 接收 `device_id + stationunit`，状态不再写�
 
 - 工艺路线收敛为串行有序工序：API `/api/ui/master` 的 process_routes 仅返回 id/process_code/sequence_no/step_no/created_at，不再返回 success_next_step/fail_next_step；UI 工艺详情改为“顺序号 + 工序”，下一工序由 sequence_no 顺序推导。
 
-- 设备状态接口说明：`/api/device/test-start` 只更新进程内测试中状态；看板状态优先级为 禁用 > 离线 > 测试中 > PASS/FAIL > 空闲，因此心跳超时会覆盖测试中。已将 `record_test_start` 改为顺带刷新 heartbeat，调用 test-start 即使未单独 heartbeat 也立即在线并测试中。
+- 设备状态接口说明（2026-12-18 已由下方新约定替代）：工位状态只看心跳和工位启停（禁用 > 离线 > 在线）；条码测试状态只看 test-start/test-end。
 
 
 - 产品查询适配新版表：工件流转查询列表改为 flow_product_overview 新字段展示（barcode/product_model/process_code/flow_status/current_step/next_step/tray_code/tray_slot/last_test_result/last_test_device_id/last_test_at/last_event_type/last_event_note/updated_at），隐藏 id/workpiece_id；筛选条件改为 barcode/product_model/process_code/tray_code/tray_slot/flow_status/current_step/last_test_device_id。测试报告筛选与列表沿用 test_records 新字段。
@@ -66,16 +66,47 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - `POST /api/ui/master/programs` 只保存程序主数据时保留既有活动版本；`POST /api/ui/master/program_versions` 的版本行可携带 `version_enabled`，`replace_programs()` 会恢复被软删除的版本。
 - `process_routes` 与 `process_step_resources` 按 `(process_code, step_no)` 业务键关联；原生页面保存路线只写路线表，不删除已有资源行。
 
-- 新增 `PATCH /api/ui/master/{key}/enabled`，请求体 `MasterEnabledPatch`：`record_id`、`enabled`；`key` 支持 `steps/devices/trays/needle_beds/programs/components/processes`，返回 `{key, record_id, enabled}`，记录不存在返回 404。程序版本继续使用 `PATCH /api/ui/program-versions/{version_id}`。
+- 新增 `PATCH /api/ui/master/{key}/enabled`，请求体 `MasterEnabledPatch`：`record_id`、`enabled`；`key` 支持 `steps/devices/trays/fixtures/programs/components/processes`，返回 `{key, record_id, enabled}`，记录不存在返回 404。程序版本继续使用 `PATCH /api/ui/program-versions/{version_id}`。
 
 ## 2026-12-17 设备工位、治具与监控接口
 - `/api/v1/test-results` 顶层字段包含 `stationunit`、`fixturecode`、`fixtureunit`；`fixturecode` 无值传 `/`，`fixtureunit` 无值传 `/`。幂等键仍为 `barcode + testexecutetime + devicecode + testlongtime`。
-- `/api/workpiece/check-in` 请求字段为 `barcode/devicecode/stationunit/fixturecode/traycode`；校验顺序依次包含设备工位范围、设备型号 + 工位的治具型号和载具型号。
-- `/api/device/test-start` 请求字段为 `device_id`、`stationunit` 和可选 `workpiece`，响应包含 `station_no`。
+- `/api/workpiece/check-in` 请求字段为 `barcode/devicecode/stationunit/fixturecode/fixtureunit/traycode`；校验顺序依次包含设备工位范围、设备/工位启用状态、设备型号 + 工位的治具型号、治具/测试单元启用状态和载具型号。
+- `/api/device/test-start` 请求字段为 `device_id`、`stationunit`、`fixtureunit`、`barcode`。（2026-12-18 起改为按治具测试单元粒度；旧 `workpiece` 已移除。）
 - `GET /api/ui/dashboard/devices?process_code=...` 返回该工艺的“设备 + 工位”配置，字段包含 `device_id / device_code 映射后的设备业务编号 / station_no / visible / sort_order / active / fixture_models / steps`。
 - `POST /api/ui/dashboard/devices/process` 接收 `{process_code}`，自动补齐该工艺当前工序资源匹配的设备工位。
 - `PUT /api/ui/dashboard/devices/order` 接收 `{process_code, stations: [{device_id, station_no}]}`，仅调整当前工艺顺序，不删除休眠配置。
 - `PATCH /api/ui/dashboard/devices/{device_id}/stations/{station_no}/visible?process_code=...` 切换指定工艺、设备、工位的看板显示状态。
-- `GET /api/ui/stations/{device_id}/{station_no}`、`/status`、`/barcodes`、`/fail-details` 均按设备工位读取。
-- 工序资源保存接口 `POST /api/ui/master/process_step_resources` 接收 `station_fixtures: [{device_model, station_no, needle_bed_model}]`；同一工序内设备型号 + 工位唯一，保存时校验设备型号存在且工位号不超过该型号最大 `station_count`。
+- `GET /api/ui/stations/{device_id}/{station_no}`、`/status`、`/barcodes`、`/fail-details` 均按设备工位读取；`/fail-details` 可选 `process_code` 查询参数，并固定返回业务时区“今天”的失败明细（`barcode`、`failed_step` 等）。
+- 工序资源保存接口 `POST /api/ui/master/process_step_resources` 接收 `station_fixtures: [{device_model, station_no, fixture_model}]`；同一工序内设备型号 + 工位唯一，保存时校验设备型号存在且工位号不超过该型号最大 `station_count`。
 - 旧 `/api/ui/dashboard/devices/process` 和工艺监控配置继续使用 `process_code`；`dashboard_devices` 唯一键为 `(process_id, device_id, station_no)`。
+
+## 2026-12-18 工位状态、心跳与测试生命周期
+- `POST /api/device/heartbeat` 请求 `{device_id, stationunit}`；不传 `stationunit` 时兼容刷新设备全部工位。响应返回工位 `enabled`、`online`、`status`（在线/离线/禁用）、`heartbeat_timeout_seconds`、`last_seen_at`。
+- `POST /api/device/test-start` 请求 `{device_id, stationunit, fixtureunit, barcode}`，按单个治具测试单元把槽位置为“测试中”。
+- 新增 `POST /api/device/test-end`：请求只允许 `{device_id, stationunit, fixtureunit, barcode, result}`，`result` 为 `1=通过 / 0=失败 / -1=取消`；`ended_at`、`reason` 及其他额外字段返回 422。结束时间取服务端收到请求的当前业务时间，重复相同结果幂等且不刷新首次结束时间，不同结果冲突。
+- `/api/v1/test-results` 不修改监控工位状态和条码槽位；只写测试报告、测试履历、流转、锁定、KPI 和统计。
+- `GET /api/ui/dashboard/live` 的设备行现在包含 `status`（工位状态）、`enabled`、`online`、`last_seen_at`、`heartbeat_timeout_seconds`、`barcode_slots`（测试单元状态）；`barcode_slots` 的 `test_status` 为 `idle/testing/pass/fail/cancel`。
+- `PATCH /api/ui/stations/{device_id}/{station_no}/enabled` 请求 `{enabled: bool}`，切换物理工位全局启停状态；禁用状态优先于在线/离线，禁用工位不能调用 `test-start`。
+- `GET/PUT /api/ui/dashboard/settings` 读写 `{heartbeat_timeout_seconds, idle_threshold_seconds}`；修改后广播 devices 刷新。
+- `GET /api/ui/stations/{device_id}/{station_no}/status` 返回工位状态（在线/离线/禁用）、启用状态、最近心跳和当前离线阈值。
+- 空闲阈值只把已完成状态（通过/失败/取消）恢复为空闲；`测试中`不会因空闲阈值自动超时。
+- `GET /api/ui/master` 的 `devices` 行新增 `station_states: [{station_no, enabled}]`，按 `1..station_count` 返回原始工位状态；工艺与资源设备列表通过单个“设置工位”按钮打开弹窗，并在弹窗内通过 `PATCH /api/ui/stations/{device_id}/{station_no}/enabled` 切换工位；设备级 `devices.enabled=0` 只作为父级停用，不覆盖工位原始状态。
+- `POST /api/ui/master/devices` 和初始化迁移会按 `1..station_count` 补齐 `device_station_states`，新工位默认启用；`station_count` 缩小时删除超出范围的旧记录，重新增加时新工位默认启用。
+
+## 2026-12-18 fixture 命名统一、治具测试单元状态与进站拦截
+- `device_heartbeats` 更名为 `dashboard_device_heartbeats`；`needle_beds` 更名为 `fixtures`，`needle_bed_code/name/number/model` 更名为 `fixture_code/name/number/model`；`test_records.needle_bed_id` 更名为 `fixture_id` 并外键引用 `fixtures.id`。
+- `process_step_resources.station_fixtures_json` 内部键 `needle_bed_model` 更名为 `fixture_model`；`/api/ui/master` 返回 `fixtures` key 和 `fixtures[].testunit_states`，设备/工序/程序/UI 均使用 fixture 命名。
+- 新增 `fixture_testunit_states`：按 `fixture_id + fixture_unit_no` 保存治具测试单元启停；按 `fixtures.unit_count` 补齐 1..N 行，新单元默认启用，缩小时删除越界行；`fixtures.enabled=0` 时有效状态为禁用但不覆盖原始单元状态。
+- `PATCH /api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/enabled` 切换治具测试单元，返回 `fixture_enabled / testunit_enabled / enabled`。
+- 禁用状态只在 `POST /api/workpiece/check-in` 拦截；该接口新增必填 `fixtureunit` 字段，无治具时传 `/`。`POST /api/device/test-start`、`POST /api/device/test-end`、`POST /api/v1/test-results` 不因设备/工位/治具/测试单元禁用而拒绝。
+
+## 2026-12-18 治具测试单元使用次数与上限
+- `fixture_testunit_states` 新增 `usage_count`（默认 0）和 `max_usage_count`（可空，空为不限）；每次成功写入新的 `/api/v1/test-results` 整单报告，对 `fixture_id + fixture_unit_no` 加 1，PASS/FAIL 都计入，一条报告只计 1 次，重复幂等上传不计。
+- 达到上限属于派生状态 `max_usage_count IS NOT NULL AND usage_count >= max_usage_count`，不自动覆盖 `enabled`；只在 `POST /api/workpiece/check-in` 拦截，`test-start`、`test-end`、`/api/v1/test-results` 不拦截。
+- 新增 `PATCH /api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage-limit`（body `{max_usage_count: int | null}`）和 `POST /api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage/reset`；重置为 0 时保留启停状态和上限。
+- `GET /api/ui/master` 的 `fixtures[].testunit_states` 返回 `usage_count / max_usage_count / usage_limit_reached`；工艺与资源治具列表和“设置单元”弹窗同步展示并支持维护。
+
+## 2026-12-18 看板条码槽位累计时间字段
+- `/api/ui/dashboard/live` 和 WebSocket `dashboard.devices` 增加 `generated_at_ms`，供前端按服务端时钟计算当前时间。
+- `barcode_slots[]` 保留 `test_time` 字符串快照，并增加 `started_at / ended_at / last_ended_at` 与对应的 `*_ms` 毫秒时间戳。
+- 测试中槽位返回 `started_at_ms`；通过/失败/取消返回 `started_at_ms + ended_at_ms`；超过空闲阈值转成空闲后清空条码但保留 `last_ended_at_ms`；从未结束过的空闲槽位三个时间戳均为 `null`。

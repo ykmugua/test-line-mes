@@ -164,3 +164,14 @@
 - 看板顶部五张今日总览 KPI 卡片（含监控工位）全部移除，页面直接从视图页签开始；独立统计页保留原有全工艺筛选统计。
 - `device_today_metrics` 改为按 `(process_code, device_code, station_no)` 聚合今日最终报告；`/fail-details` 固定今日口径并支持可选 `process_code`，失败步骤优先 `test_step`、回退 `test_item`。
 - 新增 ADR-0027，更新 ADR 索引与 0018 部分更新说明、术语表与 API 笔记；新增 2 个回归测试，全量测试 `177 passed`。
+
+## 2026-12-24 服务端日志按日期目录切分
+- `logs/` 下按业务日期建 `yyyy-MM-dd` 子目录：uvicorn 访问日志写 `api.log`（成功心跳 2xx 不记录），启动/异常/应用日志写 `api.err.log`，保留最近 30 天；`api.console*.log` 仅承接进程级 stdout/stderr。
+- 新增 `py_server/logging_setup.py`（`DateFolderHandler`、`HeartbeatAccessFilter`、过期日期目录清理）与 `scripts/logging.json`；`start.ps1` 传入 `--log-config` 并把重定向改到日期目录下的 console 文件。
+- 访问/错误日志加入时间戳；`MES_LOG_DIR` 可覆盖日志根目录；新增 `tests/test_logging_setup.py` 5 个回归测试；全量测试 `182 passed`。
+
+## 2026-12-24 工位/测试单元/仓位内部 0 基与界面文本 1 基
+- 数据库、后端内部、UI API（路径参数与请求体）、设备协议（`stationunit`/`fixtureunit`）及前端内部状态统一改为 0 基；`station_count`/`unit_count`/`capacity` 等数量字段保持 `>=1`。
+- UI 文本（表格列、卡片“工位 N / 单元 N / 仓位 N”、输入框显示、toast、中文业务提示）、产品查询导出与 CSV 模板 `<station_no>`/`<fixture_unit_no>` 占位符显示内部值 `+1`；工位号输入框范围 `1..limit`，存入 draft 时 `-1`；协议字段名报错保留原始协议值。
+- 新增 `schema_migration_repo.ensure_zero_based_numbering()`：用 `PRAGMA user_version`（版本 1）一次性重建并平移 8 张编号表（`>0` 减 1，`NULL`/`0` 不变）及 `station_fixtures_json`，legacy `device_heartbeats` 在心跳迁移中单独减 1 后 `INSERT OR IGNORE` 合并。
+- 同步种子 JSON、协议示例、前端 0 基防误判检查与测试断言；新增 ADR-0028 并更新 GLOSSARY、数据库/协议/CSV 文档与 `.context` 笔记。全量测试 `183 passed`。

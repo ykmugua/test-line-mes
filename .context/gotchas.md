@@ -336,7 +336,7 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 
 ## 40. 2026-12-17 设备多工位、工位治具与迁移
 - SQLite `Conn.execute()` 返回的是项目包装 Row，不是 SQLAlchemy 原生 Row；迁移代码不能访问 `row._mapping`，应使用 `dict(row)` 或统一行字典适配器，否则真实旧库升级会在 `process_step_resources` 迁移时报 `AttributeError`。已修复并补充迁移测试。
-- `dashboard_devices` 从上一版“工艺 + 设备”结构迁移到“工艺 + 设备 + 工位”时，旧表没有 `station_no`；迁移表达式必须按列是否存在选择 `COALESCE(old.station_no, 1)` 或常量 `1`，不能无条件引用旧表中不存在的列。
+- `dashboard_devices` 从上一版“工艺 + 设备”结构迁移到“工艺 + 设备 + 工位”时，旧表没有 `station_no`；迁移表达式必须按列是否存在选择 `COALESCE(old.station_no, 0)` 或常量 `0`，不能无条件引用旧表中不存在的列。
 - 工序资源保存时，`station_fixtures` 的 `device_model` 必须是已注册设备型号，`device_model + station_no` 在工序内唯一，且 `station_no` 不超过同型号设备的最大 `station_count`；同型号多台设备取最大值校验，运行时仅匹配自身工位数覆盖该工位的设备。
 - 设备端 V1.4 上传使用 `stationunit`/`fixtureunit`；进站校验使用 `devicecode/stationunit/fixturecode`；测试开始使用 `device_id/stationunit`。测试报告主表字段为 `station_no` 和 `fixture_unit_no`。
 - 看板设备管理、实时状态、统计和失败详情都必须以 `(device_id, station_no)` 为键；只要其中一处退回设备粒度，就会在 `dashboard_live` 或 KPI 去重时重复计数。
@@ -355,11 +355,11 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - `dashboard_settings` 是全局单行配置；离线阈值影响工位状态，空闲阈值只影响已完成条码槽位，测试中不受空闲阈值影响。
 - 监控设备配置的 `visible` 只控制卡片显示/隐藏；卡片顶部禁用按钮控制全局物理工位 `enabled`，两者不能混用。
 - SQLite WAL 模式下，`data/mes.db-wal` 可能包含尚未 checkpoint 的表结构和最新数据；直接复制或只查看 `mes.db` 主文件会看不到 `device_station_states` 等新表或记录。查看/备份需连同 `mes.db-wal`、`mes.db-shm`，或先执行 `PRAGMA wal_checkpoint(TRUNCATE)`；不要删除 WAL。
-- `device_station_states` 在设备保存和初始化迁移时按 `1..station_count` 全量补齐，新工位默认启用，工位数缩小时删除越界行；读取时缺失记录仍按启用兜底，不要退回只保存变更项的稀疏逻辑。
+- `device_station_states` 在设备保存和初始化迁移时按 `0..station_count-1` 全量补齐，新工位默认启用，工位数缩小时删除越界行；读取时缺失记录仍按启用兜底，不要退回只保存变更项的稀疏逻辑。
 
 ## 42. 2026-12-18 fixture 命名、测试单元状态与禁用拦截
 - 旧库 `schema_migration_repo.ensure_fixture_schema` 必须保留 fixture 主键、`test_records.fixture_id` 引用和 `station_fixtures_json` 数据；`create_all()` 已先创建空 `fixtures` 表时，应使用 `INSERT OR IGNORE` 迁移旧 `needle_beds`，重建 `test_records` 外键后再删除旧表。
-- `fixture_testunit_states` 与 `device_station_states` 同理：保存治具和初始化迁移时按 `1..unit_count` 补齐，新增单元默认启用；`unit_count` 缩小时删除越界行；`fixtures.enabled=0` 只影响有效状态，不覆盖单元原始状态。
+- `fixture_testunit_states` 与 `device_station_states` 同理：保存治具和初始化迁移时按 `0..unit_count-1` 补齐，新增单元默认启用；`unit_count` 缩小时删除越界行；`fixtures.enabled=0` 只影响有效状态，不覆盖单元原始状态。
 - 设备、工位、治具或治具测试单元禁用只在 `/api/workpiece/check-in` 拦截，且进站校验请求必须包含 `fixtureunit`；`test-start`、`test-end`、`/api/v1/test-results` 不要加入启停拦截，否则会违背现场只拦截进站的约定。
 
 ## 43. 2026-12-18 治具测试单元使用次数与上限
@@ -393,3 +393,18 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - 看板 `/api/ui/stations/{device_id}/{station_no}/fail-details` 固定只返回业务时区“今天”的失败明细（按 `test_records.create_time` 判断），并支持可选 `process_code`；`station_repo.list_fail_details` 默认不加日期/工艺过滤以保持旧调用兼容，不要给默认行为加 today 过滤。
 - 失败详情两列列表的“失败步骤”优先取 `test_step`（TestStep），为空才回退 `test_item`；接口同时返回 `failed_step`，前端缓存键与卡片 body 签名必须包含 `process_code`，避免切换工艺后显示上一工艺的失败记录。
 - 看板顶部五张今日总览 KPI 卡片（含监控工位）已全部移除；`dashboard.js` 不再有 `updateKpis()` / `globalUniqueStations()`。
+
+## 48. 2026-12-24 服务端日志按日期目录切分
+- 服务端日志由 uvicorn `--log-config scripts/logging.json` 写文件：`logs/yyyy-MM-dd/api.log` 为访问日志并过滤成功的 `POST /api/device/heartbeat`；`logs/yyyy-MM-dd/api.err.log` 为启动/异常/应用日志；`logs/yyyy-MM-dd/api.console*.log` 只捕获进程级 stdout/stderr（正常为空）。不要把 `start.ps1` 的 stdout/stderr 重定向回 `api.log`/`api.err.log`，否则会与 Python 文件 handler 冲突且无法在跨天时切换目录。
+- `DateFolderHandler` 每次 emit 都按业务时区（`MES_TZ`）判断日期并在变化时切换文件，不能只在启动时算一次日期。
+- 过期清理只删除 `logs/` 下名称为 `yyyy-MM-dd` 且超过保留期（默认 30 天，保留今天在内最近 30 个日期目录）的目录，不得删除其它目录或文件；`MES_LOG_DIR` 可覆盖日志根目录（测试用临时目录）。
+- 心跳过滤依赖 uvicorn 0.54 访问日志 record.args 的顺序 `(client_addr, method, full_path, http_version, status_code)`；升级 uvicorn 后需回归该过滤；仅过滤 2xx 的 `POST /api/device/heartbeat`，失败心跳（4xx/5xx）与非心跳请求照常记录。
+- 本次只调整服务端日志；设备端心跳发送频率（当前每 3 秒）未改。
+
+## 49. 2026-12-24 编号 0 基与 1 基文本显示
+- 工位、治具测试单元、载具仓位编号内部与 API/协议均为 0 基，`0` 是合法编号：对编号字段禁用 `or 1`、`|| 1`、`if (!stationNo)`，也不要把 `NULL` 默认成 `1`（应为 `0` 或保留 `NULL`）；只有数量字段（`station_count`/`unit_count`/`capacity`）用 `max(1, ... or 1)` 兜底。
+- SQLite 列比较注意类型：编号列已统一为整数列，但历史表或字符串入参（如 `tray_slots` 是字符串数组）比较范围或占用时要先转 `int`。
+- 界面显示统一在渲染边界 `+1`（文本、表格列、toast、中文业务提示），输入框值在事件处理边界 `-1`；不要把已经 `+1` 的显示值再次传回后端或写进 `row.station_no` 内部状态。
+- 协议字段名报错（如 `stationunit`/`fixtureunit` 非整数）保留原始协议值；中文业务提示中的“工位 N / 治具测试单元 N / 仓位 N”用 `内部值 + 1`。
+- `repositories/base.py` 的 `Conn.execute()` 返回自定义 `Result`，只有 `fetchone()` / `fetchall()` / `scalar_one()`，没有 SQLAlchemy 的 `scalar()` / `scalars()`；取单值用 `.fetchone()[0]`，取单列列表用 `[r[0] for r in ...fetchall()]`。`Row` 支持 `row[0]` 和 `row["col"]`，但直接 `row == (0, 1)` 元组比较不成立，需逐列比较。
+- 0 基迁移只能由 `ensure_zero_based_numbering()` 按 `PRAGMA user_version` 执行一次；新增旧的 1 基重建迁移不要在它之后再次平移同一批列，legacy `device_heartbeats` 单独在心跳迁移里减 1。

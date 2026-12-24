@@ -77,7 +77,7 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - `PUT /api/ui/dashboard/devices/order` 接收 `{process_code, stations: [{device_id, station_no}]}`，仅调整当前工艺顺序，不删除休眠配置。
 - `PATCH /api/ui/dashboard/devices/{device_id}/stations/{station_no}/visible?process_code=...` 切换指定工艺、设备、工位的看板显示状态。
 - `GET /api/ui/stations/{device_id}/{station_no}`、`/status`、`/barcodes`、`/fail-details` 均按设备工位读取；`/fail-details` 可选 `process_code` 查询参数，并固定返回业务时区“今天”的失败明细（`barcode`、`failed_step` 等）。
-- 工序资源保存接口 `POST /api/ui/master/process_step_resources` 接收 `station_fixtures: [{device_model, station_no, fixture_model}]`；同一工序内设备型号 + 工位唯一，保存时校验设备型号存在且工位号不超过该型号最大 `station_count`。
+- 工序资源保存接口 `POST /api/ui/master/process_step_resources` 接收 `station_fixtures: [{device_model, station_no, fixture_model}]`；同一工序内设备型号 + 工位唯一，`station_no` 为 0 基，保存时校验设备型号存在且 `0 <= station_no < station_count`。
 - 旧 `/api/ui/dashboard/devices/process` 和工艺监控配置继续使用 `process_code`；`dashboard_devices` 唯一键为 `(process_id, device_id, station_no)`。
 
 ## 2026-12-18 工位状态、心跳与测试生命周期
@@ -90,13 +90,13 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - `GET/PUT /api/ui/dashboard/settings` 读写 `{heartbeat_timeout_seconds, idle_threshold_seconds}`；修改后广播 devices 刷新。
 - `GET /api/ui/stations/{device_id}/{station_no}/status` 返回工位状态（在线/离线/禁用）、启用状态、最近心跳和当前离线阈值。
 - 空闲阈值只把已完成状态（通过/失败/取消）恢复为空闲；`测试中`不会因空闲阈值自动超时。
-- `GET /api/ui/master` 的 `devices` 行新增 `station_states: [{station_no, enabled}]`，按 `1..station_count` 返回原始工位状态；工艺与资源设备列表通过单个“设置工位”按钮打开弹窗，并在弹窗内通过 `PATCH /api/ui/stations/{device_id}/{station_no}/enabled` 切换工位；设备级 `devices.enabled=0` 只作为父级停用，不覆盖工位原始状态。
-- `POST /api/ui/master/devices` 和初始化迁移会按 `1..station_count` 补齐 `device_station_states`，新工位默认启用；`station_count` 缩小时删除超出范围的旧记录，重新增加时新工位默认启用。
+- `GET /api/ui/master` 的 `devices` 行新增 `station_states: [{station_no, enabled}]`，按 `0..station_count-1` 返回原始工位状态；工艺与资源设备列表通过单个“设置工位”按钮打开弹窗，并在弹窗内通过 `PATCH /api/ui/stations/{device_id}/{station_no}/enabled` 切换工位；设备级 `devices.enabled=0` 只作为父级停用，不覆盖工位原始状态。
+- `POST /api/ui/master/devices` 和初始化迁移会按 `0..station_count-1` 补齐 `device_station_states`，新工位默认启用；`station_count` 缩小时删除超出范围的旧记录，重新增加时新工位默认启用。
 
 ## 2026-12-18 fixture 命名统一、治具测试单元状态与进站拦截
 - `device_heartbeats` 更名为 `dashboard_device_heartbeats`；`needle_beds` 更名为 `fixtures`，`needle_bed_code/name/number/model` 更名为 `fixture_code/name/number/model`；`test_records.needle_bed_id` 更名为 `fixture_id` 并外键引用 `fixtures.id`。
 - `process_step_resources.station_fixtures_json` 内部键 `needle_bed_model` 更名为 `fixture_model`；`/api/ui/master` 返回 `fixtures` key 和 `fixtures[].testunit_states`，设备/工序/程序/UI 均使用 fixture 命名。
-- 新增 `fixture_testunit_states`：按 `fixture_id + fixture_unit_no` 保存治具测试单元启停；按 `fixtures.unit_count` 补齐 1..N 行，新单元默认启用，缩小时删除越界行；`fixtures.enabled=0` 时有效状态为禁用但不覆盖原始单元状态。
+- 新增 `fixture_testunit_states`：按 `fixture_id + fixture_unit_no` 保存治具测试单元启停；按 `fixtures.unit_count` 补齐 0..unit_count-1 行，新单元默认启用，缩小时删除越界行；`fixtures.enabled=0` 时有效状态为禁用但不覆盖原始单元状态。
 - `PATCH /api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/enabled` 切换治具测试单元，返回 `fixture_enabled / testunit_enabled / enabled`。
 - 禁用状态只在 `POST /api/workpiece/check-in` 拦截；该接口新增必填 `fixtureunit` 字段，无治具时传 `/`。`POST /api/device/test-start`、`POST /api/device/test-end`、`POST /api/v1/test-results` 不因设备/工位/治具/测试单元禁用而拒绝。
 
@@ -110,3 +110,9 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - `/api/ui/dashboard/live` 和 WebSocket `dashboard.devices` 增加 `generated_at_ms`，供前端按服务端时钟计算当前时间。
 - `barcode_slots[]` 保留 `test_time` 字符串快照，并增加 `started_at / ended_at / last_ended_at` 与对应的 `*_ms` 毫秒时间戳。
 - 测试中槽位返回 `started_at_ms`；通过/失败/取消返回 `started_at_ms + ended_at_ms`；超过空闲阈值转成空闲后清空条码但保留 `last_ended_at_ms`；从未结束过的空闲槽位三个时间戳均为 `null`。
+
+## 2026-12-24 编号 0 基与界面 1 基显示
+- 工位 `station_no`/`stationunit`、治具测试单元 `fixture_unit_no`/`fixtureunit`、载具仓位 `tray_slot`（含入站请求 `tray_slots` 与路径参数 `{station_no}`、`{fixture_unit_no}`）在数据库、后端、API 协议和前端内部状态中统一为 0 基：`0..station_count-1`、`0..unit_count-1`、`0..capacity-1`；数量字段仍为 `>=1`。
+- UI 表格、卡片文本（工位 N / 单元 N / 仓位 N）、输入框显示值、toast、中文业务提示中的序号统一为内部值 `+1`；工位号输入框输入 `1..limit`，保存时 `-1`。协议字段名类报错（如 `stationunit 必须为非负整数`）保留协议原值。
+- 编号 `0` 合法，禁止对编号用 `or 1` / `|| 1` / `!stationNo` 兜底。
+- 旧库由 `ensure_zero_based_numbering()` 按 `PRAGMA user_version=1` 一次性把正整数编号减 1（`NULL`/`0` 不变）并重建相关表索引；legacy `device_heartbeats` 在随后心跳迁移中单独减 1 并 `INSERT OR IGNORE` 合并。详见 ADR-0028。

@@ -58,11 +58,11 @@ function slotDurationSeconds(slot, nowMs, idleBaselineMs) {
   return baseline === null ? 0 : (nowMs - baseline) / 1000;
 }
 
-// 在线/离线不显示心跳提示，仅禁用工位保留提示文案。
-const STATUS_HINTS = {
-  在线: "",
-  离线: "",
-  禁用: "工位已禁用",
+// 工位状态徽标文案；在线/离线/禁用均不显示状态提示行。
+const STATION_STATUS_LABELS = {
+  在线: "在线",
+  离线: "离线",
+  禁用: "禁用",
 };
 
 export class DeviceCardsView {
@@ -202,10 +202,6 @@ export class DeviceCardsView {
           <span class="status-badge"></span>
         </div>
       </div>
-      <div class="device-card__statusline">
-        <span class="device-card__timer"></span>
-        <span class="device-card__hint"></span>
-      </div>
       <div class="view-switch" role="group" aria-label="卡片视图">
         ${VIEWS.map((view) => `<button type="button" class="view-switch__btn" data-view="${view}">${view}</button>`).join("")}
       </div>
@@ -226,9 +222,6 @@ export class DeviceCardsView {
         id: root.querySelector(".device-card__id"),
         badge: root.querySelector(".status-badge"),
         stationToggle: root.querySelector("[data-role=station-toggle]"),
-        statusline: root.querySelector(".device-card__statusline"),
-        timer: root.querySelector(".device-card__timer"),
-        hint: root.querySelector(".device-card__hint"),
         body: root.querySelector(".device-card__body"),
         viewButtons: [...root.querySelectorAll(".view-switch__btn")],
       },
@@ -332,14 +325,9 @@ export class DeviceCardsView {
       ? `${device.step_no} ${device.step_name || ""}`.trim()
       : "未分配工序";
     card.refs.id.textContent = device.device_id || "";
-    card.refs.badge.textContent = status;
+    card.refs.badge.textContent = STATION_STATUS_LABELS[status] || status;
     card.refs.badge.className = `status-badge status-${tone}`;
     card.refs.dot.className = `device-card__dot status-${tone}`;
-    card.refs.timer.textContent = "";
-    const hint = STATUS_HINTS[status] || "";
-    card.refs.hint.textContent = hint;
-    card.refs.hint.title = device.last_seen_at ? `最近心跳：${device.last_seen_at}` : "";
-    if (card.refs.statusline) card.refs.statusline.hidden = !hint;
     const stationEnabled = device.enabled !== false;
     if (card.refs.stationToggle) {
       card.refs.stationToggle.textContent = stationEnabled ? "禁用" : "启用";

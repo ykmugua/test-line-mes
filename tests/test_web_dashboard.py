@@ -429,6 +429,9 @@ def test_dashboard_device_manager_uses_process_autosync_and_visibility(client, s
     assert "设备开启" not in device_cards_js
     assert "station-toggle" in device_cards_js
     assert "在线" in device_cards_js and "离线" in device_cards_js and "禁用" in device_cards_js
+    assert "工位已禁用" not in device_cards_js
+    assert "device-card__statusline" not in device_cards_js
+    assert "device-card__statusline" not in css
     assert ".dashboard-process-filter" in css
     assert ".view-toolbar__actions" in css
     assert ".manager-visible-toggle.is-visible" in css

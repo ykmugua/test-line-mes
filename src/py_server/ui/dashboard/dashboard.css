@@ -184,33 +184,6 @@
 .station-toggle[data-enabled="false"]:hover { color: var(--primary); border-color: var(--primary); }
 .station-toggle:disabled { opacity: 0.6; cursor: wait; }
 
-.device-card__statusline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  margin-top: 0;
-  padding: 5px 14px 5px 34px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-  color: var(--muted);
-  font-size: 11px;
-}
-.device-card__statusline[hidden] { display: none; }
-.device-card__timer { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-weight: 600; }
-.device-card__timer:empty { display: none; }
-.device-card__hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.device-card__hint::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--card-accent);
-  vertical-align: 1px;
-}
-
 .view-switch {
   display: flex;
   gap: 3px;

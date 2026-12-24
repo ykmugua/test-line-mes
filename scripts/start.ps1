@@ -52,15 +52,21 @@ $servicePort = $serviceConfig.Port
 $root = Split-Path $PSScriptRoot -Parent
 $python = Join-Path $root ".venv\Scripts\python.exe"
 $logDir = Join-Path $root "logs"
-$stdoutLog = Join-Path $logDir "api.log"
-$stderrLog = Join-Path $logDir "api.err.log"
+$logConfig = Join-Path $PSScriptRoot "logging.json"
+$logDate = Get-Date -Format "yyyy-MM-dd"
+$dailyLogDir = Join-Path $logDir $logDate
+$stdoutLog = Join-Path $dailyLogDir "api.console.log"
+$stderrLog = Join-Path $dailyLogDir "api.console.err.log"
 $targetName = $Target.ToLowerInvariant()
 
 if (-not (Test-Path -LiteralPath $python)) {
     throw "Virtual environment not found: $python. Run 'uv sync' first."
 }
+if (-not (Test-Path -LiteralPath $logConfig)) {
+    throw "Logging config not found: $logConfig"
+}
 
-New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+New-Item -ItemType Directory -Path $dailyLogDir -Force | Out-Null
 
 function Test-ServiceListening {
     $connection = Get-NetTCPConnection -State Listen -LocalPort $servicePort -ErrorAction SilentlyContinue |
@@ -107,7 +113,7 @@ if (Test-ServiceListening) {
 
     $script:startedProcess = Start-Process `
         -FilePath $python `
-        -ArgumentList @("-m", "uvicorn", "py_server.api:app", "--host", $bindAddress, "--port", "$servicePort") `
+        -ArgumentList @("-m", "uvicorn", "py_server.api:app", "--host", $bindAddress, "--port", "$servicePort", "--log-config", "`"$logConfig`"") `
         -WorkingDirectory $root `
         -WindowStyle Hidden `
         -RedirectStandardOutput $stdoutLog `
@@ -150,4 +156,4 @@ switch ($targetName) {
     }
 }
 Write-Host "Service: one shared FastAPI process"
-Write-Host "Logs:    $logDir"
+Write-Host "Logs:    $dailyLogDir"

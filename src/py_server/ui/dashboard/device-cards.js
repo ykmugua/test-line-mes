@@ -9,7 +9,7 @@ const ENDED_STATUSES = new Set(["pass", "fail", "cancel"]);
 const SLOT_STATUSES = new Set(["idle", "testing", "pass", "fail", "cancel"]);
 
 function stationKey(device) {
-  return `${String(device?.device_id || "")}::${Number(device?.station_no || 1)}`;
+  return `${String(device?.device_id || "")}::${Number(device?.station_no ?? 0)}`;
 }
 
 function failureKey(device) {
@@ -22,13 +22,19 @@ function barcodeSlotsFor(device) {
   return Array.isArray(device?.barcode_slots) && device.barcode_slots.length
     ? device.barcode_slots
     : Array.from({ length: unitCount }, (_, index) => ({
-        unit_no: index + 1,
+        unit_no: index,
         barcode: cards[index]?.barcode || "",
         traycode: cards[index]?.traycode || "",
-        tray_slot: cards[index]?.tray_slot || "",
+        tray_slot: cards[index]?.tray_slot ?? "",
         test_status: cards[index]?.test_status || "idle",
         test_time: cards[index]?.test_time || "",
       }));
+}
+
+function displaySlotNumber(value) {
+  if (value === null || value === undefined || value === "") return "";
+  const number = Number(value);
+  return Number.isFinite(number) ? number + 1 : String(value);
 }
 
 function epochMs(value) {
@@ -104,10 +110,10 @@ export class DeviceCardsView {
   _refreshSlotTimers() {
     for (const card of this.cards.values()) {
       const slotsByUnit = new Map(
-        barcodeSlotsFor(card.device).map((slot) => [Number(slot.unit_no || 1), slot]),
+        barcodeSlotsFor(card.device).map((slot) => [Number(slot.unit_no ?? 0), slot]),
       );
       card.root.querySelectorAll(".barcode-slot").forEach((node) => {
-        const slot = slotsByUnit.get(Number(node.dataset.unitNo || 1));
+        const slot = slotsByUnit.get(Number(node.dataset.unitNo || 0));
         const target = node.querySelector('[data-role="slot-duration"]');
         if (!slot || !target) return;
         const value = target.querySelector(".barcode-slot__duration");
@@ -176,7 +182,7 @@ export class DeviceCardsView {
     const root = document.createElement("article");
     root.className = "device-card";
     root.dataset.deviceId = String(device.device_id || "");
-    root.dataset.stationNo = String(Number(device.station_no || 1));
+    root.dataset.stationNo = String(Number(device.station_no ?? 0));
     root.dataset.stationKey = stationKey(device);
     root.innerHTML = `
       <div class="device-card__head">
@@ -236,7 +242,7 @@ export class DeviceCardsView {
       card.stationToggleBusy = true;
       card.refs.stationToggle.disabled = true;
       try {
-        await this.onToggleStation?.(card.device.device_id, Number(card.device.station_no || 1), !enabled);
+        await this.onToggleStation?.(card.device.device_id, Number(card.device.station_no ?? 0), !enabled);
       } finally {
         card.stationToggleBusy = false;
         card.refs.stationToggle.disabled = false;
@@ -318,7 +324,7 @@ export class DeviceCardsView {
     const tone = statusTone(status);
     card.root.dataset.status = tone;
     const name = device.name || device.device_id || "未命名设备";
-    card.refs.name.textContent = `${name} · 工位 ${Number(device.station_no || 1)}`;
+    card.refs.name.textContent = `${name} · 工位 ${Number(device.station_no ?? 0) + 1}`;
     card.refs.name.title = device.fixture_models?.length
       ? `治具型号：${device.fixture_models.join("、")}`
       : "";
@@ -394,12 +400,12 @@ export class DeviceCardsView {
           const titleParts = [
             barcode ? `条码 ${barcode}` : "暂无条码",
             slot.traycode && slot.traycode !== "/" ? `载具 ${slot.traycode}` : "",
-            slot.tray_slot ? `仓位 ${slot.tray_slot}` : "",
+            slot.tray_slot !== null && slot.tray_slot !== undefined && String(slot.tray_slot) !== "" ? `仓位 ${displaySlotNumber(slot.tray_slot)}` : "",
           ].filter(Boolean);
           return `
-          <div class="barcode-slot ${barcode ? "" : "is-empty"}" data-unit-no="${Number(slot.unit_no || 1)}" data-test-status="${statusKey}" title="${escapeHtml(titleParts.join(" · "))}">
+          <div class="barcode-slot ${barcode ? "" : "is-empty"}" data-unit-no="${Number(slot.unit_no ?? 0)}" data-test-status="${statusKey}" title="${escapeHtml(titleParts.join(" · "))}">
             <div class="barcode-slot__head">
-              <span class="barcode-slot__unit">单元 ${Number(slot.unit_no || 1)}</span>
+              <span class="barcode-slot__unit">单元 ${Number(slot.unit_no ?? 0) + 1}</span>
               <span class="barcode-slot__status status-${statusKey}">${statusLabel}</span>
             </div>
             <div class="barcode-slot__code">${barcode ? escapeHtml(barcode) : "—"}</div>
@@ -427,7 +433,7 @@ export class DeviceCardsView {
 
   _renderFailureBody(card, device) {
     const deviceId = String(device.device_id || "");
-    const stationNo = Number(device.station_no || 1);
+    const stationNo = Number(device.station_no ?? 0);
     const processCode = String(device.process_code || "");
     const key = failureKey(device);
     if (this.failureCache.has(key)) {

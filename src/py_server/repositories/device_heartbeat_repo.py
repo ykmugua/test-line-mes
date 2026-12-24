@@ -41,10 +41,10 @@ def touch(
     def _write(active: Conn) -> int:
         device_pk, station_count = _device(active, device_id)
         if station_no is None:
-            stations = list(range(1, station_count + 1))
+            stations = list(range(0, station_count))
         else:
             station = int(station_no)
-            if station <= 0 or station > station_count:
+            if station < 0 or station >= station_count:
                 raise ValueError(f"工位号 {station} 超出设备 {device_id} 的工位数")
             stations = [station]
         for station in stations:
@@ -77,7 +77,7 @@ def touch(
 
 def last_seen_info(
     device_id: str,
-    station_no: int = 1,
+    station_no: int = 0,
     *,
     conn: Conn | None = None,
 ) -> tuple[int | None, str]:
@@ -88,7 +88,7 @@ def last_seen_info(
         except KeyError:
             return None, ""
         station = int(station_no)
-        if station <= 0 or station > station_count:
+        if station < 0 or station >= station_count:
             return None, ""
         row = active.execute(
             select(table.c.last_seen_at).where(
@@ -108,7 +108,7 @@ def last_seen_info(
 
 def last_seen_at(
     device_id: str,
-    station_no: int = 1,
+    station_no: int = 0,
     *,
     conn: Conn | None = None,
 ) -> int | None:

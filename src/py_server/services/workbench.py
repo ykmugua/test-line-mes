@@ -265,12 +265,12 @@ def manual_inbound(
         )
     if not no_tray and slots:
         occupied = {
-            str(row.get("tray_slot") or "")
+            "" if row.get("tray_slot") is None else str(row.get("tray_slot"))
             for row in active_product_repo.list_active(traycode=traycode)
         }
         for slot in slots:
             if slot in occupied:
-                raise ConflictError(f"载具 {traycode} 的仓位 {slot} 已占用")
+                raise ConflictError(f"载具 {traycode} 的仓位 {int(slot) + 1} 已占用")
     now = db.utc_now_iso()
     resolved_process_code = str(recipe["process"]["process_code"])
     rows = [
@@ -281,7 +281,7 @@ def manual_inbound(
             "board_status": constants.BOARD_NORMAL,
             "process_code": resolved_process_code,
             "tray_slot": (
-                slots[position - 1] if position - 1 < len(slots) else str(position)
+                slots[position] if position < len(slots) else str(position)
             ),
             "step_no": step_no,
             "next_step": _next_step_after_route(recipe["steps"], step_no),
@@ -289,7 +289,7 @@ def manual_inbound(
             "operator": operator,
             "note": "手动入站",
         }
-        for position, barcode in enumerate(cleaned_barcodes, start=1)
+        for position, barcode in enumerate(cleaned_barcodes, start=0)
     ]
     _station_workbench_uc.manual_inbound(rows=rows, now=now)
     return {

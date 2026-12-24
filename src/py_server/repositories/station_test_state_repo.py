@@ -22,8 +22,8 @@ def _dict(row) -> dict:
 def _public(row: dict) -> dict:
     return {
         "device_id": str(row.get("device_code") or ""),
-        "station_no": int(row.get("station_no") or 1),
-        "fixture_unit_no": int(row.get("fixture_unit_no") or 1),
+        "station_no": int(row.get("station_no") if row.get("station_no") is not None else 0),
+        "fixture_unit_no": int(row.get("fixture_unit_no") if row.get("fixture_unit_no") is not None else 0),
         "barcode": str(row.get("barcode") or ""),
         "status": str(row.get("status") or "idle"),
         "started_at": str(row.get("started_at") or ""),
@@ -46,7 +46,7 @@ def _resolve_device(active: Conn, device_code: str, station_no: int) -> dict:
     device = _dict(row)
     station = int(station_no)
     count = max(1, int(device.get("station_count") or 1))
-    if station <= 0 or station > count:
+    if station < 0 or station >= count:
         raise ValueError(f"工位号 {station} 超出设备 {device_code} 的工位数")
     return {
         "id": int(device["id"]),
@@ -77,8 +77,8 @@ def start_test(
 ) -> dict:
     """把指定测试单元置为测试中，并绑定当前条码。"""
     unit_no = int(fixture_unit_no)
-    if unit_no <= 0:
-        raise ValueError("治具单元号必须是正整数")
+    if unit_no < 0:
+        raise ValueError("治具单元号必须是非负整数")
     clean_barcode = str(barcode or "").strip()
     if not clean_barcode:
         raise ValueError("条码不能为空")
@@ -131,8 +131,8 @@ def end_test(
         raise ValueError("result 只能是 -1、0 或 1")
     status = {-1: "cancel", 0: "fail", 1: "pass"}[result_value]
     unit_no = int(fixture_unit_no)
-    if unit_no <= 0:
-        raise ValueError("治具单元号必须是正整数")
+    if unit_no < 0:
+        raise ValueError("治具单元号必须是非负整数")
     clean_barcode = str(barcode or "").strip()
     if not clean_barcode:
         raise ValueError("条码不能为空")

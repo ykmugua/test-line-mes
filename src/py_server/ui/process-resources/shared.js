@@ -19,6 +19,14 @@ export function toBool(value, fallback = true) {
   return fallback;
 }
 
+export function toNonNegativeInt(value) {
+  const text = cleanText(value);
+  if (!text) return null;
+  const number = Number(text);
+  if (!Number.isFinite(number) || !Number.isInteger(number) || number < 0) return null;
+  return number;
+}
+
 export function toPositiveInt(value) {
   const text = cleanText(value);
   if (!text) return null;
@@ -69,7 +77,7 @@ export function parseStationFixtures(value, jsonValue) {
     const station = Number(cleanText(item?.station_no));
     return {
       device_model: cleanText(item?.device_model),
-      station_no: Number.isInteger(station) && station > 0 ? station : 1,
+      station_no: Number.isInteger(station) && station >= 0 ? station : 0,
       fixture_model: cleanText(item?.fixture_model),
     };
   }).filter((item) => item.device_model);

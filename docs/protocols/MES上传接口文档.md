@@ -96,9 +96,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | `barcode`         | string | **是** | `71202011752609010004567V8083` | 产品条码（被测件唯一标识）                   |
 | `componentcode`   | string | **是** | `L120201091`                   | 型号码                                       |
 | `devicecode`      | string | **是** | `39C0-L2-1F-DIP16-FCT01`       | 设备编号，写入 `test_records.device_code`     |
-| `stationunit`     | string | **是** | `1`                            | 设备工位序号，写入 `test_records.station_no`；不得超过设备 `station_count` |
+| `stationunit`     | string | **是** | `0`                            | 设备工位序号（协议 0 基，界面显示值为其 `+1`），写入 `test_records.station_no`；整数字符串且须满足 `0 <= stationunit < station_count` |
 | `fixturecode`     | string | **是** | `F1002`                        | 治具编号；未配置治具或空值时传 `/`           |
-| `fixtureunit`     | string | **是** | `1`                            | 治具单元序号，写入 `test_records.fixture_unit_no`；无治具时传 `/` |
+| `fixtureunit`     | string | **是** | `0`                            | 治具测试单元序号（协议 0 基），写入 `test_records.fixture_unit_no`；有治具时须在 `0..unit_count-1` 内，无治具时传 `/` |
 | `programname`     | string | **是** | `TEST-DUT-001`                 | 测试程序名称                                 |
 | `programversion`  | string | **是** | `V0.0.2`                       | 测试程序版本                                 |
 | `testexecutetime` | string | **是** | `2025/4/22 13:55:35.123`       | 测试开始时间，格式 `yyyy/M/d HH:mm:ss.SSS` |
@@ -129,9 +129,9 @@ barcode + testexecutetime + devicecode + testlongtime
   "barcode": "71202011752609010004567V8083",
   "componentcode": "L120201091",
   "devicecode": "39C0-L2-1F-DIP16-FCT01",
-  "stationunit": "1",
+  "stationunit": "0",
   "fixturecode": "F1002",
-  "fixtureunit": "1",
+  "fixtureunit": "0",
   "programname": "TEST-DUT-001",
   "programversion": "V0.0.2",
   "testexecutetime": "2025/4/22 13:55:35.123",
@@ -281,7 +281,7 @@ flowchart TD
 - 服务端写入 `test_records` 与 `test_record_details`，并更新流转总览、当前在制和流转事件。
 - 本接口只写入测试报告、测试履历、工序流转和统计，不修改看板工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；看板监控状态由 `/api/device/test-start` 和 `/api/device/test-end` 控制。
 - 每次成功写入一条新的整单报告时，服务端对报告对应的 `fixture_id + fixture_unit_no` 增加 1 次使用次数；`PASS`/`FAIL` 都计入，一条整单报告只计 1 次，不按 `details` 条数计，重复幂等上传不增加。
-- 服务端按设备编号校验 `stationunit` 不超过设备 `station_count`；按当前工序的设备型号 + 工位号查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`，未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
+- 服务端按设备编号校验 `stationunit`（协议 0 基整数）满足 `0 <= stationunit < station_count`；按当前工序的设备型号 + 工位号（0 基）查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`（须满足 `0 <= fixtureunit < unit_count`），未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
 - 上传协议不携带 `traycode`，测试报告不保存载具字段。
 
 ---

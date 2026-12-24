@@ -10,9 +10,9 @@ def _payload(*, barcode="SN-V1-001", result="FAIL", step="S1", item="温度", te
         "barcode": barcode,
         "componentcode": "P-1001",
         "devicecode": "TEST-01",
-        "stationunit": "1",
+        "stationunit": "0",
         "fixturecode": "F-NBA-1",
-        "fixtureunit": "1",
+        "fixtureunit": "0",
         "programname": "TEST_MAIN",
         "programversion": "v1.2.0",
         "testexecutetime": testexecutetime,
@@ -126,7 +126,7 @@ def test_v1_upload_not_blocked_by_disabled_device_station_fixture_and_testunit(c
     )
     assert disabled_device.status_code == 200, disabled_device.text
     disabled_station = client.patch(
-        "/api/ui/stations/TEST-01/1/enabled",
+        "/api/ui/stations/TEST-01/0/enabled",
         json={"enabled": False},
     )
     assert disabled_station.status_code == 200, disabled_station.text
@@ -136,7 +136,7 @@ def test_v1_upload_not_blocked_by_disabled_device_station_fixture_and_testunit(c
     )
     assert disabled_fixture.status_code == 200, disabled_fixture.text
     disabled_testunit = client.patch(
-        "/api/ui/fixtures/F-NBA-1/testunits/1/enabled",
+        "/api/ui/fixtures/F-NBA-1/testunits/0/enabled",
         json={"enabled": False},
     )
     assert disabled_testunit.status_code == 200, disabled_testunit.text
@@ -166,8 +166,8 @@ def test_v1_upload_increments_fixture_testunit_usage_once(client, seeded_master)
 
     master = client.get("/api/ui/master").json()
     fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-NBA-1")
-    unit1 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 1)
-    unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 2)
+    unit1 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 0)
+    unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 1)
     assert unit1["usage_count"] == 2
     assert unit1["max_usage_count"] is None
     assert unit2["usage_count"] == 0

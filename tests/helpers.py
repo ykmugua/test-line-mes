@@ -46,18 +46,18 @@ def push_result(
     tested_at: str | None = None,
     is_final_report: bool = False,
     measure_unit: str = "/",
-    stationunit: str = "1",
+    stationunit: str = "0",
     fixturecode: str | None = None,
-    fixtureunit: str = "1",
+    fixtureunit: str = "0",
 ) -> dict:
     """通过 V1.3 整单接口上报一条测试结果（测试辅助）。"""
     passed = result == "PASS"
     submitted_at = tested_at or db.utc_now_iso()
     default_fixtures = {
-        ("TEST-01", "1"): "F-NBA-1", ("TEST-01", "2"): "F-NBB-1",
-        ("TEST-01B", "1"): "F-NBA-1",
-        ("TEST-02", "1"): "F-NBB-1", ("TEST-02", "2"): "F-NBC-1",
-        ("TEST-03", "1"): "F-NBC-1",
+        ("TEST-01", "0"): "F-NBA-1", ("TEST-01", "1"): "F-NBB-1",
+        ("TEST-01B", "0"): "F-NBA-1",
+        ("TEST-02", "0"): "F-NBB-1", ("TEST-02", "1"): "F-NBC-1",
+        ("TEST-03", "0"): "F-NBC-1",
     }
     payload = {
         "barcode": workpiece,

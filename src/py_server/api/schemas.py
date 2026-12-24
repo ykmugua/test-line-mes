@@ -43,14 +43,14 @@ class ProgramVersionPatch(BaseModel):
 class DeviceHeartbeatIn(BaseModel):
     """设备工位心跳上报。"""
     device_id: str = Field(min_length=1)
-    stationunit: int | None = Field(default=None, ge=1)
+    stationunit: int | None = Field(default=None, ge=0)
 
 
 class DeviceTestStartIn(BaseModel):
     """单个治具测试单元的测试开始上报。"""
     device_id: str = Field(min_length=1)
-    stationunit: int = Field(ge=1)
-    fixtureunit: int = Field(ge=1)
+    stationunit: int = Field(ge=0)
+    fixtureunit: int = Field(ge=0)
     barcode: str = Field(min_length=1)
 
 
@@ -59,8 +59,8 @@ class DeviceTestEndIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     device_id: str = Field(min_length=1)
-    stationunit: int = Field(ge=1)
-    fixtureunit: int = Field(ge=1)
+    stationunit: int = Field(ge=0)
+    fixtureunit: int = Field(ge=0)
     barcode: str = Field(min_length=1)
     result: Literal[-1, 0, 1]
 

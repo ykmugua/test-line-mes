@@ -158,7 +158,7 @@ export class InboundView {
       const input = event.target.closest("[data-slot-input]");
       if (!input) return;
       const index = Number(input.dataset.slotInput);
-      const slot = this.slots[index - 1];
+      const slot = this.slots[index];
       if (!slot) return;
       slot.value = input.value;
       this._updateProgress();
@@ -174,7 +174,7 @@ export class InboundView {
       const input = event.target.closest("[data-slot-input]");
       if (input) {
         const index = Number(input.dataset.slotInput);
-        const slot = this.slots[index - 1];
+        const slot = this.slots[index];
         if (slot) slot.value = input.value;
         this._commitSlot(index);
         this._persistDraft();
@@ -183,7 +183,7 @@ export class InboundView {
       const checkbox = event.target.closest("[data-slot-enabled]");
       if (checkbox) {
         const index = Number(checkbox.dataset.slotEnabled);
-        const slot = this.slots[index - 1];
+        const slot = this.slots[index];
         if (!slot) return;
         slot.enabled = checkbox.checked;
         this._renderSlots();
@@ -280,7 +280,7 @@ export class InboundView {
         capacity: Math.max(0, Number(data.capacity) || 0),
         activeTrayCode: cleanText(data.activeTrayCode),
         slots: (Array.isArray(data.slots) ? data.slots : []).map((slot, offset) => ({
-          index: Number(slot?.index) || offset + 1,
+          index: slot?.index === null || slot?.index === undefined || slot?.index === "" ? offset : Number(slot.index),
           value: cleanText(slot?.value),
           enabled: slot?.enabled !== false,
           occupied: Boolean(slot?.occupied),
@@ -612,8 +612,8 @@ export class InboundView {
         this.slots = this._blankSlots(this.capacity);
         for (const oldSlot of prior.slots || []) {
           const index = Number(oldSlot.index);
-          if (index >= 1 && index <= this.capacity) {
-            this.slots[index - 1] = {
+          if (index >= 0 && index < this.capacity) {
+            this.slots[index] = {
               index,
               value: oldSlot.value || "",
               enabled: oldSlot.enabled !== false,
@@ -678,7 +678,7 @@ export class InboundView {
 
   _blankSlots(capacity) {
     return Array.from({ length: Math.max(0, capacity) }, (_, offset) => ({
-      index: offset + 1,
+      index: offset,
       value: "",
       enabled: true,
       occupied: false,
@@ -756,15 +756,15 @@ export class InboundView {
         const slotText = cleanText(row.tray_slot);
         if (!/^\d+$/.test(slotText)) continue;
         const index = Number(slotText);
-        if (index < 1 || index > this.capacity) continue;
-        this.slots[index - 1].value = cleanText(row.barcode);
-        this.slots[index - 1].enabled = false;
-        this.slots[index - 1].occupied = true;
+        if (index < 0 || index >= this.capacity) continue;
+        this.slots[index].value = cleanText(row.barcode);
+        this.slots[index].enabled = false;
+        this.slots[index].occupied = true;
       }
       for (const priorSlot of priorSlots) {
         const index = Number(priorSlot.index);
-        if (index < 1 || index > this.capacity || priorSlot.occupied) continue;
-        const slot = this.slots[index - 1];
+        if (index < 0 || index >= this.capacity || priorSlot.occupied) continue;
+        const slot = this.slots[index];
         if (slot.occupied) continue;
         slot.enabled = priorSlot.enabled !== false;
         slot.value = cleanText(priorSlot.value);
@@ -806,12 +806,12 @@ export class InboundView {
     this.render();
     if (!focus) return;
     if (this.trayMode) this._focusTrayInput();
-    else if (this.capacity > 0) this._focusSlot(1);
+    else if (this.capacity > 0) this._focusSlot(0);
   }
 
   _commitSlot(index) {
     if (!canOperate() || this.submitting || this.submitted) return;
-    const slot = this.slots[index - 1];
+    const slot = this.slots[index];
     if (!slot || slot.occupied || !slot.enabled) return;
     slot.value = cleanText(slot.value);
     const input = this.elements.slotsHost?.querySelector(`[data-slot-input="${slot.index}"]`);
@@ -893,7 +893,7 @@ export class InboundView {
       this.app.markActiveStale?.();
       this.render();
       if (this.trayMode) this._focusTrayInput();
-      else this._focusSlot(1);
+      else this._focusSlot(0);
     } catch (error) {
       this.submitting = false;
       this.message = "";
@@ -1254,13 +1254,13 @@ export class InboundView {
       ].filter(Boolean).join(" ");
       return `<article class="${classes}" data-slot-card="${slot.index}">
         <div class="wb-slot__head">
-          <span class="wb-slot__index">仓位 ${slot.index}</span>
+          <span class="wb-slot__index">仓位 ${slot.index + 1}</span>
           <label class="wb-slot__enable">
             <input type="checkbox" data-slot-enabled="${slot.index}" ${slot.enabled ? "checked" : ""} ${checkboxDisabled ? "disabled" : ""}>
             <span>启用</span>
           </label>
         </div>
-        <input class="wb-barcode-input" type="text" data-slot-input="${slot.index}" value="${escapeHtml(slot.value)}" placeholder="扫描工件条码" autocomplete="off" spellcheck="false" aria-label="仓位 ${slot.index} 工件条码" ${inputDisabled ? "disabled" : ""}>
+        <input class="wb-barcode-input" type="text" data-slot-input="${slot.index}" value="${escapeHtml(slot.value)}" placeholder="扫描工件条码" autocomplete="off" spellcheck="false" aria-label="仓位 ${slot.index + 1} 工件条码" ${inputDisabled ? "disabled" : ""}>
         <div class="wb-slot__status">${status}</div>
       </article>`;
     }).join("");

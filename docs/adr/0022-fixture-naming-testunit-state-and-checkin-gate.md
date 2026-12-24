@@ -8,6 +8,8 @@ Accepted
 
 ## 背景
 
+> 编号说明：文中测试单元 `1..N` 编号约定已由 [ADR-0028](./0028-zero-based-resource-ordinals.md) 调整为内部/协议 0 基、界面文本 1 基显示。
+
 - 旧数据库表 `needle_beds` 和列 `needle_bed_*` 与页面和领域术语“治具”不一致。
 - 设备工位心跳由看板监控使用，表名 `device_heartbeats` 未体现归属。
 - 一个治具可以配置多个测试单元 `fixtures.unit_count`，需要像设备工位一样按测试单元保存全局启停状态。

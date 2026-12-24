@@ -194,7 +194,7 @@ def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, str, int],
     for row in records:
         device_code = str(row.get("device_code") or "")
         process_code = str(row.get("process_code") or "")
-        station_no = int(row.get("station_no") or 1)
+        station_no = int(row.get("station_no") or 0)
         if device_code:
             by_station.setdefault((process_code, device_code, station_no), []).append(row)
 

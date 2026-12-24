@@ -13,7 +13,7 @@ def _public(row) -> dict:
     return {
         "process_code": str(row.get("process_code") or ""),
         "device_id": str(row.get("device_code") or ""),
-        "station_no": int(row.get("station_no") or 1),
+        "station_no": int(row.get("station_no") if row.get("station_no") is not None else 0),
         "visible": bool(row.get("visible", 1)),
         "sort_order": int(row.get("sort_order") or 0),
     }
@@ -78,7 +78,7 @@ def ensure_devices(
             select(eg.dashboard_devices).where(eg.dashboard_devices.c.process_id == process["id"])
         ).fetchall())
         existing_keys = {
-            (int(row.get("device_id") or 0), int(row.get("station_no") or 1))
+            (int(row.get("device_id") or 0), int(row.get("station_no") if row.get("station_no") is not None else 0))
             for row in existing
         }
         next_order = max((int(row.get("sort_order") or 0) for row in existing), default=-1) + 1
@@ -87,11 +87,12 @@ def ensure_devices(
         for candidate in candidates:
             device_code = str(candidate.get("device_id") or candidate.get("device_code") or "").strip()
             device = _resolve_device(active, device_code)
+            raw_station = candidate.get("station_no")
             try:
-                station_no = int(candidate.get("station_no") or 0)
+                station_no = int(raw_station) if raw_station not in (None, "") else None
             except (TypeError, ValueError):
-                station_no = 0
-            if device is None or station_no <= 0 or station_no > device["station_count"]:
+                station_no = None
+            if device is None or station_no is None or station_no < 0 or station_no >= device["station_count"]:
                 continue
             key = (device["id"], station_no)
             if key in existing_keys:
@@ -134,25 +135,28 @@ def reorder_devices(
             .order_by(eg.dashboard_devices.c.sort_order, eg.dashboard_devices.c.id)
         ).fetchall())
         by_key = {
-            (int(row.get("device_id") or 0), int(row.get("station_no") or 1)): row
+            (int(row.get("device_id") or 0), int(row.get("station_no") if row.get("station_no") is not None else 0)): row
             for row in rows
         }
         ordered_keys: list[tuple[int, int]] = []
         seen: set[tuple[int, int]] = set()
         for station in stations:
             device = _resolve_device(active, str(station.get("device_id") or station.get("device_code") or ""))
+            raw_station = station.get("station_no")
+            if raw_station in (None, ""):
+                raw_station = station.get("stationunit")
             try:
-                station_no = int(station.get("station_no") or station.get("stationunit") or 0)
+                station_no = int(raw_station) if raw_station not in (None, "") else None
             except (TypeError, ValueError):
-                station_no = 0
-            if device is None or station_no <= 0:
+                station_no = None
+            if device is None or station_no is None or station_no < 0:
                 continue
             key = (device["id"], station_no)
             if key in by_key and key not in seen:
                 ordered_keys.append(key)
                 seen.add(key)
         for row in rows:
-            key = (int(row.get("device_id") or 0), int(row.get("station_no") or 1))
+            key = (int(row.get("device_id") or 0), int(row.get("station_no") if row.get("station_no") is not None else 0))
             if key not in seen:
                 ordered_keys.append(key)
         now = db.utc_now_iso()
@@ -185,7 +189,7 @@ def set_visible(
     def _update(active: Conn) -> bool:
         process = _resolve_process(active, process_code)
         device = _resolve_device(active, device_id)
-        if process is None or device is None or station_no <= 0:
+        if process is None or device is None or station_no is None or station_no < 0:
             return False
         result = active.execute(
             eg.dashboard_devices.update()

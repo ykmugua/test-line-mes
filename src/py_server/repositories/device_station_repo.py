@@ -35,9 +35,9 @@ def _station_no(raw: int | str) -> int:
     try:
         station_no = int(raw)
     except (TypeError, ValueError) as exc:
-        raise ValueError("工位号必须是正整数") from exc
-    if station_no <= 0:
-        raise ValueError("工位号必须是正整数")
+        raise ValueError("工位号必须是非负整数") from exc
+    if station_no < 0:
+        raise ValueError("工位号必须是非负整数")
     return station_no
 
 
@@ -58,13 +58,13 @@ def sync_device_stations(
     *,
     updated_at: str | None = None,
 ) -> bool:
-    """按设备工位数补齐 1..N 工位状态，并删除超出当前工位数的旧记录。"""
+    """按设备工位数补齐 0..N-1 工位状态，并删除超出当前工位数的旧记录。"""
     count = _station_count(station_count)
     device_id = int(device_pk)
     deleted = conn.execute(
         states.delete().where(
             states.c.device_id == device_id,
-            states.c.station_no > count,
+            states.c.station_no >= count,
         )
     ).rowcount or 0
     existing = {
@@ -75,7 +75,7 @@ def sync_device_stations(
     }
     now = updated_at or db.utc_now_iso()
     inserted = 0
-    for station_no in range(1, count + 1):
+    for station_no in range(0, count):
         if station_no in existing:
             continue
         conn.execute(states.insert().values(
@@ -125,7 +125,7 @@ def get_station_state(device_code: str, station_no: int | str, *, conn: Conn | N
             return None
         station = _station_no(station_no)
         count = max(1, int(device.get("station_count") or 1))
-        if station > count:
+        if station >= count:
             return None
         row = active.execute(
             select(states.c.enabled).where(
@@ -165,7 +165,7 @@ def set_station_enabled(
             return None
         station = _station_no(station_no)
         count = max(1, int(device.get("station_count") or 1))
-        if station > count:
+        if station >= count:
             return None
         now = db.utc_now_iso()
         row = active.execute(

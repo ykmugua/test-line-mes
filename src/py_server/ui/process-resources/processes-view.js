@@ -11,6 +11,7 @@ import {
   renderStatusToggle,
   toBool,
   toggleStatusButton,
+  toNonNegativeInt,
   toPositiveInt,
   uniqueSorted,
 } from "./shared.js";
@@ -76,16 +77,16 @@ function validateStationFixtures(rows, stationCounts = new Map()) {
     const deviceModel = cleanText(row?.device_model);
     const fixtureModel = cleanText(row?.fixture_model);
     const rawStation = cleanText(row?.station_no);
-    if (!deviceModel && !fixtureModel && !rawStation) continue;
+    if (!deviceModel && !fixtureModel && rawStation === "") continue;
     if (!deviceModel) return { rows: null, error: "工位配置必须选择设备型号" };
-    const stationNo = toPositiveInt(rawStation);
-    if (stationNo === null) return { rows: null, error: "工位号必须是大于 0 的整数" };
+    const stationNo = toNonNegativeInt(rawStation);
+    if (stationNo === null) return { rows: null, error: "工位号必须是大于等于 1 的整数" };
     const limit = stationCounts.get(deviceModel);
-    if (limit && stationNo > limit) {
-      return { rows: null, error: `设备型号 ${deviceModel} 工位 ${stationNo} 超出最大工位数 ${limit}` };
+    if (limit && stationNo >= limit) {
+      return { rows: null, error: `设备型号 ${deviceModel} 工位 ${stationNo + 1} 超出最大工位数 ${limit}` };
     }
     const key = `${deviceModel}::${stationNo}`;
-    if (seen.has(key)) return { rows: null, error: `设备型号 ${deviceModel} 工位 ${stationNo} 重复` };
+    if (seen.has(key)) return { rows: null, error: `设备型号 ${deviceModel} 工位 ${stationNo + 1} 重复` };
     seen.add(key);
     result.push({ device_model: deviceModel, station_no: stationNo, fixture_model: fixtureModel });
   }
@@ -119,10 +120,10 @@ function nextStationFixture(devices, rows) {
       current
         .filter((row) => cleanText(row?.device_model) === model)
         .map((row) => Number(row?.station_no))
-        .filter((station) => Number.isInteger(station) && station > 0),
+        .filter((station) => Number.isInteger(station) && station >= 0),
     );
     const limit = counts.get(model) || 1;
-    for (let station = 1; station <= limit; station += 1) {
+    for (let station = 0; station < limit; station += 1) {
       if (!used.has(station)) {
         return { device_model: model, station_no: station, fixture_model: "" };
       }
@@ -700,14 +701,14 @@ export class ProcessesView {
           return `
           <div class="station-fixture-row" data-station-row="${index}">
             <label class="field-label"><span>设备型号</span><select data-station-index="${index}" data-station-field="device_model">${optionHtml(deviceOptions, row.device_model, "请选择设备型号")}</select></label>
-            <label class="field-label"><span>工位号${limit ? `（最大 ${limit}）` : ""}</span><input type="number" min="1"${limit ? ` max="${limit}"` : ""} step="1" data-station-index="${index}" data-station-field="station_no" value="${escapeHtml(row.station_no ?? 1)}"></label>
+            <label class="field-label"><span>工位号${limit ? `（最大 ${limit}）` : ""}</span><input type="number" min="1"${limit ? ` max="${limit}"` : ""} step="1" data-station-index="${index}" data-station-field="station_no" value="${escapeHtml(Number.isInteger(Number(row.station_no)) ? Number(row.station_no) + 1 : "")}"></label>
             <label class="field-label"><span>治具型号</span><select data-station-index="${index}" data-station-field="fixture_model"><option value="">不使用治具</option>${fixtureOptions.map((model) => `<option value="${escapeHtml(model)}" ${String(model) === String(row.fixture_model || "") ? "selected" : ""}>${escapeHtml(model)}</option>`).join("")}</select></label>
             <button class="btn small danger" type="button" data-delete-station-fixture="${index}">删除</button>
           </div>`;
         }).join("")
       : '<div class="empty-state compact">当前工序尚未配置设备工位，请点击“新增设备工位”。</div>';
     const stationSummary = stationRows.length
-      ? stationRows.map((row) => `${row.device_model} · 工位 ${row.station_no} → ${row.fixture_model || "不使用治具"}`).join("；")
+      ? stationRows.map((row) => `${row.device_model} · 工位 ${Number(row.station_no ?? 0) + 1} → ${row.fixture_model || "不使用治具"}`).join("；")
       : "—";
     const formHtml = editable
       ? `<div class="resource-form-grid">
@@ -844,12 +845,15 @@ export class ProcessesView {
         if (!current) return;
         if (field === "station_no") {
           const limit = stationCounts.get(cleanText(current.device_model)) || 0;
-          let stationNo = Number(input.value);
-          if (limit && input.value !== "" && Number.isFinite(stationNo) && stationNo > limit) {
-            stationNo = limit;
+          let displayNo = Number(input.value);
+          if (input.value !== "" && Number.isFinite(displayNo) && displayNo < 1) {
+            displayNo = 1;
+            input.value = "1";
+          } else if (limit && input.value !== "" && Number.isFinite(displayNo) && displayNo > limit) {
+            displayNo = limit;
             input.value = String(limit);
           }
-          current.station_no = stationNo;
+          current.station_no = input.value === "" || !Number.isFinite(displayNo) ? NaN : displayNo - 1;
         } else {
           current[field] = input.value;
         }
@@ -857,10 +861,10 @@ export class ProcessesView {
         if (field === "device_model") {
           const limit = stationCounts.get(cleanText(current.device_model)) || 0;
           const currentStation = Number(current.station_no);
-          if (limit && (!Number.isFinite(currentStation) || currentStation < 1)) {
-            current.station_no = 1;
-          } else if (limit && currentStation > limit) {
-            current.station_no = limit;
+          if (limit && (!Number.isFinite(currentStation) || currentStation < 0)) {
+            current.station_no = 0;
+          } else if (limit && currentStation >= limit) {
+            current.station_no = limit - 1;
           }
           this._renderDetail();
         }

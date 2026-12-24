@@ -38,8 +38,8 @@ def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch)
         lambda barcode: {"barcode": barcode, "traycode": "T-LANE"},
     )
     rows = [
-        {"barcode": f"B{slot}", "traycode": "T-LANE", "tray_slot": str(slot)}
-        for slot in (5, 3, 1, 4, 2)
+        {"barcode": f"B{slot + 1}", "traycode": "T-LANE", "tray_slot": str(slot)}
+        for slot in (4, 2, 0, 3, 1)
     ]
     monkeypatch.setattr(
         active_product_repo,
@@ -47,7 +47,7 @@ def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch)
         lambda *, traycode: rows if traycode == "T-LANE" else [],
     )
 
-    response = client.get("/api/ui/stations/TEST-01/1/barcodes")
+    response = client.get("/api/ui/stations/TEST-01/0/barcodes")
 
     assert response.status_code == 200
     body = response.json()
@@ -62,13 +62,13 @@ def test_dashboard_device_reorder_is_process_scoped(client, seeded_master):
 
     first, added = dashboard_device_repo.ensure_devices(
         "PROC-001",
-        [{"device_id": "TEST-01", "station_no": 1}, {"device_id": "TEST-02", "station_no": 1}],
+        [{"device_id": "TEST-01", "station_no": 0}, {"device_id": "TEST-02", "station_no": 0}],
     )
     assert added == 2
     assert [row["device_id"] for row in first] == ["TEST-01", "TEST-02"]
 
-    dashboard_device_repo.ensure_devices("PROC-002", [{"device_id": "TEST-01", "station_no": 1}])
-    reordered = dashboard_device_repo.reorder_devices("PROC-001", [{"device_id": "TEST-02", "station_no": 1}, {"device_id": "TEST-01", "station_no": 1}])
+    dashboard_device_repo.ensure_devices("PROC-002", [{"device_id": "TEST-01", "station_no": 0}])
+    reordered = dashboard_device_repo.reorder_devices("PROC-001", [{"device_id": "TEST-02", "station_no": 0}, {"device_id": "TEST-01", "station_no": 0}])
     assert [row["device_id"] for row in reordered] == ["TEST-02", "TEST-01"]
     assert [
         row["device_id"] for row in dashboard_device_repo.list_devices("PROC-002")
@@ -90,9 +90,9 @@ def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_maste
                 "barcode": barcode,
                 "componentcode": "P-1001",
                 "devicecode": "TEST-01",
-                "stationunit": "1",
+                "stationunit": "0",
                 "fixturecode": "F-NBA-1",
-                "fixtureunit": "1",
+                "fixtureunit": "0",
                 "programname": "TEST_MAIN",
                 "programversion": "v1.2.0",
                 "testexecutetime": executed_at,

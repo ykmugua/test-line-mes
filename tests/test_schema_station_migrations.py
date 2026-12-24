@@ -95,7 +95,7 @@ def test_device_station_rows_migration_materializes_and_prunes_legacy_rows():
         """))
         raw.execute(text("""
             INSERT INTO device_station_states (device_id, station_no, enabled, updated_at)
-            VALUES (1, 1, 0, 'kept'), (1, 3, 0, 'stale')
+            VALUES (1, 0, 0, 'kept'), (1, 3, 0, 'stale')
         """))
         changed = schema_migration_repo.ensure_device_station_rows(conn=Conn(raw))
         rows = raw.execute(text(
@@ -104,9 +104,9 @@ def test_device_station_rows_migration_materializes_and_prunes_legacy_rows():
         )).fetchall()
         assert changed is True
         assert [(int(row[0]), int(row[1]), bool(row[2])) for row in rows] == [
-            (1, 1, False),
-            (1, 2, True),
-            (2, 1, True),
+            (1, 0, False),
+            (1, 1, True),
+            (2, 0, True),
         ]
         assert rows[0][3] == "kept"
         assert rows[1][3] != ""
@@ -114,7 +114,7 @@ def test_device_station_rows_migration_materializes_and_prunes_legacy_rows():
         assert schema_migration_repo.ensure_device_station_rows(conn=Conn(raw)) is False
 
 
-def test_process_step_resource_migration_maps_old_device_models_to_station_one():
+def test_process_step_resource_migration_maps_old_device_models_to_station_zero():
     engine = create_engine("sqlite:///:memory:", future=True)
     with engine.begin() as raw:
         raw.execute(text("""
@@ -149,14 +149,14 @@ def test_process_step_resource_migration_maps_old_device_models_to_station_one()
         "remark", "deleted",
     ]
     assert json.loads(row[0]) == [
-        {"device_model": "DM-OLD", "station_no": 1, "fixture_model": ""},
-        {"device_model": "DM-2", "station_no": 1, "fixture_model": ""},
+        {"device_model": "DM-OLD", "station_no": 0, "fixture_model": ""},
+        {"device_model": "DM-2", "station_no": 0, "fixture_model": ""},
     ]
     assert row[1] == '["TM-1"]'
     assert row[2] == "old"
 
 
-def test_dashboard_devices_id_scoped_migration_adds_station_one():
+def test_dashboard_devices_id_scoped_migration_adds_station_zero():
     engine = create_engine("sqlite:///:memory:", future=True)
     with engine.begin() as raw:
         raw.execute(text("CREATE TABLE processes (id INTEGER PRIMARY KEY, process_code TEXT NOT NULL)"))
@@ -194,7 +194,7 @@ def test_dashboard_devices_id_scoped_migration_adds_station_one():
         "id", "process_id", "process_code", "device_id", "device_code",
         "station_no", "visible", "sort_order", "created_at", "updated_at",
     ]
-    assert int(row[0]) == 1
+    assert int(row[0]) == 0
     assert int(row[1]) == 0
     assert int(row[2]) == 9
     assert row[3] == "c"
@@ -343,8 +343,8 @@ def test_device_heartbeat_migration_replicates_to_all_stations():
     assert columns == ["device_id", "station_no", "last_seen_at", "created_at", "updated_at"]
     assert legacy_table is None
     assert [(int(row[0]), row[1]) for row in rows] == [
+        (0, "2026/12/18 10:00:00.000"),
         (1, "2026/12/18 10:00:00.000"),
-        (2, "2026/12/18 10:00:00.000"),
     ]
 
 def test_fixture_schema_migration_renames_table_columns_and_json():
@@ -455,7 +455,7 @@ def test_fixture_testunit_rows_migration_materializes_and_prunes():
         raw.execute(text("""
             INSERT INTO fixture_testunit_states
                 (fixture_id, fixture_unit_no, enabled, updated_at)
-            VALUES (1, 1, 0, 'kept'), (1, 3, 0, 'stale')
+            VALUES (1, 0, 0, 'kept'), (1, 3, 0, 'stale')
         """))
         usage_changed = schema_migration_repo.ensure_fixture_testunit_usage_fields(conn=Conn(raw))
         changed = schema_migration_repo.ensure_fixture_testunit_rows(conn=Conn(raw))
@@ -468,11 +468,109 @@ def test_fixture_testunit_rows_migration_materializes_and_prunes():
     assert changed is True
     assert columns == _model_columns(eg.fixture_testunit_states)
     assert [(int(row[0]), int(row[1]), bool(row[2])) for row in rows] == [
-        (1, 1, False),
-        (1, 2, True),
-        (2, 1, True),
+        (1, 0, False),
+        (1, 1, True),
+        (2, 0, True),
     ]
     assert all(int(row[3]) == 0 and row[4] is None for row in rows)
     assert rows[0][5] == "kept"
     assert rows[1][5] != ""
     assert rows[2][5] != ""
+
+
+
+def test_zero_based_numbering_migration_shifts_legacy_ordinals_once(isolated):
+    """旧 1 基库只平移一次；数量字段不变，部分唯一索引与外键保持有效。"""
+    from sqlalchemy import insert
+
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        conn.execute(insert(eg.components).values(
+            id=1, component_code="C-ZERO", component_name="组件", enabled=1
+        ))
+        conn.execute(insert(eg.processes).values(
+            id=1, process_code="P-ZERO", process_name="工艺", enabled=1
+        ))
+        conn.execute(insert(eg.devices).values(
+            id=1, device_code="D-ZERO", device_name="设备", station_count=2, enabled=1
+        ))
+        conn.execute(insert(eg.fixtures).values(
+            id=1, fixture_code="F-ZERO", fixture_name="治具", unit_count=2, enabled=1
+        ))
+        conn.execute(insert(eg.trays).values(
+            id=1, traycode="T-ZERO", tray_name="载具", capacity=2, enabled=1
+        ))
+        conn.execute(insert(eg.flow_workpieces).values(
+            id=1, barcode="W-ZERO", component_id=1, component_code="C-ZERO"
+        ))
+        conn.execute(insert(eg.dashboard_devices).values(
+            process_id=1, process_code="P-ZERO", device_id=1, device_code="D-ZERO", station_no=1
+        ))
+        conn.execute(insert(eg.dashboard_device_heartbeats).values(
+            device_id=1, station_no=1, last_seen_at="2026/12/24 10:00:00.000"
+        ))
+        conn.execute(insert(eg.device_station_states).values(
+            device_id=1, station_no=1, enabled=0
+        ))
+        conn.execute(insert(eg.fixture_testunit_states).values(
+            fixture_id=1, fixture_unit_no=1, enabled=0, usage_count=4
+        ))
+        conn.execute(insert(eg.station_test_states).values(
+            device_id=1, station_no=1, fixture_unit_no=2, status="pass", barcode="W-ZERO"
+        ))
+        conn.execute(insert(eg.flow_active_components).values(
+            workpiece_id=1, current_device_id=1, tray_id=1, traycode="T-ZERO", tray_slot=1
+        ))
+        conn.execute(insert(eg.test_records).values(
+            test_no="TR-ZERO", workpiece_id=1, barcode="W-ZERO", result="PASS",
+            station_no=1, fixture_unit_no=2
+        ))
+        conn.execute(insert(eg.flow_product_route_logs).values(
+            workpiece_id=1, event_type="inbound", tray_id=1, traycode="T-ZERO", tray_slot=1
+        ))
+        conn.execute(insert(eg.steps).values(id=1, step_no="S1", step_name="工序1", enabled=1))
+        conn.execute(insert(eg.process_routes).values(
+            id=1, process_id=1, process_code="P-ZERO", sequence_no=1, step_id=1, step_no="S1"
+        ))
+        conn.execute(insert(eg.process_step_resources).values(
+            route_step_id=1, program_code="", station_fixtures_json=json.dumps([
+            {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-1"},
+            {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-2"},
+        ])))
+        conn.execute(text("PRAGMA user_version = 0"))
+
+    assert schema_migration_repo.ensure_zero_based_numbering() is True
+    assert schema_migration_repo.ensure_zero_based_numbering() is False
+
+    with with_read_conn() as conn:
+        assert int(conn.execute(text("PRAGMA user_version")).fetchone()[0]) == 1
+        assert [r[0] for r in conn.execute(text("SELECT station_no FROM dashboard_devices")).fetchall()] == [0]
+        assert [r[0] for r in conn.execute(text("SELECT station_no FROM dashboard_device_heartbeats")).fetchall()] == [0]
+        assert [r[0] for r in conn.execute(text("SELECT station_no FROM device_station_states")).fetchall()] == [0]
+        assert [r[0] for r in conn.execute(text("SELECT fixture_unit_no FROM fixture_testunit_states")).fetchall()] == [0]
+        row = conn.execute(text(
+            "SELECT station_no, fixture_unit_no FROM station_test_states"
+        )).fetchone()
+        assert (row[0], row[1]) == (0, 1)
+        row = conn.execute(text(
+            "SELECT station_no, fixture_unit_no FROM test_records"
+        )).fetchone()
+        assert (row[0], row[1]) == (0, 1)
+        assert conn.execute(text(
+            "SELECT tray_slot FROM flow_active_components"
+        )).fetchone()[0] == 0
+        assert conn.execute(text(
+            "SELECT tray_slot FROM flow_product_route_logs"
+        )).fetchone()[0] == 0
+        # 数量字段不被平移
+        assert conn.execute(text("SELECT station_count FROM devices WHERE id=1")).fetchone()[0] == 2
+        assert conn.execute(text("SELECT unit_count FROM fixtures WHERE id=1")).fetchone()[0] == 2
+        assert conn.execute(text("SELECT capacity FROM trays WHERE id=1")).fetchone()[0] == 2
+        resource_json = conn.execute(text(
+            "SELECT station_fixtures_json FROM process_step_resources WHERE route_step_id=1"
+        )).fetchone()[0]
+        assert [item["station_no"] for item in json.loads(resource_json)] == [0, 1]
+        indexes = conn.execute(text("PRAGMA index_list(flow_active_components)")).fetchall()
+        assert any(str(row[1]) == "uq_active_tray_slot" for row in indexes)
+        assert conn.execute(text("PRAGMA foreign_key_check")).fetchall() == []

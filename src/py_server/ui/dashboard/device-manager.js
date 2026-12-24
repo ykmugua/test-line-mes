@@ -28,7 +28,7 @@ function sortMonitorRows(rows) {
       { numeric: true, sensitivity: "base" },
     );
     if (deviceOrder !== 0) return deviceOrder;
-    return Number(left?.station_no || 1) - Number(right?.station_no || 1);
+    return Number(left?.station_no ?? 0) - Number(right?.station_no ?? 0);
   });
 }
 
@@ -111,7 +111,7 @@ export async function openDeviceManager({
               <tbody>
                 ${rows.map((row) => {
                   const deviceId = String(row.device_id || "");
-                  const stationNo = Number(row.station_no || 1);
+                  const stationNo = Number(row.station_no ?? 0);
                   const visible = row.visible !== false;
                   const fixtures = (Array.isArray(row.fixture_models) ? row.fixture_models : [])
                     .filter(Boolean)
@@ -119,7 +119,7 @@ export async function openDeviceManager({
                   return `
                     <tr data-device-id="${escapeHtml(deviceId)}" data-station-no="${stationNo}">
                       <td><strong>${escapeHtml(deviceId)}</strong></td>
-                      <td>${stationNo}</td>
+                      <td>${stationNo + 1}</td>
                       <td><span class="manager-process-list">${escapeHtml(stepLabel(row))}</span></td>
                       <td><span class="manager-process-list">${escapeHtml(fixtures)}</span></td>
                       <td>
@@ -144,8 +144,8 @@ export async function openDeviceManager({
     modal.body.querySelectorAll('[data-role="visible-toggle"]').forEach((button) => {
       button.addEventListener("click", async () => {
         const deviceId = String(button.dataset.deviceId || "");
-        const stationNo = Number(button.dataset.stationNo || 1);
-        const row = rows.find((item) => String(item.device_id || "") === deviceId && Number(item.station_no || 1) === stationNo);
+        const stationNo = Number(button.dataset.stationNo || 0);
+        const row = rows.find((item) => String(item.device_id || "") === deviceId && Number(item.station_no ?? 0) === stationNo);
         if (!row || button.disabled || !selectedProcess) return;
         const nextVisible = row.visible === false;
         button.disabled = true;
@@ -156,7 +156,7 @@ export async function openDeviceManager({
           );
           const nextRows = Array.isArray(result?.devices) ? result.devices : rows;
           rows = activeProcessRows(nextRows, selectedProcess);
-          onToast?.(`${deviceId} 工位 ${stationNo} 看板已${nextVisible ? "显示" : "隐藏"}`, "success");
+          onToast?.(`${deviceId} 工位 ${stationNo + 1} 看板已${nextVisible ? "显示" : "隐藏"}`, "success");
           await onChanged?.();
           render();
         } catch (error) {

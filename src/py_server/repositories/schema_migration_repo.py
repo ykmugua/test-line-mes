@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 from sqlalchemy import text
 from sqlalchemy.dialects import sqlite
-from sqlalchemy.schema import CreateTable
+from sqlalchemy.schema import CreateIndex, CreateTable
 
 from .. import engine as eg
 from .base import Conn, with_conn, with_read_conn
@@ -253,7 +253,7 @@ def ensure_device_station_count(*, conn: Conn | None = None) -> bool:
 
 
 def ensure_device_station_rows(*, conn: Conn | None = None) -> bool:
-    """为设备补齐 1..station_count 工位状态，并删除超出当前工位数的旧记录。"""
+    """为设备补齐 0..station_count-1 工位状态，并删除超出当前工位数的旧记录。"""
     from . import device_station_repo
 
     def _run(active: Conn) -> bool:
@@ -290,12 +290,17 @@ def ensure_device_heartbeat_station_fields(*, conn: Conn | None = None) -> bool:
                 name if name in columns else fallback
                 for name, fallback in (
                     ("device_id", "NULL"),
-                    ("station_no", "1"),
+                    ("station_no", "0"),
                     ("last_seen_at", "''"),
                     ("created_at", "''"),
                     ("updated_at", "''"),
                 )
             ]
+            station_index = insert_columns.index("station_no")
+            select_expressions[station_index] = (
+                "CASE WHEN station_no IS NULL THEN 0 "
+                "WHEN station_no > 0 THEN station_no - 1 ELSE station_no END"
+            )
             _execute_sql(
                 active,
                 f"INSERT OR IGNORE INTO dashboard_device_heartbeats ({', '.join(insert_columns)}) "
@@ -313,7 +318,7 @@ def ensure_device_heartbeat_station_fields(*, conn: Conn | None = None) -> bool:
                 last_seen = str(row[1] or "")
                 created_at = str(row[2] or "")
                 updated_at = str(row[3] or "")
-                for station_no in range(1, station_counts.get(device_id, 1) + 1):
+                for station_no in range(0, station_counts.get(device_id, 1)):
                     _execute_sql(
                         active,
                         "INSERT OR IGNORE INTO dashboard_device_heartbeats "
@@ -388,7 +393,7 @@ def ensure_process_step_resource_fields(*, conn: Conn | None = None) -> bool:
                         mappings = [
                             {
                                 "device_model": str(model or "").strip(),
-                                "station_no": 1,
+                                "station_no": 0,
                                 "fixture_model": "",
                             }
                             for model in models
@@ -660,7 +665,7 @@ def ensure_dashboard_device_fields(*, conn: Conn | None = None) -> bool:
             and "device_code" not in columns
         )
         id_scoped = "process_id" in columns and "device_code" in columns
-        station_expr = "COALESCE(old.station_no, 1)" if "station_no" in columns else "1"
+        station_expr = "COALESCE(old.station_no, 0)" if "station_no" in columns else "0"
         visible_expr = "COALESCE(old.visible, 1)" if "visible" in columns else "1"
         order_expr = "COALESCE(old.sort_order, 0)" if "sort_order" in columns else "0"
         created_expr = "COALESCE(old.created_at, '')" if "created_at" in columns else "''"
@@ -675,13 +680,13 @@ def ensure_dashboard_device_fields(*, conn: Conn | None = None) -> bool:
                     process_code TEXT NOT NULL,
                     device_id INTEGER NOT NULL,
                     device_code TEXT NOT NULL,
-                    station_no INTEGER NOT NULL DEFAULT 1,
+                    station_no INTEGER NOT NULL DEFAULT 0,
                     visible INTEGER NOT NULL DEFAULT 1,
                     sort_order INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL DEFAULT '',
                     UNIQUE (process_id, device_id, station_no),
-                    CHECK (station_no > 0),
+                    CHECK (station_no >= 0),
                     CHECK (visible IN (0, 1)),
                     FOREIGN KEY(process_id) REFERENCES processes(id) ON DELETE RESTRICT,
                     FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE RESTRICT
@@ -709,7 +714,7 @@ def ensure_dashboard_device_fields(*, conn: Conn | None = None) -> bool:
                            old.process_code,
                            d.id,
                            old.device_id,
-                           1,
+                           0,
                            {visible_expr},
                            {order_expr},
                            {created_expr},
@@ -746,5 +751,125 @@ def ensure_test_record_station_fields(*, conn: Conn | None = None) -> bool:
     with with_read_conn() as own:
         if not _table_needs_rebuild(own, eg.test_records):
             return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
+
+ZERO_BASED_NUMBERING_VERSION = 1
+
+_ZERO_BASED_TABLES = (
+    (eg.dashboard_devices, ("station_no",)),
+    (eg.dashboard_device_heartbeats, ("station_no",)),
+    (eg.device_station_states, ("station_no",)),
+    (eg.station_test_states, ("station_no", "fixture_unit_no")),
+    (eg.fixture_testunit_states, ("fixture_unit_no",)),
+    (eg.flow_active_components, ("tray_slot",)),
+    (eg.flow_product_route_logs, ("tray_slot",)),
+    (eg.test_records, ("station_no", "fixture_unit_no")),
+)
+
+
+def _sqlite_user_version(active) -> int:
+    row = _execute_sql(active, "PRAGMA user_version").fetchone()
+    return int(row[0]) if row is not None and row[0] is not None else 0
+
+
+def _rebuild_table_shifted(active, table, shift_columns: tuple[str, ...]) -> bool:
+    """按最新表定义重建表，并把指定编号列整体减 1（NULL 保持 NULL）。"""
+    table_name = str(table.name)
+    if not _table_exists(active, table_name):
+        return False
+    existing = set(_table_columns(active, table_name))
+    desired = [str(column.name) for column in table.columns]
+    insert_columns = [name for name in desired if name in existing]
+    if not insert_columns:
+        return False
+    select_expressions = []
+    for name in insert_columns:
+        if name in shift_columns:
+            select_expressions.append(f"CASE WHEN {name} IS NULL THEN NULL WHEN {name} > 0 THEN {name} - 1 ELSE {name} END")
+        else:
+            select_expressions.append(name)
+    old_name = f"{table_name}__zero_based_old"
+    if _table_exists(active, old_name):
+        _execute_sql(active, f"DROP TABLE {old_name}")
+    _execute_sql(active, f"ALTER TABLE {table_name} RENAME TO {old_name}")
+    ddl = str(CreateTable(table).compile(dialect=sqlite.dialect()))
+    _execute_sql(active, ddl)
+    _execute_sql(
+        active,
+        f"INSERT INTO {table_name} ({', '.join(insert_columns)}) "
+        f"SELECT {', '.join(select_expressions)} FROM {old_name}",
+    )
+    _execute_sql(active, f"DROP TABLE {old_name}")
+    for index in table.indexes:
+        _execute_sql(active, str(CreateIndex(index).compile(dialect=sqlite.dialect())))
+    return True
+
+
+def _shift_station_fixtures_json(active) -> bool:
+    """把 process_step_resources.station_fixtures_json 中的工位号从 1 基改为 0 基。"""
+    if not _table_exists(active, "process_step_resources"):
+        return False
+    if "station_fixtures_json" not in set(_table_columns(active, "process_step_resources")):
+        return False
+    rows = _execute_sql(
+        active,
+        "SELECT id, station_fixtures_json FROM process_step_resources",
+    ).fetchall()
+    changed = False
+    for row in rows:
+        raw = row[1]
+        if not raw:
+            continue
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(parsed, list):
+            continue
+        converted = []
+        dirty = False
+        for item in parsed:
+            if not isinstance(item, dict):
+                converted.append(item)
+                continue
+            normalized = dict(item)
+            try:
+                station_no = int(normalized.get("station_no"))
+            except (TypeError, ValueError):
+                station_no = None
+            if station_no is not None and station_no > 0:
+                normalized["station_no"] = station_no - 1
+                dirty = True
+            converted.append(normalized)
+        if not dirty:
+            continue
+        payload = json.dumps(converted, ensure_ascii=False)
+        _execute_sql(
+            active,
+            "UPDATE process_step_resources SET station_fixtures_json = "
+            f"{_sql_literal(payload)} WHERE id = {int(row[0])}",
+        )
+        changed = True
+    return changed
+
+
+def ensure_zero_based_numbering(*, conn: Conn | None = None) -> bool:
+    """把旧库的工位号 / 治具测试单元号 / 载具仓位从 1 基平移为 0 基（只执行一次）。
+
+    station_count、unit_count、capacity 是数量，保持 >= 1 不变。
+    """
+    def _run(active) -> bool:
+        if _sqlite_user_version(active) >= ZERO_BASED_NUMBERING_VERSION:
+            return False
+        for table, columns in _ZERO_BASED_TABLES:
+            _rebuild_table_shifted(active, table, columns)
+        _shift_station_fixtures_json(active)
+        _execute_sql(active, f"PRAGMA user_version = {ZERO_BASED_NUMBERING_VERSION}")
+        return True
+
+    if conn is not None:
+        return _run(conn)
     with _sqlite_rebuild_session() as active:
         return _run(active)

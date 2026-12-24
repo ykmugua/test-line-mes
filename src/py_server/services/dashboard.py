@@ -51,10 +51,10 @@ def _resource_station_fixtures(resource: dict) -> list[dict]:
             continue
         device_model = str(item.get("device_model") or "").strip()
         try:
-            station_no = int(item.get("station_no") or 0)
+            station_no = int(item.get("station_no"))
         except (TypeError, ValueError):
-            station_no = 0
-        if not device_model or station_no <= 0:
+            continue
+        if not device_model or station_no < 0:
             continue
         result.append({
             "device_model": device_model,
@@ -107,7 +107,7 @@ def _dashboard_device_catalog() -> dict[tuple[str, int], dict]:
             model = assignment["device_model"]
             station_no = assignment["station_no"]
             for device in devices_by_model.get(model, []):
-                if station_no > max(1, int(device.get("station_count") or 1)):
+                if station_no < 0 or station_no >= max(1, int(device.get("station_count") or 1)):
                     continue
                 device_id = str(device.get("device_id") or "")
                 if not device_id:
@@ -147,7 +147,7 @@ def _config_row(row: dict, catalog: dict[tuple[str, int], dict]) -> dict:
     """把单条工艺设备工位配置与当前设备、工序和治具配置合并。"""
     process_code = str(row.get("process_code") or "")
     device_id = str(row.get("device_id") or "")
-    station_no = int(row.get("station_no") or 1)
+    station_no = int(row.get("station_no") or 0)
     binding = catalog.get((device_id, station_no)) or {}
     device = binding.get("device") or {}
     links = [
@@ -264,11 +264,11 @@ def set_dashboard_device_visible(
     try:
         clean_station = int(station_no)
     except (TypeError, ValueError) as exc:
-        raise ValidationError("工位号必须是正整数") from exc
-    if clean_station <= 0:
-        raise ValidationError("工位号必须是正整数")
+        raise ValidationError("工位号必须是非负整数") from exc
+    if clean_station < 0:
+        raise ValidationError("工位号必须是非负整数")
     if not dashboard_device_repo.set_visible(code, clean_id, clean_station, bool(visible)):
-        raise NotFoundError(f"工艺 {code} 下不存在设备 {clean_id} 工位 {clean_station}")
+        raise NotFoundError(f"工艺 {code} 下不存在设备 {clean_id} 工位 {clean_station + 1}")
     return {
         "process_code": code,
         "device_id": clean_id,
@@ -283,12 +283,12 @@ def list_devices() -> list[str]:
     return upstream_repo.list_devices()
 
 
-def station_summary(device_id: str, station_no: int = 1) -> dict | None:
+def station_summary(device_id: str, station_no: int = 0) -> dict | None:
     """按设备工位读取看板汇总；供 UI 通过 HTTP 获取。"""
     return station_repo.get_by_device(device_id, station_no=station_no)
 
 
-def station_barcode_cards(device_id: str, station_no: int = 1) -> list[dict]:
+def station_barcode_cards(device_id: str, station_no: int = 0) -> list[dict]:
     """读取设备工位最新工件所在载具的全部在制工件，作为看板条码卡片。"""
     device_id = _clean_text(device_id, "设备标识")
     summary = station_repo.get_by_device(device_id, station_no=station_no)
@@ -393,7 +393,7 @@ def _build_station_barcode_slots(
         constants.SLOT_STATUS_CANCEL,
     }
     valid_statuses = {constants.SLOT_STATUS_TESTING, *ended_statuses}
-    for unit_no in range(1, limit + 1):
+    for unit_no in range(0, limit):
         state = (states or {}).get(unit_no) or {}
         barcode = str(state.get("barcode") or "").strip()
         raw_status = str(state.get("status") or constants.SLOT_STATUS_IDLE)
@@ -436,18 +436,18 @@ def _station_fixture_unit_limit(device_id: str, station_no: int) -> int:
     return max(counts) if counts else 0
 
 
-def device_status(device_id: str, station_no: int = 1) -> dict:
+def device_status(device_id: str, station_no: int = 0) -> dict:
     """读取工位状态：禁用 / 离线 / 在线，由工位启用状态和心跳计算。"""
     device_id = _clean_text(device_id, "设备标识")
     try:
         station = int(station_no)
     except (TypeError, ValueError) as exc:
-        raise ValidationError("工位号必须是正整数") from exc
-    if station <= 0:
-        raise ValidationError("工位号必须是正整数")
+        raise ValidationError("工位号必须是非负整数") from exc
+    if station < 0:
+        raise ValidationError("工位号必须是非负整数")
     state = device_station_repo.get_station_state(device_id, station)
     if state is None:
-        raise NotFoundError(f"设备 {device_id} 工位 {station} 不存在")
+        raise NotFoundError(f"设备 {device_id} 工位 {station + 1} 不存在")
     settings = dashboard_settings_repo.get_settings()
     timeout = int(settings["heartbeat_timeout_seconds"])
     last_seen_ts, last_seen_text = device_heartbeat_repo.last_seen_info(device_id, station)
@@ -475,16 +475,16 @@ def record_device_heartbeat(device_id: str, station_no: int | None = None) -> di
         try:
             station = int(station_no)
         except (TypeError, ValueError) as exc:
-            raise ValidationError("工位号必须是正整数") from exc
-        if station <= 0:
-            raise ValidationError("工位号必须是正整数")
+            raise ValidationError("工位号必须是非负整数") from exc
+        if station < 0:
+            raise ValidationError("工位号必须是非负整数")
     try:
         device_heartbeat_repo.touch(device_id, station)
     except KeyError as exc:
         raise NotFoundError(f"设备 {device_id} 未注册") from exc
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    return device_status(device_id, station or 1)
+    return device_status(device_id, 0 if station is None else station)
 
 
 def record_test_start(
@@ -501,15 +501,15 @@ def record_test_start(
         station = int(station_no)
         unit_no = int(fixture_unit_no)
     except (TypeError, ValueError) as exc:
-        raise ValidationError("工位号和治具单元号必须是正整数") from exc
-    if station <= 0 or unit_no <= 0:
-        raise ValidationError("工位号和治具单元号必须是正整数")
+        raise ValidationError("工位号和治具单元号必须是整数（协议值从 0 开始）") from exc
+    if station < 0 or unit_no < 0:
+        raise ValidationError("工位号和治具单元号必须是非负整数")
     state = device_station_repo.get_station_state(device_id, station)
     if state is None:
-        raise NotFoundError(f"设备 {device_id} 工位 {station} 不存在")
+        raise NotFoundError(f"设备 {device_id} 工位 {station + 1} 不存在")
     limit = _station_fixture_unit_limit(device_id, station)
-    if limit and unit_no > limit:
-        raise ValidationError(f"治具单元号 {unit_no} 超出工位配置的最大单元数 {limit}")
+    if limit and unit_no >= limit:
+        raise ValidationError(f"治具测试单元 {unit_no + 1} 超出工位配置的最大单元数 {limit}")
     started_at = db.utc_now_iso()
     try:
         saved = station_test_state_repo.start_test(
@@ -543,16 +543,16 @@ def record_test_end(
         result_value = int(result)
     except (TypeError, ValueError) as exc:
         raise ValidationError("工位号、治具单元号和结果必须是整数") from exc
-    if station <= 0 or unit_no <= 0:
-        raise ValidationError("工位号和治具单元号必须是正整数")
+    if station < 0 or unit_no < 0:
+        raise ValidationError("工位号和治具单元号必须是非负整数")
     if result_value not in (-1, 0, 1):
         raise ValidationError("result 只能是 -1、0 或 1")
     state = device_station_repo.get_station_state(device_id, station)
     if state is None:
-        raise NotFoundError(f"设备 {device_id} 工位 {station} 不存在")
+        raise NotFoundError(f"设备 {device_id} 工位 {station + 1} 不存在")
     limit = _station_fixture_unit_limit(device_id, station)
-    if limit and unit_no > limit:
-        raise ValidationError(f"治具单元号 {unit_no} 超出工位配置的最大单元数 {limit}")
+    if limit and unit_no >= limit:
+        raise ValidationError(f"治具测试单元 {unit_no + 1} 超出工位配置的最大单元数 {limit}")
     ended_text = db.utc_now_iso()
     try:
         saved = station_test_state_repo.end_test(
@@ -581,15 +581,15 @@ def set_station_enabled(device_id: str, station_no: int, enabled: bool) -> dict:
     try:
         station = int(station_no)
     except (TypeError, ValueError) as exc:
-        raise ValidationError("工位号必须是正整数") from exc
-    if station <= 0:
-        raise ValidationError("工位号必须是正整数")
+        raise ValidationError("工位号必须是非负整数") from exc
+    if station < 0:
+        raise ValidationError("工位号必须是非负整数")
     try:
         state = device_station_repo.set_station_enabled(device_id, station, bool(enabled))
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     if state is None:
-        raise NotFoundError(f"设备 {device_id} 工位 {station} 不存在")
+        raise NotFoundError(f"设备 {device_id} 工位 {station + 1} 不存在")
     return device_status(device_id, station)
 
 
@@ -611,7 +611,7 @@ def update_dashboard_settings(heartbeat_timeout_seconds: int, idle_threshold_sec
 
 def station_fail_details(
     device_id: str,
-    station_no: int = 1,
+    station_no: int = 0,
     limit: int = 50,
     process_code: str | None = None,
 ) -> list[dict]:
@@ -685,7 +685,7 @@ def _zero_device_metrics() -> dict:
 
 
 def _station_key(row: dict) -> tuple[str, int]:
-    return str(row.get("device_id") or ""), int(row.get("station_no") or 1)
+    return str(row.get("device_id") or ""), int(row.get("station_no") or 0)
 
 
 def dashboard_device_snapshot() -> dict:
@@ -701,7 +701,7 @@ def dashboard_device_snapshot() -> dict:
         if not item.get("active"):
             continue
         device_id = str(item.get("device_id") or "")
-        station_no = int(item.get("station_no") or 1)
+        station_no = int(item.get("station_no") or 0)
         key = (device_id, station_no)
         status = status_cache.get(key)
         if status is None:
@@ -743,7 +743,7 @@ def dashboard_metrics_snapshot() -> dict:
         process_code = str(item.get("process_code") or "")
         process_name = str(item.get("process_name") or process_code)
         device_id = str(item.get("device_id") or "")
-        station_no = int(item.get("station_no") or 1)
+        station_no = int(item.get("station_no") or 0)
         metrics = dict(metrics_by_station.get((process_code, device_id, station_no)) or _zero_device_metrics())
         step_no = str(item.get("step_no") or "")
         step_name = str(item.get("step_name") or "")
@@ -796,7 +796,7 @@ def dashboard_live_snapshot() -> dict:
         (
             str(row.get("process_code") or ""),
             str(row.get("device_id") or ""),
-            int(row.get("station_no") or 1),
+            int(row.get("station_no") or 0),
         ): row.get("metrics") or _zero_device_metrics()
         for row in metric_data["devices"]
     }
@@ -805,7 +805,7 @@ def dashboard_live_snapshot() -> dict:
         key = (
             str(row.get("process_code") or ""),
             str(row.get("device_id") or ""),
-            int(row.get("station_no") or 1),
+            int(row.get("station_no") or 0),
         )
         devices.append({
             **row,

@@ -175,18 +175,18 @@ def _parse_station_fixtures(value: Any, *, allow_blank: bool = False) -> list[di
         try:
             station_no = int(raw_station)
         except (TypeError, ValueError):
-            station_no = 0
-        if not device_model and not fixture_model and not raw_station:
+            station_no = None
+        if not device_model and not fixture_model and raw_station in (None, ""):
             continue
         if not device_model:
             raise ValueError("工位治具配置缺少设备型号")
-        if station_no <= 0:
-            raise ValueError("工位号必须是大于 0 的整数")
+        if station_no is None or station_no < 0:
+            raise ValueError("工位号必须是非负整数")
         if not fixture_model and not allow_blank:
-            raise ValueError(f"设备型号 {device_model} 工位 {station_no} 尚未配置治具型号")
+            raise ValueError(f"设备型号 {device_model} 工位 {station_no + 1} 尚未配置治具型号")
         key = (device_model, station_no)
         if key in seen:
-            raise ValueError(f"设备型号 {device_model} 工位 {station_no} 重复")
+            raise ValueError(f"设备型号 {device_model} 工位 {station_no + 1} 重复")
         seen.add(key)
         result.append({
             "device_model": device_model,
@@ -224,9 +224,9 @@ def validate_station_fixtures(
             if model not in station_counts:
                 raise ValueError(f"设备型号 {model} 未在设备主数据中配置")
             limit = int(station_counts[model])
-            if item["station_no"] > limit:
+            if item["station_no"] >= limit:
                 raise ValueError(
-                    f"设备型号 {model} 工位 {item['station_no']} 超出该型号最大工位数 {limit}"
+                    f"设备型号 {model} 工位 {item['station_no'] + 1} 超出该型号最大工位数 {limit}"
                 )
     return rows
 
@@ -268,7 +268,7 @@ def list_devices(conn: Conn | None = None) -> list[dict]:
         station_states = state_map.get(int(row["id"]), {}) if row.get("id") is not None else {}
         row["station_states"] = [
             {"station_no": station_no, "enabled": bool(station_states.get(station_no, True))}
-            for station_no in range(1, row["station_count"] + 1)
+            for station_no in range(0, row["station_count"])
         ]
     return rows
 
@@ -337,7 +337,7 @@ def list_fixtures(conn: Conn | None = None) -> list[dict]:
         row["unit_count"] = unit_count
         unit_states = state_map.get(int(row["id"]), {}) if row.get("id") is not None else {}
         states_out = []
-        for unit_no in range(1, unit_count + 1):
+        for unit_no in range(0, unit_count):
             saved = unit_states.get(unit_no) or {}
             usage_count = int(saved.get("usage_count") or 0)
             raw_max = saved.get("max_usage_count")

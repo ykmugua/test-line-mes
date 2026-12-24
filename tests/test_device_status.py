@@ -49,7 +49,7 @@ def test_heartbeat_and_station_enabled_api(client):
             "VALUES ('D1', 'D1', 2, 1)"
         ))
 
-    beat = client.post("/api/device/heartbeat", json={"device_id": "D1", "stationunit": 1})
+    beat = client.post("/api/device/heartbeat", json={"device_id": "D1", "stationunit": 0})
     assert beat.status_code == 200, beat.text
     body = beat.json()
     assert body["status"] == constants.STATION_STATUS_ONLINE
@@ -58,7 +58,7 @@ def test_heartbeat_and_station_enabled_api(client):
     assert body["heartbeat_timeout_seconds"] == constants.DEVICE_HEARTBEAT_TIMEOUT_SECONDS
 
     disabled = client.patch(
-        "/api/ui/stations/D1/1/enabled",
+        "/api/ui/stations/D1/0/enabled",
         json={"enabled": False},
     )
     assert disabled.status_code == 200, disabled.text
@@ -67,13 +67,13 @@ def test_heartbeat_and_station_enabled_api(client):
 
     beat_disabled = client.post(
         "/api/device/heartbeat",
-        json={"device_id": "D1", "stationunit": 1},
+        json={"device_id": "D1", "stationunit": 0},
     )
     assert beat_disabled.status_code == 200
     assert beat_disabled.json()["status"] == constants.STATION_STATUS_DISABLED
 
     enabled = client.patch(
-        "/api/ui/stations/D1/1/enabled",
+        "/api/ui/stations/D1/0/enabled",
         json={"enabled": True},
     )
     assert enabled.status_code == 200
@@ -95,15 +95,15 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         "/api/device/test-start",
         json={
             "device_id": "D2",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-001",
         },
     )
     assert started.status_code == 200, started.text
     assert started.json()["status"] == constants.DEVICE_STATUS_TESTING
 
-    station = client.get("/api/ui/stations/D2/1/status")
+    station = client.get("/api/ui/stations/D2/0/status")
     assert station.status_code == 200
     assert station.json()["status"] == constants.STATION_STATUS_OFFLINE
 
@@ -111,8 +111,8 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         "/api/device/test-end",
         json={
             "device_id": "D2",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-001",
             "result": 1,
             "ended_at": "2026/12/18 14:06:56.000",
@@ -125,26 +125,26 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         "/api/device/test-end",
         json={
             "device_id": "D2",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-001",
             "result": 1,
         },
     )
     assert ended.status_code == 200, ended.text
     assert ended.json()["status"] == constants.STATUS_PASS_TEXT
-    states = station_test_state_repo.list_states("D2", 1)
-    assert states[1]["status"] == constants.SLOT_STATUS_PASS
-    assert states[1]["barcode"] == "SN-001"
-    assert states[1]["ended_at"]
-    assert states[1]["reason"] == ""
+    states = station_test_state_repo.list_states("D2", 0)
+    assert states[0]["status"] == constants.SLOT_STATUS_PASS
+    assert states[0]["barcode"] == "SN-001"
+    assert states[0]["ended_at"]
+    assert states[0]["reason"] == ""
 
     repeated = client.post(
         "/api/device/test-end",
         json={
             "device_id": "D2",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-001",
             "result": 1,
         },
@@ -156,8 +156,8 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         "/api/device/test-start",
         json={
             "device_id": "D2",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-002",
         },
     )
@@ -165,8 +165,8 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         "/api/device/test-end",
         json={
             "device_id": "D2",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-002",
             "result": -1,
         },
@@ -187,7 +187,7 @@ def test_disabled_device_and_station_do_not_block_test_lifecycle(client):
     )
     assert created.status_code == 200, created.text
     station_disabled = client.patch(
-        "/api/ui/stations/D-NOGATE/1/enabled",
+        "/api/ui/stations/D-NOGATE/0/enabled",
         json={"enabled": False},
     )
     assert station_disabled.status_code == 200, station_disabled.text
@@ -201,8 +201,8 @@ def test_disabled_device_and_station_do_not_block_test_lifecycle(client):
         "/api/device/test-start",
         json={
             "device_id": "D-NOGATE",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-NOGATE-001",
         },
     )
@@ -211,8 +211,8 @@ def test_disabled_device_and_station_do_not_block_test_lifecycle(client):
         "/api/device/test-end",
         json={
             "device_id": "D-NOGATE",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SN-NOGATE-001",
             "result": 1,
         },

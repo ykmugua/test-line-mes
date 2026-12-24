@@ -1,4 +1,10 @@
 /** 产品查询表格列定义与 CSV 下载。 */
+function displayOrdinal(value) {
+  if (value === null || value === undefined || value === "") return "";
+  const number = Number(value);
+  return Number.isFinite(number) ? number + 1 : value;
+}
+
 export const FLOW_COLUMNS = [
   { key: "barcode", label: "工件条码" },
   { key: "component_code", label: "产品型号" },
@@ -7,7 +13,7 @@ export const FLOW_COLUMNS = [
   { key: "current_step", label: "当前工序" },
   { key: "next_step", label: "下一工序" },
   { key: "tray_code", label: "载具号" },
-  { key: "tray_slot", label: "仓位" },
+  { key: "tray_slot", label: "仓位", format: displayOrdinal },
   { key: "last_event_type", label: "最近事件" },
   { key: "last_event_note", label: "最近说明" },
   { key: "updated_at", label: "更新时间" },
@@ -21,7 +27,7 @@ export const FLOW_DETAIL_COLUMNS = [
   { key: "flow_status_after", label: "流转状态" },
   { key: "device_code", label: "设备" },
   { key: "traycode", label: "载具号" },
-  { key: "tray_slot", label: "仓位" },
+  { key: "tray_slot", label: "仓位", format: displayOrdinal },
   { key: "operator", label: "操作员" },
   { key: "note", label: "说明" },
   { key: "occurred_at", label: "发生时间" },
@@ -38,9 +44,9 @@ export const REPORT_COLUMNS = [
   { key: "process_code", label: "工艺" },
   { key: "step_no", label: "工序" },
   { key: "device_code", label: "设备" },
-  { key: "station_no", label: "工位" },
+  { key: "station_no", label: "工位", format: displayOrdinal },
   { key: "fixture_code", label: "治具" },
-  { key: "fixture_unit_no", label: "治具单元" },
+  { key: "fixture_unit_no", label: "治具单元", format: displayOrdinal },
   { key: "program_name", label: "程序" },
   { key: "program_version", label: "版本" },
   { key: "test_execute_time", label: "测试时间" },

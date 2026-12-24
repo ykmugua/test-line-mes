@@ -37,7 +37,9 @@ export function displayValue(value, fallback = "—") {
 
 export function displaySlot(value) {
   const text = cleanText(value);
-  return text && text !== MISSING_VALUE && text.toLowerCase() !== "no traycode" ? text : MISSING_VALUE;
+  if (!text || text === MISSING_VALUE || text.toLowerCase() === "no traycode") return MISSING_VALUE;
+  const number = Number(text);
+  return Number.isInteger(number) && number >= 0 ? String(number + 1) : text;
 }
 
 export function formatTimestamp(value) {

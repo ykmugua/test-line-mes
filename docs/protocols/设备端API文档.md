@@ -32,6 +32,7 @@
 - 内网免认证，不携带 `Authorization`。
 - 上传测试报告不再使用 `x-device-sn`、`x-timestamp`、`x-request-id` 三个自定义请求头。
 - 设备号在测试报告上传和进站校验接口中用 `devicecode` 表达；心跳、测试开始、测试结束接口使用 `device_id`。工位序号统一用 `stationunit`，治具测试单元序号统一用 `fixtureunit`，均不是工件条码 `barcode`。
+- **协议序号从 0 开始**：`stationunit` 取值范围为 `0..station_count-1`，`fixtureunit` 取值范围为 `0..unit_count-1`（无治具时传 `/`）。例如界面上的“工位 1、测试单元 1”对应协议里的 `"stationunit": "0"`、`"fixtureunit": "0"`（心跳/测试开始/结束接口为整数 `0`）；`station_count`、`unit_count` 等数量字段仍从 1 起步。
 - 普通字段空值传 `/`；测试报告上传的 `devicecode`、`barcode`、`result`、`isfinalreport`、`testexecutetime` 等关键字段不允许 `/`。
 
 ---
@@ -168,9 +169,9 @@ barcode + testexecutetime + devicecode + testlongtime
   "barcode": "71202011752609010004567V8083",
   "componentcode": "L120201091",
   "devicecode": "39C0-L2-1F-DIP16-FCT01",
-  "stationunit": "1",
+  "stationunit": "0",
   "fixturecode": "F1002",
-  "fixtureunit": "1",
+  "fixtureunit": "0",
   "programname": "TEST-DUT-001",
   "programversion": "V0.0.2",
   "testexecutetime": "2025/4/22 13:55:35.123",
@@ -201,9 +202,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | `barcode` | string | 是 | 工件条码 |
 | `componentcode` | string | 是 | 产品型号/组件号 |
 | `devicecode` | string | 是 | 设备编号，写入 `test_records.device_code` |
-| `stationunit` | string | 是 | 设备工位号，写入 `test_records.station_no`；不得超过设备 `station_count` |
+| `stationunit` | string | 是 | 设备工位序号（0 基），写入 `test_records.station_no`；整数且必须满足 `0 <= stationunit < station_count` |
 | `fixturecode` | string | 是 | 治具编号；未配置治具或空值用 `/` |
-| `fixtureunit` | string | 是 | 治具单元序号，写入 `test_records.fixture_unit_no`；无治具用 `/` |
+| `fixtureunit` | string | 是 | 治具测试单元序号（0 基），写入 `test_records.fixture_unit_no`；有治具时须在 `0..unit_count-1` 内，无治具用 `/` |
 | `programname` | string | 是 | 程序名称 |
 | `programversion` | string | 是 | 程序版本 |
 | `testexecutetime` | string | 是 | 测试开始时间，`yyyy/M/d HH:mm:ss.SSS` |
@@ -272,9 +273,9 @@ barcode + testexecutetime + devicecode + testlongtime
 {
   "barcode": "71202011752609010004567V8083",
   "devicecode": "39C0-L2-1F-DIP16-FCT01",
-  "stationunit": "1",
+  "stationunit": "0",
   "fixturecode": "F1002",
-  "fixtureunit": "1",
+  "fixtureunit": "0",
   "traycode": "T02001"
 }
 ```
@@ -285,9 +286,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | --- | --- | --- | --- |
 | `barcode` | string | 是 | 产品条码 |
 | `devicecode` | string | 是 | 当前设备编号 |
-| `stationunit` | string | 是 | 当前设备工位号，必须不超过设备 `station_count` |
+| `stationunit` | string | 是 | 当前设备工位序号（0 基整数字符串），必须满足 `0 <= stationunit < station_count` |
 | `fixturecode` | string | 是 | 当前治具编号；设备工位未配置治具时传 `/` |
-| `fixtureunit` | string | 是 | 当前治具测试单元号；无治具时传 `/`，有治具时必须在 `1..unit_count` 内 |
+| `fixtureunit` | string | 是 | 当前治具测试单元序号（0 基）；无治具时传 `/`，有治具时必须在 `0..unit_count-1` 内 |
 | `traycode` | string | 是 | 当前载具编号；工序不要求载具时传 `/` |
 
 成功响应：
@@ -384,18 +385,18 @@ barcode + testexecutetime + devicecode + testlongtime
 ```json
 {
   "device_id": "D100-1",
-  "stationunit": 1
+  "stationunit": 0
 }
 ```
 
-`stationunit` 建议必填；旧设备不传时按设备兼容处理，刷新该设备全部现有工位。
+`stationunit` 为 0 基整数工位序号（`0 <= stationunit < station_count`），建议必填；旧设备不传时按设备兼容处理，刷新该设备全部现有工位。
 
 响应示例：
 
 ```json
 {
   "device_id": "D100-1",
-  "station_no": 1,
+  "station_no": 0,
   "enabled": true,
   "online": true,
   "status": "在线",
@@ -409,7 +410,7 @@ barcode + testexecutetime + devicecode + testlongtime
 ```json
 {
   "device_id": "D100-1",
-  "station_no": 1,
+  "station_no": 0,
   "enabled": false,
   "online": false,
   "status": "禁用",
@@ -429,8 +430,8 @@ barcode + testexecutetime + devicecode + testlongtime
 ```json
 {
   "device_id": "D100-1",
-  "stationunit": 1,
-  "fixtureunit": 1,
+  "stationunit": 0,
+  "fixtureunit": 0,
   "barcode": "SN001"
 }
 ```
@@ -440,8 +441,8 @@ barcode + testexecutetime + devicecode + testlongtime
 ```json
 {
   "device_id": "D100-1",
-  "station_no": 1,
-  "fixture_unit_no": 1,
+  "station_no": 0,
+  "fixture_unit_no": 0,
   "barcode": "SN001",
   "status": "测试中",
   "status_key": "testing",
@@ -458,8 +459,8 @@ barcode + testexecutetime + devicecode + testlongtime
 ```json
 {
   "device_id": "D100-1",
-  "stationunit": 1,
-  "fixtureunit": 1,
+  "stationunit": 0,
+  "fixtureunit": 0,
   "barcode": "SN001",
   "result": 1
 }

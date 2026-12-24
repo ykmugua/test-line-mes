@@ -35,6 +35,7 @@
 - `src/py_server/api/app.py`
 - `src/py_server/ui/dashboard/index.html`
 - `scripts/service.json`
+- `scripts/logging.json`
 
 启动：
 
@@ -49,7 +50,8 @@ uv sync
 - 知道 FastAPI 同时托管 API、页面和 WebSocket；
 - 能访问 `/ui/dashboard/`、`/ui/workbench/`、`/ui/product-query/`、`/ui/process-resources/`、`/ui/variables/`；
 - 知道 `scripts/stop.ps1` 停止本地服务；UI 与 API 共用唯一 FastAPI 进程，`-Target`/`-T` 支持 `all`、`api`、`ui`；
-- 知道监听地址和端口由 `scripts/service.json` 的 `bindAddress`、`port` 统一配置。
+- 知道监听地址和端口由 `scripts/service.json` 的 `bindAddress`、`port` 统一配置；
+- 知道服务日志按日期写入 `logs/yyyy-MM-dd/`：`api.log`（访问日志，成功心跳不记）与 `api.err.log`（启动/异常/应用日志），保留最近 30 天。
 
 ### 第 2 步：看配置与表结构
 

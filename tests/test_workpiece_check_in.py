@@ -50,8 +50,8 @@ def _seed_resources(client):
                     if item.get("device_model") != "DM-T01"
                 ]
                 mappings.extend([
-                    {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-T01"},
-                    {"device_model": "DM-T01", "station_no": 2, "fixture_model": "NB-OTHER"},
+                    {"device_model": "DM-T01", "station_no": 0, "fixture_model": "NB-T01"},
+                    {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-OTHER"},
                 ])
                 row["station_fixtures"] = mappings
                 row["tray_models"] = ["TM-A"]
@@ -70,7 +70,7 @@ def _inbound(client, barcode="CHECK-001", traycode="T02001"):
             "step_no": "1",
             "traycode": traycode,
             "barcodes": [barcode],
-            "tray_slots": ["1"],
+            "tray_slots": ["0"],
             "operator": "op",
         },
     )
@@ -82,9 +82,9 @@ def _check(client, **overrides):
     payload = {
         "barcode": "CHECK-001",
         "devicecode": "TEST-01",
-        "stationunit": "1",
+        "stationunit": "0",
         "fixturecode": "F1002",
-        "fixtureunit": "1",
+        "fixtureunit": "0",
         "traycode": "T02001",
     }
     payload.update(overrides)
@@ -167,14 +167,14 @@ def test_check_in_rejects_wrong_fixture_model(client, isolated):
 def test_check_in_validates_station_unit_and_fixture_assignment(client, isolated):
     _seed_resources(client)
     _inbound(client)
-    second_ok = _check(client, stationunit="2", fixturecode="F9999")
+    second_ok = _check(client, stationunit="1", fixturecode="F9999")
     assert second_ok.status_code == 200
     assert second_ok.json()["success"] is True
-    wrong_station_fixture = _check(client, stationunit="2", fixturecode="F1002")
+    wrong_station_fixture = _check(client, stationunit="1", fixturecode="F1002")
     assert wrong_station_fixture.status_code == 200
     assert wrong_station_fixture.json()["success"] is False
     assert "设备工位要求" in wrong_station_fixture.json()["message"]
-    out_of_range = _check(client, stationunit="3", fixturecode="F1002")
+    out_of_range = _check(client, stationunit="2", fixturecode="F1002")
     assert out_of_range.status_code == 200
     assert out_of_range.json()["success"] is False
     assert "工位数" in out_of_range.json()["message"]
@@ -216,9 +216,9 @@ def test_check_in_rejects_missing_required_field(client, isolated):
         json={
             "barcode": "",
             "devicecode": "TEST-01",
-            "stationunit": "1",
+            "stationunit": "0",
             "fixturecode": "F1002",
-            "fixtureunit": "1",
+            "fixtureunit": "0",
             "traycode": "T02001",
         },
     )
@@ -232,7 +232,7 @@ def test_check_in_requires_valid_fixtureunit(client, isolated):
         json={
             "barcode": "CHECK-001",
             "devicecode": "TEST-01",
-            "stationunit": "1",
+            "stationunit": "0",
             "fixturecode": "F1002",
             "traycode": "T02001",
         },
@@ -249,7 +249,7 @@ def test_check_in_requires_valid_fixtureunit(client, isolated):
     assert invalid_unit.json()["success"] is False
     assert "不合法" in invalid_unit.json()["message"]
 
-    out_of_range = _check(client, fixtureunit="3")
+    out_of_range = _check(client, fixtureunit="2")
     assert out_of_range.status_code == 200
     assert out_of_range.json()["success"] is False
     assert "超出当前治具 F1002 的单元数 2" in out_of_range.json()["message"]
@@ -276,7 +276,7 @@ def test_check_in_rejects_disabled_device_and_station(client, isolated):
     assert enabled_device.status_code == 200, enabled_device.text
 
     disabled_station = client.patch(
-        "/api/ui/stations/TEST-01/1/enabled",
+        "/api/ui/stations/TEST-01/0/enabled",
         json={"enabled": False},
     )
     assert disabled_station.status_code == 200, disabled_station.text
@@ -286,7 +286,7 @@ def test_check_in_rejects_disabled_device_and_station(client, isolated):
     assert "工位 1 已禁用" in response.json()["message"]
 
     enabled_station = client.patch(
-        "/api/ui/stations/TEST-01/1/enabled",
+        "/api/ui/stations/TEST-01/0/enabled",
         json={"enabled": True},
     )
     assert enabled_station.status_code == 200, enabled_station.text
@@ -314,28 +314,28 @@ def test_check_in_rejects_disabled_fixture_and_testunit(client, isolated):
     assert enabled_fixture.status_code == 200, enabled_fixture.text
 
     disabled_unit = client.patch(
-        "/api/ui/fixtures/F1002/testunits/2/enabled",
+        "/api/ui/fixtures/F1002/testunits/1/enabled",
         json={"enabled": False},
     )
     assert disabled_unit.status_code == 200, disabled_unit.text
-    response = _check(client, fixtureunit="2")
+    response = _check(client, fixtureunit="1")
     assert response.status_code == 200
     assert response.json()["success"] is False
     assert "测试单元 2 已禁用" in response.json()["message"]
-    assert _check(client, fixtureunit="1").json()["success"] is True
+    assert _check(client, fixtureunit="0").json()["success"] is True
 
     enabled_unit = client.patch(
-        "/api/ui/fixtures/F1002/testunits/2/enabled",
+        "/api/ui/fixtures/F1002/testunits/1/enabled",
         json={"enabled": True},
     )
     assert enabled_unit.status_code == 200, enabled_unit.text
-    assert _check(client, fixtureunit="2").json()["success"] is True
+    assert _check(client, fixtureunit="1").json()["success"] is True
 
 def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, isolated):
     _seed_resources(client)
     _inbound(client)
     limited = client.patch(
-        "/api/ui/fixtures/F1002/testunits/1/usage-limit",
+        "/api/ui/fixtures/F1002/testunits/0/usage-limit",
         json={"max_usage_count": 1},
     )
     assert limited.status_code == 200, limited.text
@@ -349,8 +349,8 @@ def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, isolated):
         result="PASS",
         tested_at="2025/4/22 13:55:35.123",
         fixturecode="F1002",
-        fixtureunit="1",
-        stationunit="1",
+        fixtureunit="0",
+        stationunit="0",
     )
     push_result(
         client,
@@ -360,13 +360,13 @@ def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, isolated):
         result="PASS",
         tested_at="2025/4/22 13:55:36.123",
         fixturecode="F1002",
-        fixtureunit="1",
-        stationunit="1",
+        fixtureunit="0",
+        stationunit="0",
     )
 
     master = client.get("/api/ui/master").json()
     fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F1002")
-    unit = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 1)
+    unit = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 0)
     assert unit["usage_count"] == 2
     assert unit["max_usage_count"] == 1
     assert unit["usage_limit_reached"] is True
@@ -381,8 +381,8 @@ def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, isolated):
         "/api/device/test-start",
         json={
             "device_id": "TEST-01",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "CHECK-001",
         },
     )
@@ -391,15 +391,15 @@ def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, isolated):
         "/api/device/test-end",
         json={
             "device_id": "TEST-01",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "CHECK-001",
             "result": 1,
         },
     )
     assert ended.status_code == 200, ended.text
 
-    reset = client.post("/api/ui/fixtures/F1002/testunits/1/usage/reset")
+    reset = client.post("/api/ui/fixtures/F1002/testunits/0/usage/reset")
     assert reset.status_code == 200, reset.text
     assert reset.json()["usage_count"] == 0
     assert reset.json()["usage_limit_reached"] is False

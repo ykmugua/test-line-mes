@@ -8,6 +8,7 @@ import {
   syncStatusToggle,
   toBool,
   toggleStatusButton,
+  toNonNegativeInt,
   toPositiveInt,
 } from "./shared.js";
 import { openModal } from "../shared/modal.js";
@@ -22,11 +23,11 @@ function stationStatesFor(record) {
   const count = toPositiveInt(record?.station_count) ?? 1;
   const stored = new Map();
   for (const item of Array.isArray(record?.station_states) ? record.station_states : []) {
-    const stationNo = toPositiveInt(item?.station_no);
-    if (stationNo && stationNo <= count) stored.set(stationNo, toBool(item?.enabled, true));
+    const stationNo = toNonNegativeInt(item?.station_no);
+    if (stationNo !== null && stationNo < count) stored.set(stationNo, toBool(item?.enabled, true));
   }
   return Array.from({ length: count }, (_, index) => {
-    const stationNo = index + 1;
+    const stationNo = index;
     return { station_no: stationNo, enabled: stored.get(stationNo) ?? true };
   });
 }
@@ -62,10 +63,10 @@ function renderStationManagerContent(record) {
     return `
       <div class="unit-manager-item ${effectiveEnabled ? "is-enabled" : "is-disabled"}" data-station-modal-item="${state.station_no}">
         <div class="unit-manager-item__info">
-          <span class="unit-manager-item__name">工位 ${state.station_no}</span>
+          <span class="unit-manager-item__name">工位 ${state.station_no + 1}</span>
           <span class="unit-manager-item__status" data-station-modal-status>${effectiveEnabled ? "已启用" : "已停用"}</span>
         </div>
-        <button class="unit-switch ${effectiveEnabled ? "is-on" : "is-off"}" type="button" role="switch" aria-checked="${effectiveEnabled}" aria-label="工位 ${state.station_no}" data-station-modal-toggle data-station-no="${state.station_no}" data-station-enabled="${state.enabled}"${deviceEnabled ? "" : " disabled"}>
+        <button class="unit-switch ${effectiveEnabled ? "is-on" : "is-off"}" type="button" role="switch" aria-checked="${effectiveEnabled}" aria-label="工位 ${state.station_no + 1}" data-station-modal-toggle data-station-no="${state.station_no}" data-station-enabled="${state.enabled}"${deviceEnabled ? "" : " disabled"}>
           <span class="unit-switch__thumb" aria-hidden="true"></span>
         </button>
       </div>`;
@@ -128,8 +129,8 @@ function testunitStatesFor(record) {
   const count = toPositiveInt(record?.unit_count) ?? 1;
   const stored = new Map();
   for (const item of Array.isArray(record?.testunit_states) ? record.testunit_states : []) {
-    const unitNo = toPositiveInt(item?.fixture_unit_no);
-    if (!unitNo || unitNo > count) continue;
+    const unitNo = toNonNegativeInt(item?.fixture_unit_no);
+    if (unitNo === null || unitNo >= count) continue;
     const usageCount = Math.max(0, Number(item?.usage_count) || 0);
     const rawMax = item?.max_usage_count;
     const maxUsage = rawMax === null || rawMax === undefined || rawMax === ""
@@ -144,7 +145,7 @@ function testunitStatesFor(record) {
     });
   }
   return Array.from({ length: count }, (_, index) => {
-    const unitNo = index + 1;
+    const unitNo = index;
     return stored.get(unitNo) || {
       fixture_unit_no: unitNo,
       enabled: true,
@@ -221,7 +222,7 @@ function renderFixtureUsageSummary(record) {
   const state = fixtureHighestUsageState(record);
   const value = fixtureHighestUsageText(record);
   const title = state
-    ? `测试单元 ${state.fixture_unit_no}：${value}${state.usage_limit_reached ? "（已达上限）" : ""}`
+    ? `测试单元 ${state.fixture_unit_no + 1}：${value}${state.usage_limit_reached ? "（已达上限）" : ""}`
     : "暂无测试单元";
   return `<span class="resource-usage-value${state?.usage_limit_reached ? " is-limit" : ""}" title="${escapeHtml(title)}">${escapeHtml(value)}</span>`;
 }
@@ -259,17 +260,17 @@ function renderFixtureTestunitManagerContent(record) {
       <div class="unit-manager-item unit-manager-item--fixture ${effectiveEnabled ? "is-enabled" : "is-disabled"}${state.usage_limit_reached ? " is-limit" : ""}" data-testunit-modal-item="${state.fixture_unit_no}">
         <div class="unit-manager-item__main">
           <div class="unit-manager-item__info">
-            <span class="unit-manager-item__name">测试单元 ${state.fixture_unit_no}</span>
+            <span class="unit-manager-item__name">测试单元 ${state.fixture_unit_no + 1}</span>
             <span class="unit-manager-item__status" data-testunit-modal-status>${fixtureTestunitStatusLabel(state, fixtureEnabled)}</span>
           </div>
-          <button class="unit-switch ${effectiveEnabled ? "is-on" : "is-off"}" type="button" role="switch" aria-checked="${effectiveEnabled}" aria-label="测试单元 ${state.fixture_unit_no}" data-testunit-modal-toggle data-testunit-no="${state.fixture_unit_no}" data-testunit-enabled="${state.enabled}"${fixtureEnabled ? "" : " disabled"}>
+          <button class="unit-switch ${effectiveEnabled ? "is-on" : "is-off"}" type="button" role="switch" aria-checked="${effectiveEnabled}" aria-label="测试单元 ${state.fixture_unit_no + 1}" data-testunit-modal-toggle data-testunit-no="${state.fixture_unit_no}" data-testunit-enabled="${state.enabled}"${fixtureEnabled ? "" : " disabled"}>
             <span class="unit-switch__thumb" aria-hidden="true"></span>
           </button>
         </div>
         <div class="unit-manager-item__usage">
           <span class="unit-manager-item__usage-text" data-testunit-modal-usage>${fixtureTestunitUsageLabel(state)}</span>
           <label class="unit-manager-limit-field">上限
-            <input class="unit-manager-limit-input" type="number" min="1" step="1" placeholder="不限" value="${state.max_usage_count ?? ""}" data-testunit-limit-input aria-label="测试单元 ${state.fixture_unit_no} 使用次数上限"${limitDisabled ? " disabled" : ""}>
+            <input class="unit-manager-limit-input" type="number" min="1" step="1" placeholder="不限" value="${state.max_usage_count ?? ""}" data-testunit-limit-input aria-label="测试单元 ${state.fixture_unit_no + 1} 使用次数上限"${limitDisabled ? " disabled" : ""}>
           </label>
           <button class="btn small unit-manager-reset-btn" type="button" data-testunit-reset${(!fixtureEnabled || state.usage_count <= 0) ? " disabled" : ""}>重置</button>
         </div>
@@ -713,7 +714,7 @@ export class SimpleResourceView {
     const original = this.store.data[this.config.key]?.[index];
     if (!original || !toBool(original.enabled, true)) return;
     const stationNo = Number(button.dataset.stationNo);
-    if (!stationNo) return;
+    if (!Number.isFinite(stationNo)) return;
     const current = toBool(button.dataset.stationEnabled, true);
     const next = !current;
     button.disabled = true;
@@ -724,7 +725,7 @@ export class SimpleResourceView {
       applyStationState(this.drafts?.[index], stationNo, next);
       syncStationManager(modal, original, this.app.isEditable());
       this._refreshResourceRow(index);
-      this.app.notify(`工位 ${stationNo} 已${next ? "启用" : "停用"}`, "success");
+      this.app.notify(`工位 ${stationNo + 1} 已${next ? "启用" : "停用"}`, "success");
     } catch (error) {
       syncStationManager(modal, original, this.app.isEditable());
       this.app.notify(`切换工位状态失败：${error.message || error}`, "error");
@@ -765,7 +766,7 @@ export class SimpleResourceView {
     const original = this.store.data[this.config.key]?.[index];
     if (!original || !toBool(original.enabled, true)) return;
     const unitNo = Number(button.dataset.testunitNo);
-    if (!unitNo) return;
+    if (!Number.isFinite(unitNo)) return;
     const current = toBool(button.dataset.testunitEnabled, true);
     const next = !current;
     button.disabled = true;
@@ -776,7 +777,7 @@ export class SimpleResourceView {
       applyTestunitState(this.drafts?.[index], unitNo, next);
       syncFixtureTestunitManager(modal, original, this.app.isEditable());
       this._refreshResourceRow(index);
-      this.app.notify(`测试单元 ${unitNo} 已${next ? "启用" : "停用"}`, "success");
+      this.app.notify(`测试单元 ${unitNo + 1} 已${next ? "启用" : "停用"}`, "success");
     } catch (error) {
       syncFixtureTestunitManager(modal, original, this.app.isEditable());
       this.app.notify(`切换测试单元状态失败：${error.message || error}`, "error");
@@ -795,7 +796,7 @@ export class SimpleResourceView {
     if (!original || !toBool(original.enabled, true)) return;
     const item = input.closest("[data-testunit-modal-item]");
     const unitNo = Number(item?.dataset.testunitModalItem);
-    if (!unitNo) return;
+    if (!Number.isFinite(unitNo)) return;
     const raw = cleanText(input.value);
     let nextLimit = null;
     if (raw !== "") {
@@ -821,7 +822,7 @@ export class SimpleResourceView {
       syncFixtureTestunitManager(modal, original, this.app.isEditable());
       this._refreshFixtureUsageSummary(index);
       this._applyFilter();
-      this.app.notify(`测试单元 ${unitNo} 使用次数上限已更新`, "success");
+      this.app.notify(`测试单元 ${unitNo + 1} 使用次数上限已更新`, "success");
     } catch (error) {
       syncFixtureTestunitManager(modal, original, this.app.isEditable());
       this.app.notify(`保存使用次数上限失败：${error.message || error}`, "error");
@@ -835,10 +836,10 @@ export class SimpleResourceView {
     const item = button.closest("[data-testunit-modal-item]");
     const unitNo = Number(item?.dataset.testunitModalItem);
     const state = testunitStatesFor(original).find((entry) => entry.fixture_unit_no === unitNo);
-    if (!unitNo || !state || state.usage_count <= 0) return;
+    if (!Number.isFinite(unitNo) || !state || state.usage_count <= 0) return;
     const confirmed = await this.app.confirm({
       title: "重置使用次数",
-      message: `确定将治具 ${original[this.config.idField]} 测试单元 ${unitNo} 的使用次数重置为 0 吗？`,
+      message: `确定将治具 ${original[this.config.idField]} 测试单元 ${unitNo + 1} 的使用次数重置为 0 吗？`,
       confirmLabel: "确认重置",
     });
     if (!confirmed) return;
@@ -851,7 +852,7 @@ export class SimpleResourceView {
       syncFixtureTestunitManager(modal, original, this.app.isEditable());
       this._refreshFixtureUsageSummary(index);
       this._applyFilter();
-      this.app.notify(`测试单元 ${unitNo} 使用次数已重置`, "success");
+      this.app.notify(`测试单元 ${unitNo + 1} 使用次数已重置`, "success");
     } catch (error) {
       syncFixtureTestunitManager(modal, original, this.app.isEditable());
       this.app.notify(`重置使用次数失败：${error.message || error}`, "error");
@@ -940,13 +941,13 @@ export class SimpleResourceView {
     return this.config.fields.some((field) => {
       if (field.type === "stations") {
         const text = stationStatesFor(row)
-          .map((state) => `工位${state.station_no}${deviceEnabled && state.enabled ? "启用" : "停用"}`)
+          .map((state) => `工位${state.station_no + 1}${deviceEnabled && state.enabled ? "启用" : "停用"}`)
           .join(" ");
         return text.toLowerCase().includes(query);
       }
       if (field.type === "testunits") {
         const text = testunitStatesFor(row)
-          .map((state) => `测试单元${state.fixture_unit_no}${deviceEnabled && state.enabled ? "启用" : "停用"}`)
+          .map((state) => `测试单元${state.fixture_unit_no + 1}${deviceEnabled && state.enabled ? "启用" : "停用"}`)
           .join(" ");
         return text.toLowerCase().includes(query);
       }

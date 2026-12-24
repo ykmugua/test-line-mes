@@ -232,7 +232,7 @@
       "station_fixtures": [
         {
           "device_model": "ICT",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-ICT"
         }
       ]
@@ -247,12 +247,12 @@
       "station_fixtures": [
         {
           "device_model": "FCT",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-FCT"
         },
         {
           "device_model": "FCT",
-          "station_no": 2,
+          "station_no": 1,
           "fixture_model": "NB-FCT"
         }
       ]

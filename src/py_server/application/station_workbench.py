@@ -54,7 +54,7 @@ def manual_inbound(
                 note=str(row.get("note") or ""),
                 occurred_at=now,
                 traycode=active.get("traycode") or None,
-                tray_slot=active.get("tray_slot") or None,
+                tray_slot=active.get("tray_slot"),
             )
 
 

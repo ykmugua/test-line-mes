@@ -256,7 +256,9 @@ def list_locked_workpieces() -> list[dict]:
                 ),
                 "traycode": traycode or constants.MISSING_VALUE,
                 "tray_slot": str(
-                    active.get("tray_slot") or overview.get("tray_slot") or constants.MISSING_VALUE
+                    active.get("tray_slot")
+                    if active.get("tray_slot") is not None
+                    else (overview.get("tray_slot") if overview.get("tray_slot") is not None else constants.MISSING_VALUE)
                 ),
                 "board_status": str(
                     active.get("board_status") or overview.get("board_status") or constants.BOARD_LOCK

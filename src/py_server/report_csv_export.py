@@ -291,15 +291,29 @@ def _resolve_expression(content: str, context: dict[str, Any]) -> str | None:
         return constants.MISSING_VALUE
 
 
+DISPLAY_ORDINAL_FIELDS = frozenset({"station_no", "fixture_unit_no"})
+
+
+def _display_field_value(field_name: str, value: Any) -> Any:
+    """CSV 模板中的人读序号字段按 1 基展示；协议内部值保持 0 基。"""
+    if field_name not in DISPLAY_ORDINAL_FIELDS or _is_empty(value):
+        return value
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return value
+    return number + 1 if number >= 0 else value
+
+
 def _resolve_token(content: str, context: dict[str, Any]) -> str:
+    parts = content.split("|")
+    field_name = parts[0].strip()
     expression = _resolve_expression(content, context)
     if expression is not None:
         return expression
-    parts = content.split("|")
-    field_name = parts[0].strip()
     default = parts[1] if len(parts) > 1 else constants.MISSING_VALUE
     transform = parts[2].strip() if len(parts) > 2 else ""
-    return _apply_transform(context.get(field_name), transform, default)
+    return _apply_transform(_display_field_value(field_name, context.get(field_name)), transform, default)
 
 
 def render_value(template: str, context: dict[str, Any]) -> str:

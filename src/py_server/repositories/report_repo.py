@@ -28,7 +28,7 @@ def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engin
         component_id=report.get("component_id"),
         devicecode=report.get("devicecode") or "",
         device_id=report.get("device_id"),
-        stationunit=int(report.get("stationunit") or 1),
+        stationunit=int(report.get("stationunit") or 0),
         fixturecode=report.get("fixturecode") or constants.MISSING_VALUE,
         fixture_id=report.get("fixture_id"),
         program_version_id=report.get("program_version_id"),

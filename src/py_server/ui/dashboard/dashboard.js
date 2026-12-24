@@ -67,7 +67,7 @@ function showToast(message, tone = "info") {
 function normalizeDevice(device = {}) {
   const processCode = String(device.process_code || "");
   const deviceId = String(device.device_id || "");
-  const stationNo = Number(device.station_no || 1);
+  const stationNo = Number(device.station_no ?? 0);
   return {
     process_code: processCode,
     device_id: deviceId,
@@ -126,7 +126,7 @@ function mergeDeviceStatuses(current, incoming, preserveOrder = false) {
 function mergeDeviceMetrics(current, metricRows) {
   const metricsByKey = new Map(
     (metricRows || []).map((row) => [
-      `${String(row.process_code || "")}::${String(row.device_id || "")}::${Number(row.station_no || 1)}`,
+      `${String(row.process_code || "")}::${String(row.device_id || "")}::${Number(row.station_no ?? 0)}`,
       { ...ZERO_METRICS, ...(row.metrics || {}) },
     ]),
   );
@@ -302,7 +302,7 @@ async function handleToggleStation(deviceId, stationNo, enabled) {
       `/api/ui/stations/${encodeURIComponent(deviceId)}/${stationNo}/enabled`,
       { enabled: Boolean(enabled) },
     );
-    showToast(`工位 ${stationNo} 已${enabled ? "启用" : "禁用"}`, "success");
+    showToast(`工位 ${Number(stationNo) + 1} 已${enabled ? "启用" : "禁用"}`, "success");
     await loadLiveSnapshot();
   } catch (error) {
     showToast(`切换工位状态失败：${error.message || error}`, "error");

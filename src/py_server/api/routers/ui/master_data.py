@@ -101,7 +101,7 @@ def update_fixture_testunit_enabled(
     if result is None:
         from ....services.common import NotFoundError
 
-        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no} 不存在")
+        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no + 1} 不存在")
     dashboard_events.notify("devices")
     return result
 
@@ -128,7 +128,7 @@ def update_fixture_testunit_usage_limit(
     if result is None:
         from ....services.common import NotFoundError
 
-        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no} 不存在")
+        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no + 1} 不存在")
     return result
 
 
@@ -149,7 +149,7 @@ def reset_fixture_testunit_usage(fixture_code: str, fixture_unit_no: int) -> dic
     if result is None:
         from ....services.common import NotFoundError
 
-        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no} 不存在")
+        raise NotFoundError(f"治具 {fixture_code} 测试单元 {fixture_unit_no + 1} 不存在")
     return result
 
 

@@ -84,15 +84,17 @@ def execute(
     """整单入库（主子表）+ 汇总维护；同一 request_id 重复提交幂等。"""
     barcode = payload["barcode"].strip()
     devicecode = payload["devicecode"].strip()
-    station_raw = str(payload.get("stationunit") or "").strip()
+    raw_station = payload.get("stationunit")
+    station_raw = "" if raw_station is None else str(raw_station).strip()
     try:
         station_no = int(station_raw)
     except ValueError as exc:
         raise UploadValidationError(f"stationunit 不合法：{station_raw}") from exc
-    if station_no <= 0:
-        raise UploadValidationError(f"stationunit 必须为正整数：{station_raw}")
+    if station_no < 0:
+        raise UploadValidationError(f"stationunit 必须为非负整数：{station_raw}")
     fixturecode = str(payload.get("fixturecode") or MISSING_VALUE).strip() or MISSING_VALUE
-    fixtureunit_raw = str(payload.get("fixtureunit") or "").strip()
+    raw_fixtureunit = payload.get("fixtureunit")
+    fixtureunit_raw = "" if raw_fixtureunit is None else str(raw_fixtureunit).strip()
     if fixtureunit_raw in ("", MISSING_VALUE):
         fixtureunit = None
     else:
@@ -100,8 +102,8 @@ def execute(
             fixtureunit = int(fixtureunit_raw)
         except ValueError as exc:
             raise UploadValidationError(f"fixtureunit 不合法：{fixtureunit_raw}") from exc
-        if fixtureunit <= 0:
-            raise UploadValidationError(f"fixtureunit 必须为正整数或 /：{fixtureunit_raw}")
+        if fixtureunit < 0:
+            raise UploadValidationError(f"fixtureunit 必须为非负整数或 /：{fixtureunit_raw}")
     request_id = "|".join([
         barcode,
         payload["testexecutetime"].strip(),
@@ -153,7 +155,7 @@ def execute(
         ).fetchone()
         device_model = str(device_meta["device_model"] or "") if device_meta is not None else ""
         station_count = max(1, int(device_meta.get("station_count") or 1)) if device_meta is not None else 1
-        if station_no > station_count:
+        if station_no >= station_count:
             raise UploadValidationError(f"stationunit {station_no} 超出设备 {devicecode} 的工位数 {station_count}")
         fixture_id = _lookup_required(conn, eg.fixtures, "fixture_code", fixturecode, "fixturecode")
         fixture_meta = None
@@ -253,7 +255,7 @@ def execute(
         )
         if assignment is None:
             raise UploadValidationError(
-                f"工艺 {process_code} 工序 {step_no} 未给设备型号 {device_model} 的工位 {station_no} 配置治具"
+                f"工艺 {process_code} 工序 {step_no} 未给设备型号 {device_model} 的工位 {station_no + 1} 配置治具"
             )
         assigned_fixture_model = str(assignment.get("fixture_model") or "").strip()
         if assigned_fixture_model:
@@ -267,12 +269,12 @@ def execute(
             if fixtureunit is None:
                 raise UploadValidationError("fixtureunit 不能为 /")
             unit_count = int(fixture_meta.get("unit_count") or 1)
-            if fixtureunit > unit_count:
+            if fixtureunit >= unit_count:
                 raise UploadValidationError(f"fixtureunit {fixtureunit} 超出治具 {fixturecode} 的测试单元数 {unit_count}")
         else:
             if fixturecode != MISSING_VALUE or fixtureunit is not None:
                 raise UploadValidationError(
-                    f"设备型号 {device_model} 工位 {station_no} 未配置治具，fixturecode/fixtureunit 必须为 /"
+                    f"设备型号 {device_model} 工位 {station_no + 1} 未配置治具，fixturecode/fixtureunit 必须为 /"
                 )
 
     # 复测判定：同一条码已有测试记录即为复测
@@ -414,7 +416,7 @@ def execute(
             "componentcode": payload["componentcode"],
             "component_id": resolved_component_id,
             "traycode": traycode,
-            "tray_slot": str((active or {}).get("tray_slot") or MISSING_VALUE),
+            "tray_slot": str((active or {}).get("tray_slot")) if (active or {}).get("tray_slot") is not None else MISSING_VALUE,
             "board_status": board_status,
             "process_code": str((active or {}).get("process_code") or ""),
             "current_step": effective_current_step,

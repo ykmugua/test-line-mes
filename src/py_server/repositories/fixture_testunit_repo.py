@@ -35,6 +35,16 @@ def _fixture(active: Conn, fixture_code: str) -> dict | None:
     return _dict(row) or None
 
 
+def _non_negative_int(raw: int | str, message: str) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(message) from exc
+    if value < 0:
+        raise ValueError(message)
+    return value
+
+
 def _positive_int(raw: int | str, message: str) -> int:
     try:
         value = int(raw)
@@ -115,13 +125,13 @@ def sync_fixture_testunits(
     *,
     updated_at: str | None = None,
 ) -> bool:
-    """按治具测试单元数补齐 1..N 状态，并删除超出当前单元数的旧记录。"""
+    """按治具测试单元数补齐 0..N-1 状态，并删除超出当前单元数的旧记录。"""
     count = _positive_int(unit_count, "治具测试单元数必须是大于 0 的整数")
     fixture_id = int(fixture_pk)
     deleted = conn.execute(
         states.delete().where(
             states.c.fixture_id == fixture_id,
-            states.c.fixture_unit_no > count,
+            states.c.fixture_unit_no >= count,
         )
     ).rowcount or 0
     existing = {
@@ -132,7 +142,7 @@ def sync_fixture_testunits(
     }
     now = updated_at or db.utc_now_iso()
     inserted = 0
-    for unit_no in range(1, count + 1):
+    for unit_no in range(0, count):
         if unit_no in existing:
             continue
         conn.execute(states.insert().values(
@@ -170,7 +180,7 @@ def increment_usage(
     """给治具测试单元使用次数增加指定次数；无状态行时自动补建。"""
     increment = _positive_int(delta, "使用次数增量必须是正整数")
     fixture_id = int(fixture_pk)
-    unit_no = _positive_int(fixture_unit_no, "治具测试单元号必须是正整数")
+    unit_no = _non_negative_int(fixture_unit_no, "治具测试单元号必须是非负整数")
     now = db.utc_now_iso()
     row = conn.execute(
         select(states.c.id).where(
@@ -200,7 +210,7 @@ def increment_usage(
 
 def is_testunit_enabled(conn: Conn, fixture_pk: int, fixture_unit_no: int | str) -> bool:
     """读取指定治具测试单元的启用状态；缺失记录按启用兜底。"""
-    unit_no = _positive_int(fixture_unit_no, "治具测试单元号必须是正整数")
+    unit_no = _non_negative_int(fixture_unit_no, "治具测试单元号必须是非负整数")
     return bool(_state_values(conn, int(fixture_pk), unit_no)["enabled"])
 
 
@@ -215,9 +225,9 @@ def get_fixture_testunit_state(
         fixture = _fixture(active, fixture_code)
         if fixture is None:
             return None
-        unit_no = _positive_int(fixture_unit_no, "治具测试单元号必须是正整数")
+        unit_no = _non_negative_int(fixture_unit_no, "治具测试单元号必须是非负整数")
         count = max(1, int(fixture.get("unit_count") or 1))
-        if unit_no > count:
+        if unit_no >= count:
             return None
         values = _state_values(active, int(fixture["id"]), unit_no)
         fixture_enabled = bool(fixture.get("enabled"))
@@ -257,9 +267,9 @@ def set_fixture_testunit_enabled(
         fixture = _fixture(active, fixture_code)
         if fixture is None:
             return None
-        unit_no = _positive_int(fixture_unit_no, "治具测试单元号必须是正整数")
+        unit_no = _non_negative_int(fixture_unit_no, "治具测试单元号必须是非负整数")
         count = max(1, int(fixture.get("unit_count") or 1))
-        if unit_no > count:
+        if unit_no >= count:
             return None
         now = db.utc_now_iso()
         row = active.execute(
@@ -306,9 +316,9 @@ def set_fixture_testunit_usage_limit(
         fixture = _fixture(active, fixture_code)
         if fixture is None:
             return None
-        unit_no = _positive_int(fixture_unit_no, "治具测试单元号必须是正整数")
+        unit_no = _non_negative_int(fixture_unit_no, "治具测试单元号必须是非负整数")
         count = max(1, int(fixture.get("unit_count") or 1))
-        if unit_no > count:
+        if unit_no >= count:
             return None
         now = db.utc_now_iso()
         row = active.execute(
@@ -350,9 +360,9 @@ def reset_fixture_testunit_usage(
         fixture = _fixture(active, fixture_code)
         if fixture is None:
             return None
-        unit_no = _positive_int(fixture_unit_no, "治具测试单元号必须是正整数")
+        unit_no = _non_negative_int(fixture_unit_no, "治具测试单元号必须是非负整数")
         count = max(1, int(fixture.get("unit_count") or 1))
-        if unit_no > count:
+        if unit_no >= count:
             return None
         now = db.utc_now_iso()
         row = active.execute(

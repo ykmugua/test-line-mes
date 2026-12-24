@@ -316,17 +316,17 @@
       "station_fixtures": [
         {
           "device_model": "DM-T01",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-A"
         },
         {
           "device_model": "DM-T01",
-          "station_no": 2,
+          "station_no": 1,
           "fixture_model": "NB-B"
         },
         {
           "device_model": "DM-01B",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-A"
         }
       ]
@@ -339,12 +339,12 @@
       "station_fixtures": [
         {
           "device_model": "DM-T02",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-B"
         },
         {
           "device_model": "DM-T02",
-          "station_no": 2,
+          "station_no": 1,
           "fixture_model": "NB-C"
         }
       ]
@@ -357,7 +357,7 @@
       "station_fixtures": [
         {
           "device_model": "DM-T03",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-C"
         }
       ]
@@ -370,12 +370,12 @@
       "station_fixtures": [
         {
           "device_model": "DM-T01",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-A"
         },
         {
           "device_model": "DM-T01",
-          "station_no": 2,
+          "station_no": 1,
           "fixture_model": "NB-B"
         }
       ]
@@ -388,12 +388,12 @@
       "station_fixtures": [
         {
           "device_model": "DM-T02",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-B"
         },
         {
           "device_model": "DM-T02",
-          "station_no": 2,
+          "station_no": 1,
           "fixture_model": "NB-C"
         }
       ]
@@ -406,7 +406,7 @@
       "station_fixtures": [
         {
           "device_model": "DM-T03",
-          "station_no": 1,
+          "station_no": 0,
           "fixture_model": "NB-C"
         }
       ]

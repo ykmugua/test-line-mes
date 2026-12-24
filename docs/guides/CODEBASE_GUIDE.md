@@ -111,7 +111,8 @@ src/py_server/
 - 静态资源：`/ui/*`；
 - 看板实时刷新：`/ws/dashboard`；
 - 设备程序下载地址使用 `MES_API_PUBLIC_BASE`，页面和接口共用同一个端口。
-- `scripts/service.json` 配置唯一的 UI/API 监听地址与端口；启动和停止脚本都读取该文件。
+- `scripts/service.json` 配置唯一的 UI/API 监听地址与端口；启动和停止脚本都读取该文件；
+- 服务日志由 `scripts/logging.json` 配置：uvicorn 访问日志写入 `logs/yyyy-MM-dd/api.log`（跳过成功的设备心跳），启动/异常/应用日志写入 `logs/yyyy-MM-dd/api.err.log`，按天切换并保留 30 天。
 
 ## 5. 核心模块与函数职责
 
@@ -120,6 +121,7 @@ src/py_server/
 - `config.py`：数据目录、统一数据库路径、程序目录、设备公开地址、时区、CSV 模板目录与上传格式模板路径。
 - `constants.py`：角色、结果值、看板状态、流程状态与事件、缺失值占位、程序发布协议、测试明细字段顺序等跨层常量。
 - 时间格式常量与工具位于 `db.py` 和 `config.py`；业务时间统一按 `MES_TZ` 解释，默认 `Asia/Shanghai`。
+- `logging_setup.py`：按业务日期目录写日志的 `DateFolderHandler`、过期日期目录清理与成功心跳访问日志过滤。
 
 ### 5.2 API 层
 
@@ -255,12 +257,12 @@ POST /api/v1/test-results
 
 ```text
 POST /api/device/heartbeat
-  -> 记录 device_id + stationunit 最后心跳
+  -> 记录 device_id + stationunit 最后心跳（协议序号 0 基）
   -> 读取工位启用状态与阈值
   -> 页面计算 禁用 > 离线 > 在线；响应告诉设备是否禁用
 
 POST /api/device/test-start
-  -> device_id + stationunit + fixtureunit + barcode
+  -> device_id + stationunit + fixtureunit + barcode（stationunit / fixtureunit 均为 0 基；UI 文本序号显示 +1）
   -> station_test_states 置为 testing
   -> 看板对应槽位显示“测试中”
 

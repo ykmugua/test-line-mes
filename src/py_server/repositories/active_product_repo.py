@@ -34,8 +34,9 @@ def upsert(row: dict[str, Any], *, conn: Conn | None = None) -> None:
         raw_value = row.get("traycode") if row.get("traycode") is not None else row.get("tray_code")
         raw_tray = str(raw_value or "").strip().casefold()
         tray_code = None if raw_tray in {"", constants.MISSING_VALUE, "no traycode"} else str(raw_value).strip()
-        slot_raw = str(row.get("tray_slot") or "").strip()
-        slot = int(slot_raw) if slot_raw.isdigit() and int(slot_raw) > 0 else None
+        slot_value = row.get("tray_slot")
+        slot_raw = "" if slot_value is None else str(slot_value).strip()
+        slot = int(slot_raw) if slot_raw.isdigit() else None
         if tray_code is None:
             slot = None
         device_code = str(row.get("last_report_device") or "").strip() or None
@@ -88,7 +89,7 @@ def list_active(*, barcode: str | None = None, traycode: str | None = None,
                 "componentcode": wp.get("component_code") or "",
                 "process_code": overview.get("process_code") or "",
                 "traycode": row.get("traycode") or constants.MISSING_VALUE,
-                "tray_slot": str(row.get("tray_slot") or ""),
+                "tray_slot": "" if row.get("tray_slot") is None else str(row.get("tray_slot")),
                 "board_status": constants.BOARD_LOCK if wp.get("is_locked") else constants.BOARD_NORMAL,
                 "current_step": overview.get("current_step") or "",
                 "next_step": overview.get("next_step") or "",

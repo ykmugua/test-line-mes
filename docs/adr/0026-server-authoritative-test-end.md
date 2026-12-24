@@ -16,8 +16,8 @@ Accepted
   ```json
   {
     "device_id": "D100-1",
-    "stationunit": 1,
-    "fixtureunit": 1,
+    "stationunit": 0,
+    "fixtureunit": 0,
     "barcode": "SN001",
     "result": 1
   }

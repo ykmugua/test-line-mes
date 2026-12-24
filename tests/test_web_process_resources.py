@@ -186,8 +186,8 @@ def test_process_resources_master_roundtrip(client):
             "program_version": "",
             "program_plan_name": "方案A",
             "station_fixtures": [
-                {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-1"},
-                {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-2"},
+                {"device_model": "DM-1", "station_no": 0, "fixture_model": "NB-1"},
+                {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-2"},
             ],
             "tray_models": ["TM-1"],
             "remark": "",
@@ -202,8 +202,8 @@ def test_process_resources_master_roundtrip(client):
     resource = next(item for item in master["process_step_resources"] if item["process_code"] == "P1")
     assert resource["program_plan_name"] == "方案A"
     assert resource["station_fixtures"] == [
-        {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-1"},
-        {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-2"},
+        {"device_model": "DM-1", "station_no": 0, "fixture_model": "NB-1"},
+        {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-2"},
     ]
     assert "device_models" not in resource
     assert "fixture_models" not in resource
@@ -215,7 +215,7 @@ def test_process_resources_master_roundtrip(client):
             "process_code": "P1",
             "step_no": "S1",
             "station_fixtures": [
-                {"device_model": "DM-1", "station_no": 3, "fixture_model": "NB-1"},
+                {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-1"},
             ],
             "tray_models": ["TM-1"],
             "remark": "",
@@ -241,13 +241,13 @@ def test_device_master_materializes_station_rows_and_persists_toggles(client):
     master = client.get("/api/ui/master").json()
     device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
     assert device["station_states"] == [
+        {"station_no": 0, "enabled": True},
         {"station_no": 1, "enabled": True},
-        {"station_no": 2, "enabled": True},
     ]
-    assert _device_station_rows("D-STATION") == [(1, True), (2, True)]
+    assert _device_station_rows("D-STATION") == [(0, True), (1, True)]
 
     disabled = client.patch(
-        "/api/ui/stations/D-STATION/2/enabled",
+        "/api/ui/stations/D-STATION/1/enabled",
         json={"enabled": False},
     )
     assert disabled.status_code == 200, disabled.text
@@ -258,17 +258,17 @@ def test_device_master_materializes_station_rows_and_persists_toggles(client):
     device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
     assert device["enabled"] is True
     assert device["station_states"] == [
-        {"station_no": 1, "enabled": True},
-        {"station_no": 2, "enabled": False},
+        {"station_no": 0, "enabled": True},
+        {"station_no": 1, "enabled": False},
     ]
-    assert _device_station_rows("D-STATION") == [(1, True), (2, False)]
+    assert _device_station_rows("D-STATION") == [(0, True), (1, False)]
 
     device_disabled = client.patch(
         "/api/ui/master/devices/enabled",
         json={"record_id": "D-STATION", "enabled": False},
     )
     assert device_disabled.status_code == 200, device_disabled.text
-    effective = client.get("/api/ui/stations/D-STATION/1/status")
+    effective = client.get("/api/ui/stations/D-STATION/0/status")
     assert effective.status_code == 200, effective.text
     assert effective.json()["enabled"] is False
     assert effective.json()["status"] == "禁用"
@@ -277,8 +277,8 @@ def test_device_master_materializes_station_rows_and_persists_toggles(client):
     device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
     assert device["enabled"] is False
     assert device["station_states"] == [
-        {"station_no": 1, "enabled": True},
-        {"station_no": 2, "enabled": False},
+        {"station_no": 0, "enabled": True},
+        {"station_no": 1, "enabled": False},
     ]
 
     resized = client.post(
@@ -296,11 +296,11 @@ def test_device_master_materializes_station_rows_and_persists_toggles(client):
     master = client.get("/api/ui/master").json()
     device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
     assert device["station_states"] == [
-        {"station_no": 1, "enabled": True},
-        {"station_no": 2, "enabled": False},
-        {"station_no": 3, "enabled": True},
+        {"station_no": 0, "enabled": True},
+        {"station_no": 1, "enabled": False},
+        {"station_no": 2, "enabled": True},
     ]
-    assert _device_station_rows("D-STATION") == [(1, True), (2, False), (3, True)]
+    assert _device_station_rows("D-STATION") == [(0, True), (1, False), (2, True)]
 
     shrunk = client.post(
         "/api/ui/master/devices",
@@ -314,10 +314,10 @@ def test_device_master_materializes_station_rows_and_persists_toggles(client):
         }]},
     )
     assert shrunk.status_code == 200, shrunk.text
-    assert _device_station_rows("D-STATION") == [(1, True)]
+    assert _device_station_rows("D-STATION") == [(0, True)]
     master = client.get("/api/ui/master").json()
     device = next(item for item in master["devices"] if item["device_id"] == "D-STATION")
-    assert device["station_states"] == [{"station_no": 1, "enabled": True}]
+    assert device["station_states"] == [{"station_no": 0, "enabled": True}]
 
     regrown = client.post(
         "/api/ui/master/devices",
@@ -331,7 +331,7 @@ def test_device_master_materializes_station_rows_and_persists_toggles(client):
         }]},
     )
     assert regrown.status_code == 200, regrown.text
-    assert _device_station_rows("D-STATION") == [(1, True), (2, True)]
+    assert _device_station_rows("D-STATION") == [(0, True), (1, True)]
 
 
 def test_fixture_master_materializes_testunit_rows_and_persists_toggles(client):
@@ -353,33 +353,33 @@ def test_fixture_master_materializes_testunit_rows_and_persists_toggles(client):
     fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
     assert fixture["testunit_states"] == [
         {
-            "fixture_unit_no": 1,
+            "fixture_unit_no": 0,
             "enabled": True,
             "usage_count": 0,
             "max_usage_count": None,
             "usage_limit_reached": False,
         },
         {
-            "fixture_unit_no": 2,
+            "fixture_unit_no": 1,
             "enabled": True,
             "usage_count": 0,
             "max_usage_count": None,
             "usage_limit_reached": False,
         },
     ]
-    assert _fixture_testunit_rows("F-UNIT") == [(1, True), (2, True)]
+    assert _fixture_testunit_rows("F-UNIT") == [(0, True), (1, True)]
 
     disabled = client.patch(
-        "/api/ui/fixtures/F-UNIT/testunits/2/enabled",
+        "/api/ui/fixtures/F-UNIT/testunits/1/enabled",
         json={"enabled": False},
     )
     assert disabled.status_code == 200, disabled.text
     assert disabled.json()["enabled"] is False
     assert disabled.json()["testunit_enabled"] is False
-    assert _fixture_testunit_rows("F-UNIT") == [(1, True), (2, False)]
+    assert _fixture_testunit_rows("F-UNIT") == [(0, True), (1, False)]
 
     limited = client.patch(
-        "/api/ui/fixtures/F-UNIT/testunits/2/usage-limit",
+        "/api/ui/fixtures/F-UNIT/testunits/1/usage-limit",
         json={"max_usage_count": 5},
     )
     assert limited.status_code == 200, limited.text
@@ -395,11 +395,11 @@ def test_fixture_master_materializes_testunit_rows_and_persists_toggles(client):
             item for item in master_data_repo.list_fixtures(conn)
             if item["fixture_code"] == "F-UNIT"
         )
-        fixture_testunit_repo.increment_usage(conn, int(fixture_row["id"]), 2, delta=3)
+        fixture_testunit_repo.increment_usage(conn, int(fixture_row["id"]), 1, delta=3)
 
     master = client.get("/api/ui/master").json()
     fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
-    unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 2)
+    unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 1)
     assert unit2["usage_count"] == 3
     assert unit2["max_usage_count"] == 5
     assert unit2["usage_limit_reached"] is False
@@ -417,11 +417,11 @@ def test_fixture_master_materializes_testunit_rows_and_persists_toggles(client):
         }]},
     )
     assert shrunk.status_code == 200, shrunk.text
-    assert _fixture_testunit_rows("F-UNIT") == [(1, True)]
+    assert _fixture_testunit_rows("F-UNIT") == [(0, True)]
     master = client.get("/api/ui/master").json()
     fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
     assert fixture["testunit_states"] == [{
-        "fixture_unit_no": 1,
+        "fixture_unit_no": 0,
         "enabled": True,
         "usage_count": 0,
         "max_usage_count": None,
@@ -441,7 +441,7 @@ def test_fixture_master_materializes_testunit_rows_and_persists_toggles(client):
         }]},
     )
     assert regrown.status_code == 200, regrown.text
-    assert _fixture_testunit_rows("F-UNIT") == [(1, True), (2, True), (3, True)]
+    assert _fixture_testunit_rows("F-UNIT") == [(0, True), (1, True), (2, True)]
     master = client.get("/api/ui/master").json()
     fixture = next(item for item in master["fixtures"] if item["fixture_code"] == "F-UNIT")
     unit2 = next(item for item in fixture["testunit_states"] if item["fixture_unit_no"] == 2)
@@ -584,7 +584,7 @@ def test_process_resources_ui_configures_station_fixtures_and_device_station_cou
     assert "datalist" not in processes_js
     assert 'max="${limit}"' in processes_js
     assert "validateStationFixtures(draft.station_fixtures, stationCounts)" in processes_js
-    assert "stationNo > limit" in processes_js
+    assert "stationNo >= limit" in processes_js
     assert "超出最大工位数" in processes_js
     assert 'fixture_model: ""' in processes_js
     assert "validateStationFixtures" in processes_js

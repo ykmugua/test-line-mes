@@ -78,6 +78,8 @@ UI 与 API 由同一个 FastAPI 进程提供，不会启动第二个实例；`-T
 
 原生 Web 页面由 FastAPI 直接托管静态文件，不依赖外网 CDN，看板使用本地 ECharts 与 WebSocket `/ws/dashboard`。
 
+服务日志按业务日期写入 `logs/yyyy-MM-dd/`：`api.log` 为访问日志（不记录成功的设备心跳），`api.err.log` 为启动、异常与应用日志，保留最近 30 天；进程级 stdout/stderr 捕获到同目录 `api.console*.log`。
+
 ---
 
 ## 3. 目录结构
@@ -118,7 +120,7 @@ test-line-mes/
 │  ├─ database/             # 统一库设计与表约定
 │  ├─ protocols/            # 设备接口与上传协议
 │  └─ report-csv/           # 报告 CSV 模板协议与示例
-├─ scripts/                 # 启动/停止脚本与 service.json 监听配置
+├─ scripts/                 # 启动/停止脚本、service.json 监听配置与 logging.json 日志配置
 └─ tests/                   # 接口、业务规则、架构与原生 Web UI 测试
 ```
 
@@ -221,7 +223,8 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 - 载具码：测试报告不保存载具字段；当前绑定载具在工位操作台“当前已绑定载具”和载具解绑页展示。
 - 载具解绑表示产品下线：写入一条“载具解绑”流转历史，删除 `flow_active_components` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
 - 设备主数据配置 `station_count` 个工位；工序资源按“设备型号 + 工位号”配置治具型号，同一工序内同一设备型号的同一工位最多一种治具，可为空表示不使用治具。
-- 工位入站按产品型号 + 工序校验允许载具型号；设备进站、测试开始和测试报告上传都带工位号，测试报告治具单元写入 `fixture_unit_no`。测试结束接口只接收 `device_id / stationunit / fixtureunit / barcode / result`，结束时间由服务端接收时间决定，不接受客户端 `ended_at` 或 `reason`。
+- 工位、治具测试单元、载具仓位的编号在数据库、后端接口和设备协议中统一为 **0 基**（`0..station_count-1`、`0..unit_count-1`、`0..capacity-1`），界面表格、卡片、输入框和提示文本显示为 **1 基**（内部值 `+1`）；数量字段 `station_count`/`unit_count`/`capacity` 仍 `>=1`（详见 ADR-0028）。
+- 工位入站按产品型号 + 工序校验允许载具型号；设备进站、测试开始和测试报告上传都带工位号，测试报告治具单元写入 `fixture_unit_no`（0 基）。测试结束接口只接收 `device_id / stationunit / fixtureunit / barcode / result`，结束时间由服务端接收时间决定，不接受客户端 `ended_at` 或 `reason`。
 - 看板按“工艺 + 设备 + 工位”显示、隐藏、排序和统计，同一设备不同工位分别展示。
 - 卡片状态分为工位状态（在线/离线/禁用）和条码测试状态（空闲/测试中/通过/失败/取消）；工位状态由工位心跳、启停状态和离线阈值计算，条码状态只由按治具测试单元的 `test-start` / `test-end` 控制。
 - 看板条码槽位的测试时间按 `HH:MM:SS` 展示：测试中为当前服务端时间减开始时间，通过/失败/取消为结束时间减开始时间，空闲为当前服务端时间减上次结束时间；从未有结束记录的空闲槽位从页面首次加载或手动刷新基准开始计时，WebSocket 推送不重置基准。
@@ -246,7 +249,8 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 | `MES_API_PUBLIC_BASE` | `http://<本机内网IP>:8000` | 设备可访问地址，用于程序下载 URL |
 | `MES_TEST_REPORT_CSV_TEMPLATE_DIR` | `<项目>/data/db_to_csv_template` | 测试报告 CSV 模板目录 |
 | `MES_UPLOAD_TEST_DATA_FORMAT_PATH` | `<项目>/docs/protocols/mesUploadTestDataFormat.json` | 演示测试上报格式模板 |
-| `MES_TZ` | `Asia/Shanghai` | 业务时区 |
+| `MES_TZ` | `Asia/Shanghai` | 业务时区（日志日期目录同样按该时区切分） |
+| `MES_LOG_DIR` | `<项目>/logs` | 服务端日志根目录；日志按 `yyyy-MM-dd` 子目录写入 |
 
 ---
 

@@ -85,8 +85,8 @@ def test_dashboard_live_api_and_websocket_initial_snapshot(client, seeded_master
     assert saved.json()["added"] == 6
     beat = client.post("/api/device/heartbeat", json={"device_id": "TEST-01"})
     assert beat.status_code == 200, beat.text
-    push_result(client, "WEB-PASS-001", "TEST-01", stationunit="1", result="PASS", is_final_report=True)
-    push_result(client, "WEB-FAIL-001", "TEST-01", stationunit="1", result="FAIL", is_final_report=True)
+    push_result(client, "WEB-PASS-001", "TEST-01", stationunit="0", result="PASS", is_final_report=True)
+    push_result(client, "WEB-FAIL-001", "TEST-01", stationunit="0", result="FAIL", is_final_report=True)
 
     response = client.get("/api/ui/dashboard/live")
     assert response.status_code == 200, response.text
@@ -94,7 +94,7 @@ def test_dashboard_live_api_and_websocket_initial_snapshot(client, seeded_master
     assert body["processes"][0]["process_code"] == "PROC-001"
     row = next(
         item for item in body["devices"]
-        if item["device_id"] == "TEST-01" and item["process_code"] == "PROC-001" and item["station_no"] == 1
+        if item["device_id"] == "TEST-01" and item["process_code"] == "PROC-001" and item["station_no"] == 0
     )
     assert row["status"] == "在线"
     metrics = row["metrics"]
@@ -109,7 +109,7 @@ def test_dashboard_live_api_and_websocket_initial_snapshot(client, seeded_master
         message = websocket.receive_json()
         assert message["type"] == "dashboard.live", message
         assert any(
-            item["device_id"] == "TEST-01" and item["process_code"] == "PROC-001" and item["station_no"] == 1
+            item["device_id"] == "TEST-01" and item["process_code"] == "PROC-001" and item["station_no"] == 0
             for item in message["data"]["devices"]
         )
 
@@ -158,12 +158,12 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
     proc_one = client.get("/api/ui/dashboard/devices", params={"process_code": "PROC-001"}).json()
     proc_two = client.get("/api/ui/dashboard/devices", params={"process_code": "PROC-002"}).json()
     assert {(row["device_id"], row["station_no"]) for row in proc_one} == {
-        ("TEST-01", 1), ("TEST-01", 2), ("TEST-01B", 1),
-        ("TEST-02", 1), ("TEST-02", 2), ("TEST-03", 1),
+        ("TEST-01", 0), ("TEST-01", 1), ("TEST-01B", 0),
+        ("TEST-02", 0), ("TEST-02", 1), ("TEST-03", 0),
     }
     assert {(row["device_id"], row["station_no"]) for row in proc_two} == {
-        ("TEST-01", 1), ("TEST-01", 2), ("TEST-02", 1),
-        ("TEST-02", 2), ("TEST-03", 1),
+        ("TEST-01", 0), ("TEST-01", 1), ("TEST-02", 0),
+        ("TEST-02", 1), ("TEST-03", 0),
     }
     assert all(row["process_code"] == "PROC-001" for row in proc_one)
     assert all(row["process_code"] == "PROC-002" for row in proc_two)
@@ -179,35 +179,35 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
             FROM dashboard_devices AS d
             JOIN processes AS p ON p.process_code = d.process_code
             JOIN devices AS dv ON dv.device_code = d.device_code
-            WHERE d.process_code = 'PROC-001' AND d.device_code = 'TEST-01' AND d.station_no = 1
+            WHERE d.process_code = 'PROC-001' AND d.device_code = 'TEST-01' AND d.station_no = 0
         """)).fetchone()
     assert stored is not None
     assert stored["process_id"] == stored["expected_process_id"]
     assert stored["device_id"] == stored["expected_device_id"]
 
     hidden = client.patch(
-        "/api/ui/dashboard/devices/TEST-01/stations/1/visible",
+        "/api/ui/dashboard/devices/TEST-01/stations/0/visible",
         params={"process_code": "PROC-001"},
         json={"visible": False},
     )
     assert hidden.status_code == 200, hidden.text
     assert hidden.json()["visible"] is False
     assert hidden.json()["process_code"] == "PROC-001"
-    assert hidden.json()["station_no"] == 1
+    assert hidden.json()["station_no"] == 0
     hidden_station_one = next(
         row for row in hidden.json()["devices"]
-        if row["device_id"] == "TEST-01" and row["station_no"] == 1
+        if row["device_id"] == "TEST-01" and row["station_no"] == 0
     )
     hidden_station_two = next(
         row for row in hidden.json()["devices"]
-        if row["device_id"] == "TEST-01" and row["station_no"] == 2
+        if row["device_id"] == "TEST-01" and row["station_no"] == 1
     )
     assert hidden_station_one["visible"] is False
     assert hidden_station_two["visible"] is True
 
     proc_two_row = next(
         row for row in client.get("/api/ui/dashboard/devices", params={"process_code": "PROC-002"}).json()
-        if row["device_id"] == "TEST-01" and row["station_no"] == 1
+        if row["device_id"] == "TEST-01" and row["station_no"] == 0
     )
     assert proc_two_row["visible"] is True
 
@@ -216,10 +216,10 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
         (row["process_code"], row["station_no"], row["visible"])
         for row in live["devices"] if row["device_id"] == "TEST-01"
     ]
-    assert ("PROC-001", 1, False) in test01_rows
-    assert ("PROC-001", 2, True) in test01_rows
+    assert ("PROC-001", 0, False) in test01_rows
+    assert ("PROC-001", 1, True) in test01_rows
+    assert ("PROC-002", 0, True) in test01_rows
     assert ("PROC-002", 1, True) in test01_rows
-    assert ("PROC-002", 2, True) in test01_rows
 
     master = client.get("/api/ui/master").json()
     resources = []
@@ -239,10 +239,10 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
     detached_rows = [row for row in detached if row["device_id"] == "TEST-01"]
     assert len(detached_rows) == 2
     assert all(row["active"] is False for row in detached_rows)
-    assert {row["station_no"]: row["visible"] for row in detached_rows} == {1: False, 2: True}
+    assert {row["station_no"]: row["visible"] for row in detached_rows} == {0: False, 1: True}
     still_bound = next(
         row for row in client.get("/api/ui/dashboard/devices", params={"process_code": "PROC-002"}).json()
-        if row["device_id"] == "TEST-01" and row["station_no"] == 1
+        if row["device_id"] == "TEST-01" and row["station_no"] == 0
     )
     assert still_bound["active"] is True
 
@@ -256,7 +256,7 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
     )
     assert reordered.status_code == 200, reordered.text
     assert any(
-        row["device_id"] == "TEST-01" and row["station_no"] == 1 and row["active"] is False
+        row["device_id"] == "TEST-01" and row["station_no"] == 0 and row["active"] is False
         for row in reordered.json()["devices"]
     )
 
@@ -266,8 +266,8 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
         resource = {**row}
         if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
             resource["station_fixtures"] = list(row["station_fixtures"]) + [
-                {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-A"},
-                {"device_model": "DM-T01", "station_no": 2, "fixture_model": "NB-B"},
+                {"device_model": "DM-T01", "station_no": 0, "fixture_model": "NB-A"},
+                {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-B"},
             ]
         resource.pop("station_fixtures_json", None)
         resources.append(resource)
@@ -282,11 +282,11 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
     assert rebound.json()["added"] == 0
     restored_one = next(
         row for row in rebound.json()["devices"]
-        if row["device_id"] == "TEST-01" and row["station_no"] == 1
+        if row["device_id"] == "TEST-01" and row["station_no"] == 0
     )
     restored_two = next(
         row for row in rebound.json()["devices"]
-        if row["device_id"] == "TEST-01" and row["station_no"] == 2
+        if row["device_id"] == "TEST-01" and row["station_no"] == 1
     )
     assert restored_one["active"] is True
     assert restored_one["name"] == "上电测试机"
@@ -376,7 +376,7 @@ def test_dashboard_devices_process_table_migrates_by_code_to_surrogate_keys(seed
     assert row["device_id"] == row["expected_device_id"]
     assert row["process_code"] == "PROC-001"
     assert row["device_code"] == "TEST-01"
-    assert int(row["station_no"]) == 1
+    assert int(row["station_no"]) == 0
     assert int(row["visible"]) == 0
     assert int(row["sort_order"]) == 7
     assert row["created_at"] == "2026/12/17 08:00:00.000"
@@ -406,7 +406,7 @@ def test_dashboard_device_manager_uses_process_autosync_and_visibility(client, s
     assert "function sortMonitorRows" in manager_js
     assert "function activeProcessRows" in manager_js
     assert "numeric: true" in manager_js
-    assert "Number(left?.station_no || 1) - Number(right?.station_no || 1)" in manager_js
+    assert "Number(left?.station_no ?? 0) - Number(right?.station_no ?? 0)" in manager_js
     assert "rows = activeProcessRows(nextRows, processCode)" in manager_js
 
     assert 'id="open-monitor-settings"' in index_html
@@ -452,17 +452,17 @@ def test_station_monitor_slots_follow_fixture_units_and_show_test_status(client,
     assert synced.status_code == 200, synced.text
     beat = client.post(
         "/api/device/heartbeat",
-        json={"device_id": "TEST-01", "stationunit": 1},
+        json={"device_id": "TEST-01", "stationunit": 0},
     )
     assert beat.status_code == 200, beat.text
     assert beat.json()["status"] == "在线"
 
-    for unit_no, barcode in ((1, "SLOT-001"), (2, "SLOT-002")):
+    for unit_no, barcode in ((0, "SLOT-001"), (1, "SLOT-002")):
         started = client.post(
             "/api/device/test-start",
             json={
                 "device_id": "TEST-01",
-                "stationunit": 1,
+                "stationunit": 0,
                 "fixtureunit": unit_no,
                 "barcode": barcode,
             },
@@ -475,12 +475,12 @@ def test_station_monitor_slots_follow_fixture_units_and_show_test_status(client,
         item for item in live["devices"]
         if item["process_code"] == "PROC-001"
         and item["device_id"] == "TEST-01"
-        and item["station_no"] == 1
+        and item["station_no"] == 0
     )
     assert row["status"] == "在线"
     assert row["fixture_unit_count"] == 2
     slots = row["barcode_slots"]
-    assert [slot["unit_no"] for slot in slots] == [1, 2]
+    assert [slot["unit_no"] for slot in slots] == [0, 1]
     assert [slot["barcode"] for slot in slots] == ["SLOT-001", "SLOT-002"]
     assert [slot["test_status"] for slot in slots] == ["testing", "testing"]
     assert all(slot["test_time"] for slot in slots)
@@ -491,8 +491,8 @@ def test_station_monitor_slots_follow_fixture_units_and_show_test_status(client,
         "/api/device/test-end",
         json={
             "device_id": "TEST-01",
-            "stationunit": 1,
-            "fixtureunit": 1,
+            "stationunit": 0,
+            "fixtureunit": 0,
             "barcode": "SLOT-001",
             "result": 1,
         },
@@ -502,8 +502,8 @@ def test_station_monitor_slots_follow_fixture_units_and_show_test_status(client,
         "/api/device/test-end",
         json={
             "device_id": "TEST-01",
-            "stationunit": 1,
-            "fixtureunit": 2,
+            "stationunit": 0,
+            "fixtureunit": 1,
             "barcode": "SLOT-002",
             "result": -1,
         },
@@ -511,13 +511,13 @@ def test_station_monitor_slots_follow_fixture_units_and_show_test_status(client,
     assert cancelled.status_code == 200, cancelled.text
 
     # /api/v1/test-results 只写报告/统计，不改变监控槽位状态。
-    push_result(client, "SLOT-001", "TEST-01", result="FAIL", stationunit="1")
+    push_result(client, "SLOT-001", "TEST-01", result="FAIL", stationunit="0")
     live_after = client.get("/api/ui/dashboard/live").json()
     row_after = next(
         item for item in live_after["devices"]
         if item["process_code"] == "PROC-001"
         and item["device_id"] == "TEST-01"
-        and item["station_no"] == 1
+        and item["station_no"] == 0
     )
     assert [slot["test_status"] for slot in row_after["barcode_slots"]] == ["pass", "cancel"]
     assert [slot["barcode"] for slot in row_after["barcode_slots"]] == ["SLOT-001", "SLOT-002"]
@@ -569,9 +569,9 @@ def test_station_barcode_slots_follow_fixture_unit_count():
     now_text = "2026/12/18 12:00:00.000"
     now_ts = int(db.parse_ts(now_text).timestamp())
     states = {
-        1: {"barcode": "BC-01", "status": "pass", "started_at": "2026/12/18 11:58:00.000", "ended_at": "2026/12/18 11:59:00.000"},
-        2: {"barcode": "BC-02", "status": "testing", "started_at": "2026/12/18 11:59:30.000", "ended_at": ""},
-        3: {"barcode": "BC-03", "status": "cancel", "started_at": "", "ended_at": "2026/12/18 10:00:00.000"},
+        0: {"barcode": "BC-01", "status": "pass", "started_at": "2026/12/18 11:58:00.000", "ended_at": "2026/12/18 11:59:00.000"},
+        1: {"barcode": "BC-02", "status": "testing", "started_at": "2026/12/18 11:59:30.000", "ended_at": ""},
+        2: {"barcode": "BC-03", "status": "cancel", "started_at": "", "ended_at": "2026/12/18 10:00:00.000"},
     }
     slots = _build_station_barcode_slots(
         states,
@@ -580,7 +580,7 @@ def test_station_barcode_slots_follow_fixture_unit_count():
         now_ts=now_ts,
     )
     assert len(slots) == 4
-    assert [slot["unit_no"] for slot in slots] == [1, 2, 3, 4]
+    assert [slot["unit_no"] for slot in slots] == [0, 1, 2, 3]
     assert [slot["barcode"] for slot in slots] == ["BC-01", "BC-02", "", ""]
     assert [slot["test_status"] for slot in slots] == ["pass", "testing", "idle", "idle"]
     assert slots[0]["test_time"] == "2026/12/18 11:59:00.000"
@@ -648,7 +648,7 @@ def test_dashboard_card_stats_and_failure_details_are_process_today_scoped(clien
     metrics = {
         row["process_code"]: row["metrics"]
         for row in live["devices"]
-        if row["device_id"] == "TEST-01" and row["station_no"] == 1
+        if row["device_id"] == "TEST-01" and row["station_no"] == 0
     }
     assert metrics["PROC-001"]["total"] == 2
     assert metrics["PROC-001"]["first_pass"] == 1
@@ -659,12 +659,12 @@ def test_dashboard_card_stats_and_failure_details_are_process_today_scoped(clien
     assert metrics["PROC-002"]["fail"] == 0
 
     p1 = client.get(
-        "/api/ui/stations/TEST-01/1/fail-details",
+        "/api/ui/stations/TEST-01/0/fail-details",
         params={"process_code": "PROC-001"},
     ).json()
     assert [(row["barcode"], row["failed_step"]) for row in p1] == [("SCOPE-P1-FAIL", "电压")]
     p2 = client.get(
-        "/api/ui/stations/TEST-01/1/fail-details",
+        "/api/ui/stations/TEST-01/0/fail-details",
         params={"process_code": "PROC-002"},
     ).json()
     assert p2 == []
@@ -674,6 +674,6 @@ def test_dashboard_card_stats_and_failure_details_are_process_today_scoped(clien
             text("UPDATE test_records SET create_time = '2020/01/01 08:00:00.000' WHERE barcode = 'SCOPE-P1-FAIL'")
         )
     assert client.get(
-        "/api/ui/stations/TEST-01/1/fail-details",
+        "/api/ui/stations/TEST-01/0/fail-details",
         params={"process_code": "PROC-001"},
     ).json() == []

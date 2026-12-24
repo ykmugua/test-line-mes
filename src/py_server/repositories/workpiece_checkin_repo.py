@@ -46,7 +46,7 @@ def find_active_product(conn: Conn, barcode: str) -> dict | None:
         "process_code": overview_data.get("process_code") or "",
         "current_step": overview_data.get("current_step") or "",
         "traycode": active_data.get("traycode") or constants.MISSING_VALUE,
-        "tray_slot": active_data.get("tray_slot") or "",
+        "tray_slot": "" if active_data.get("tray_slot") is None else active_data.get("tray_slot"),
     }
 
 
@@ -141,10 +141,10 @@ def _station_fixtures(value: object) -> tuple[dict, ...]:
             continue
         device_model = str(item.get("device_model") or "").strip()
         try:
-            station_no = int(item.get("station_no") or 0)
+            station_no = int(item.get("station_no"))
         except (TypeError, ValueError):
-            station_no = 0
-        if device_model and station_no > 0:
+            continue
+        if device_model and station_no >= 0:
             rows.append({
                 "device_model": device_model,
                 "station_no": station_no,

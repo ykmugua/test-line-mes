@@ -3,6 +3,12 @@ import { escapeHtml } from "../shared/format.js";
 import { renderDataTable } from "../shared/data-table.js";
 import { REPORT_DETAIL_COLUMNS } from "./columns.js";
 
+function displayOrdinal(value) {
+  if (value === null || value === undefined || value === "") return "-";
+  const number = Number(value);
+  return Number.isFinite(number) ? number + 1 : String(value);
+}
+
 function normalizedResult(value) {
   const text = String(value || "");
   if (text.toLowerCase() === "true") return "PASS";
@@ -22,9 +28,9 @@ export function renderReportOverview(container, report) {
     ["工艺", report.process_code || "-"],
     ["工序", report.step_no || "-"],
     ["设备", report.device_code || "-"],
-    ["工位", report.station_no || "-"],
+    ["工位", displayOrdinal(report.station_no)],
     ["治具", report.fixture_code || "-"],
-    ["治具单元", report.fixture_unit_no || "-"],
+    ["治具单元", displayOrdinal(report.fixture_unit_no)],
     ["程序名", report.program_name || "-"],
     ["程序版本", report.program_version || "-"],
     ["测试时间", report.test_execute_time || "-"],

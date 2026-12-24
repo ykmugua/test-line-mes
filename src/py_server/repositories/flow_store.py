@@ -258,7 +258,7 @@ def list_overview(*, barcode: str | None = None, componentcode: str | None = Non
                 "barcode": wp.get("barcode") or "",
                 "component_code": wp.get("component_code") or "",
                 "tray_code": active_data.get("traycode") or constants.MISSING_VALUE,
-                "tray_slot": active_data.get("tray_slot") or constants.MISSING_VALUE,
+                "tray_slot": active_data.get("tray_slot") if active_data.get("tray_slot") is not None else constants.MISSING_VALUE,
                 "lock_status": "LOCKED" if wp.get("is_locked") else "NORMAL",
                 "last_test_device_id": row.get("last_test_device_id") or "",
                 "last_test_device_code": resolve_device_code(active, row.get("last_test_device_id")) if row.get("last_test_device_id") else "",
@@ -299,7 +299,7 @@ def list_overview(*, barcode: str | None = None, componentcode: str | None = Non
                 )
                 item["tray_code"] = str(latest_event.get("traycode") or "")
                 item["traycode"] = item["tray_code"]
-                item["tray_slot"] = str(latest_event.get("tray_slot") or "")
+                item["tray_slot"] = "" if latest_event.get("tray_slot") is None else str(latest_event.get("tray_slot"))
                 item["latest_event_device_code"] = event_device
                 item["last_test_device_code"] = event_device
                 item["last_event_type"] = str(latest_event.get("event_type") or "")
@@ -312,7 +312,7 @@ def list_overview(*, barcode: str | None = None, componentcode: str | None = Non
                 continue
             if traycode and item["tray_code"] != traycode:
                 continue
-            if tray_slot and str(item.get("tray_slot") or "") != str(tray_slot):
+            if tray_slot is not None and str(tray_slot) != "" and str(item.get("tray_slot")) != str(tray_slot):
                 continue
             if device and str(item.get("latest_event_device_code") or item.get("last_test_device_code") or item.get("last_test_device_id") or "") != str(device):
                 continue
@@ -423,7 +423,7 @@ def list_active(conn: Conn | None = None) -> list[dict]:
                 "barcode": wp.get("barcode") or "",
                 "componentcode": wp.get("component_code") or "",
                 "traycode": row.get("tray_code") or "",
-                "tray_slot": str(row.get("tray_slot") or ""),
+                "tray_slot": "" if row.get("tray_slot") is None else str(row.get("tray_slot")),
                 "board_status": constants.BOARD_LOCK if wp.get("is_locked") else constants.BOARD_NORMAL,
                 "process_code": overview.get("process_code") or "",
                 "current_step": overview.get("current_step") or "",

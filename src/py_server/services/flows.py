@@ -50,7 +50,7 @@ def release_workpiece(*, barcode: str, operator: str, confirmed: bool) -> dict:
         "barcode": barcode,
         "released": bool(result.get("released")),
         "traycode": str(row.get("traycode") or constants.MISSING_TRAYCODE),
-        "tray_slot": str(row.get("tray_slot") or ""),
+        "tray_slot": "" if row.get("tray_slot") is None else str(row.get("tray_slot")),
     }
 
 

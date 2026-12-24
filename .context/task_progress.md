@@ -159,7 +159,7 @@
 - 新增 ADR-0026，更新设备端 API、术语表、数据库约定、README、代码指南和上下文记录。
 
 ## 2026-12-18 看板设备卡片 UI 与统计/失败详情口径
-- 设备卡片浅色分区样式：顶部状态色条 + 状态着色头部 + 状态条 + 分段视图切换 + 条码槽按状态着色，在线/离线不再显示心跳提示行，只保留局部时间小背景框；全局刷新时保留 63px 槽位与固定 264px 卡片主体。
+- 设备卡片浅色分区样式：顶部状态色条 + 状态着色头部 + 状态条 + 分段视图切换 + 条码槽按状态着色，在线/离线/禁用均不再显示状态提示行，只保留徽标与局部时间小背景框；全局刷新时保留 63px 槽位与固定 264px 卡片主体。
 - 设备卡片统计视图改为“今日测试 / 一次通过 / 复测通过 / 今日失败”一行四列，并改用饼图替代条形图；失败详情改为“条码 | 失败步骤”两列列表。
 - 看板顶部五张今日总览 KPI 卡片（含监控工位）全部移除，页面直接从视图页签开始；独立统计页保留原有全工艺筛选统计。
 - `device_today_metrics` 改为按 `(process_code, device_code, station_no)` 聚合今日最终报告；`/fail-details` 固定今日口径并支持可选 `process_code`，失败步骤优先 `test_step`、回退 `test_item`。
@@ -175,3 +175,8 @@
 - UI 文本（表格列、卡片“工位 N / 单元 N / 仓位 N”、输入框显示、toast、中文业务提示）、产品查询导出与 CSV 模板 `<station_no>`/`<fixture_unit_no>` 占位符显示内部值 `+1`；工位号输入框范围 `1..limit`，存入 draft 时 `-1`；协议字段名报错保留原始协议值。
 - 新增 `schema_migration_repo.ensure_zero_based_numbering()`：用 `PRAGMA user_version`（版本 1）一次性重建并平移 8 张编号表（`>0` 减 1，`NULL`/`0` 不变）及 `station_fixtures_json`，legacy `device_heartbeats` 在心跳迁移中单独减 1 后 `INSERT OR IGNORE` 合并。
 - 同步种子 JSON、协议示例、前端 0 基防误判检查与测试断言；新增 ADR-0028 并更新 GLOSSARY、数据库/协议/CSV 文档与 `.context` 笔记。全量测试 `183 passed`。
+
+
+## 2026-12-24 设备工位卡片移除禁用提示行
+- 设备工位卡片移除「• 工位已禁用」常驻提示文案及空的 `.device-card__statusline`/`.device-card__timer`/`.device-card__hint` 容器和样式；在线、离线、禁用三种状态均只保留顶部状态徽标与「启用/禁用」按钮，点击后的 toast 提示保留。
+- 新增 `STATION_STATUS_LABELS` 仅用于状态徽标文案；回归测试补充「工位已禁用」与 `.device-card__statusline` 不存在的断言，全量测试 `183 passed`。

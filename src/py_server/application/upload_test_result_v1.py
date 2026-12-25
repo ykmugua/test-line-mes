@@ -31,6 +31,8 @@ from ..constants import (
     NEXT_LOCK,
     RESULT_FAIL,
     RESULT_PASS,
+    TEST_RESULT_FAIL,
+    TEST_RESULT_PASS,
 )
 from ..repositories import (
     active_product_repo,
@@ -110,22 +112,18 @@ def execute(
         devicecode,
         payload["testlongtime"].strip(),
     ])
-    result = payload["result"].strip().upper()
-    if result not in (RESULT_PASS, RESULT_FAIL):
-        raise UploadValidationError(f"result 只能是 {RESULT_PASS} 或 {RESULT_FAIL}")
-    is_final_report = str(
-        payload.get("isfinalreport") or FINAL_REPORT_FALSE
-    ).strip().lower()
+    result = payload["result"]
+    if result not in (TEST_RESULT_PASS, TEST_RESULT_FAIL):
+        raise UploadValidationError("result 只能是 1（PASS）或 0（FAIL）")
+    is_final_report = payload["isfinalreport"]
     if is_final_report not in (FINAL_REPORT_TRUE, FINAL_REPORT_FALSE):
-        raise UploadValidationError(
-            f"isfinalreport 只能是 {FINAL_REPORT_TRUE} 或 {FINAL_REPORT_FALSE}"
-        )
+        raise UploadValidationError("isfinalreport 只能是 1 或 0")
     details = payload["details"]
     if not details:
         raise UploadValidationError("details 不得为空")
     for d in details:
         if d["TestResult"] not in (DETAIL_RESULT_PASS, DETAIL_RESULT_FAIL):
-            raise UploadValidationError(f"明细 TestResult 不合法：{d['TestResult']}")
+            raise UploadValidationError("明细 TestResult 只能是 1 或 0")
 
     # 幂等：主表按 request_id 查
     with with_conn() as conn:
@@ -287,7 +285,7 @@ def execute(
             workpiece=barcode,
             device_id=devicecode,
             test_item=detail["TestItem"],
-            result=RESULT_PASS if detail["TestResult"] == DETAIL_RESULT_PASS else RESULT_FAIL,
+            result=detail["TestResult"],
             measured_value=detail["MeasureValue"],
             # V1.3 协议没有 SHA256 字段；可信性判定改用设备此前通过
             # /api/program/status 上报的指纹，避免“只有版本没有校验和”被误判为不可信。
@@ -350,12 +348,12 @@ def execute(
             current_step = str(step_info["step_no"])
             next_step = (
                 str(step_info.get("fail_next_step") or NEXT_LOCK)
-                if result == RESULT_FAIL
+                if result == TEST_RESULT_FAIL
                 else str(step_info.get("success_next_step") or "")
             )
             board_status = (
                 BOARD_LOCK
-                if result == RESULT_FAIL
+                if result == TEST_RESULT_FAIL
                 else BOARD_FINAL
                 if next_step == NEXT_END
                 else BOARD_NORMAL
@@ -373,10 +371,10 @@ def execute(
             flow_store.set_workpiece_status(
                 conn,
                 barcode,
-                status=result,
-                locked=(result == RESULT_FAIL),
-                lock_reason=("测试失败" if result == RESULT_FAIL else None),
-                lock_device_id=devicecode if result == RESULT_FAIL else None,
+                status=RESULT_FAIL if result == TEST_RESULT_FAIL else RESULT_PASS,
+                locked=(result == TEST_RESULT_FAIL),
+                lock_reason=("测试失败" if result == TEST_RESULT_FAIL else None),
+                lock_device_id=devicecode if result == TEST_RESULT_FAIL else None,
                 now=flow_status_now,
             )
             flow_store.get_or_create_overview(
@@ -395,7 +393,7 @@ def execute(
             flow_store.append_route_log(
                 conn,
                 barcode=barcode,
-                event_type=FLOW_EVENT_TEST_PASS if result == RESULT_PASS else FLOW_EVENT_TEST_FAIL,
+                event_type=FLOW_EVENT_TEST_PASS if result == TEST_RESULT_PASS else FLOW_EVENT_TEST_FAIL,
                 from_step=current_step,
                 to_step=active_next_step or None,
                 flow_status_after=(
@@ -405,7 +403,7 @@ def execute(
                 ),
                 device_id=devicecode,
                 test_record_id=test_record_id,
-                note="test pass" if result == RESULT_PASS else "test fail",
+                note="test pass" if result == TEST_RESULT_PASS else "test fail",
                 occurred_at=flow_status_now,
             )
 
@@ -422,7 +420,7 @@ def execute(
             "current_step": effective_current_step,
             "next_step": active_next_step,
             "last_report_device": devicecode,
-            "last_report_note": "test pass" if result == RESULT_PASS else "test fail",
+            "last_report_note": "test pass" if result == TEST_RESULT_PASS else "test fail",
             "updated_at": db.utc_now_iso(),
         })
         # 新版规则：工艺完成只更新流转状态，不等同物理下线；FAIL 也保留工序位置。

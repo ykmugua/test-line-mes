@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import delete, select
 
-from .. import engine
+from .. import constants, engine
 from .base import Conn, resolve_device_id, rows_to_dicts, with_read_conn
 
 u = engine.upstream_devices
@@ -80,7 +80,7 @@ def upstream_devices(conn: Conn, product: str, device_id: str) -> list[str]:
 
 def has_trusted_pass(conn: Conn, *, workpiece: str, device_id: str, product: str) -> bool:
     from . import report_details_store
-    records = report_details_store.list_records(barcode=workpiece, devicecode=device_id, result="PASS", limit=1, conn=conn)
+    records = report_details_store.list_records(barcode=workpiece, devicecode=device_id, result=constants.TEST_RESULT_PASS, limit=1, conn=conn)
     return bool(records)
 
 

@@ -11,9 +11,6 @@ from .. import constants, db, engine as eg
 from .base import Conn, resolve_device_id, rows_to_dicts, with_conn, with_read_conn
 
 
-DETAIL_RESULT_FAIL = 0
-
-
 def _row_dict(row: Any) -> dict[str, Any]:
     if row is None:
         return {}
@@ -40,11 +37,11 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
                   fixture_id: int | None = None, program_version_id: int | None = None,
                   process_id: int | None = None, step_id: int | None = None,
                   step_no: str | None = None, process_code: str | None = None,
-                  testexecutetime: str, testlongtime: str, result: str, isfinalreport: str,
+                  testexecutetime: str, testlongtime: str, result: int, isfinalreport: int,
                   create_time: str, details: list[dict[str, Any]]) -> int:
     failed_steps = [
         str(detail.get("TestStep") or "") for detail in details
-        if str(detail.get("TestResult") or "").lower() in {"false", "0"}
+        if detail.get("TestResult") == constants.DETAIL_RESULT_FAIL
     ]
     failed_steps = [step for step in failed_steps if step]
     from . import flow_store
@@ -75,8 +72,8 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
         "program_version": programversion,
         "test_execute_time": testexecutetime,
         "test_long_time": str(testlongtime or ""),
-        "result": result,
-        "is_final_report": str(isfinalreport or "false").lower(),
+        "result": int(result),
+        "is_final_report": int(isfinalreport),
         "fail_count": len(failed_steps),
         "fail_test_steps": json.dumps(failed_steps, ensure_ascii=False),
         "create_time": create_time or "",
@@ -101,11 +98,7 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
             lower_value=detail.get("LowerValue") or "",
             measure_value=detail.get("MeasureValue") or "",
             measure_unit=detail.get("MeasureUnit") or "",
-            test_result=(
-                "false"
-                if str(detail.get("TestResult") or "").lower() in {"false", "0"}
-                else "true"
-            ),
+            test_result=int(detail.get("TestResult") or 0),
             test_begin_time=detail.get("TestBeginTime") or "",
             test_end_time=detail.get("TestEndTime") or "",
         ))
@@ -131,7 +124,7 @@ def has_barcode(conn: Conn, barcode: str) -> bool:
 
 
 def list_records(*, barcode: str | None = None, devicecode: str | None = None,
-                 result: str | None = None, testexecutetime_from: str | None = None,
+                 result: int | None = None, testexecutetime_from: str | None = None,
                  testexecutetime_to: str | None = None, limit: int = 200,
                  conn: Conn | None = None) -> list[dict]:
     def _query(active: Conn) -> list[dict]:
@@ -140,8 +133,8 @@ def list_records(*, barcode: str | None = None, devicecode: str | None = None,
             stmt = stmt.where(eg.test_records.c.barcode.contains(barcode))
         if devicecode:
             stmt = stmt.where(eg.test_records.c.device_code == devicecode)
-        if result:
-            stmt = stmt.where(eg.test_records.c.result == result)
+        if result is not None:
+            stmt = stmt.where(eg.test_records.c.result == int(result))
         if testexecutetime_from:
             stmt = stmt.where(eg.test_records.c.test_execute_time >= testexecutetime_from)
         if testexecutetime_to:
@@ -197,7 +190,7 @@ def list_reports(barcode: str, *, conn: Conn | None = None, limit: int = 50) -> 
                 "LowerValue": detail.get("lower_value") or "",
                 "MeasureValue": detail.get("measure_value") or "",
                 "MeasureUnit": detail.get("measure_unit") or "",
-                "TestResult": str(detail.get("test_result") or "false").lower(),
+                "TestResult": int(detail.get("test_result") or 0),
                 "TestBeginTime": detail.get("test_begin_time") or "",
                 "TestEndTime": detail.get("test_end_time") or "",
             } for detail in details]
@@ -211,8 +204,10 @@ def list_reports(barcode: str, *, conn: Conn | None = None, limit: int = 50) -> 
             row["ProgramVersion"] = row.get("program_version") or ""
             row["TestExecuteTime"] = row.get("test_execute_time") or ""
             row["TestLongTime"] = row.get("test_long_time") or ""
-            row["Result"] = row.get("result") or ""
-            row["IsFinalReport"] = str(row.get("is_final_report") or "false")
+            row["Result"] = int(row["result"]) if row.get("result") is not None else 0
+            row["IsFinalReport"] = (
+                int(row["is_final_report"]) if row.get("is_final_report") is not None else 0
+            )
             row["FailCount"] = row.get("fail_count") or 0
             row["FailTestSteps"] = row.get("fail_test_steps") or "[]"
             row["CreateTime"] = row.get("create_time") or ""

@@ -458,7 +458,8 @@ def test_station_monitor_slots_follow_fixture_units_and_show_test_status(client,
         json={"device_id": "TEST-01", "stationunit": 0},
     )
     assert beat.status_code == 200, beat.text
-    assert beat.json()["status"] == "在线"
+    assert beat.json()["success"] is True
+    assert beat.json()["data"]["status"] == "在线"
 
     for unit_no, barcode in ((0, "SLOT-001"), (1, "SLOT-002")):
         started = client.post(

@@ -94,3 +94,52 @@ def test_report_csv_template_endpoint_renders_report(client, seeded, tmp_path, m
         params={"record_id": report["record_id"], "template": "不存在.csv"},
     )
     assert missing.status_code == 400
+
+
+def test_report_query_returns_integer_result_fields_and_filters(client, seeded):
+    rows = client.get("/api/ui/product/report-query").json()
+    assert rows
+    assert all(row["result"] in (0, 1) for row in rows)
+    assert all(row["is_final_report"] in (0, 1) for row in rows)
+
+    passed = client.get("/api/ui/product/report-query", params={"result": 1}).json()
+    failed = client.get("/api/ui/product/report-query", params={"result": 0}).json()
+    final_rows = client.get(
+        "/api/ui/product/report-query", params={"is_final_report": 1}
+    ).json()
+    assert all(row["result"] == 1 for row in passed)
+    assert all(row["result"] == 0 for row in failed)
+    assert all(row["is_final_report"] == 1 for row in final_rows)
+    assert passed or failed
+
+    details = client.get(
+        "/api/ui/product/report-details",
+        params={"record_id": rows[0]["record_id"]},
+    ).json()
+    assert details
+    assert all(detail["test_result"] in (0, 1) for detail in details)
+
+    history = client.get(
+        f"/api/ui/product/workpiece/{rows[0]['barcode']}/history"
+    ).json()["tests"]
+    assert history
+    assert history[0]["result"] in (0, 1)
+    assert history[0]["details"][0]["TestResult"] in (0, 1)
+
+    assert client.get(
+        "/api/ui/product/report-query", params={"result": "PASS"}
+    ).status_code == 422
+    assert client.get(
+        "/api/ui/product/report-query", params={"is_final_report": "true"}
+    ).status_code == 422
+
+
+def test_product_query_ui_formats_integer_result_fields(client):
+    columns_js = client.get("/ui/product-query/columns.js").text
+    common_js = client.get("/ui/product-query/common.js").text
+
+    assert "export function formatResult" in columns_js
+    assert "value === 1" in columns_js
+    assert "value === 0" in columns_js
+    assert "formatFinalReport" in common_js
+    assert "formatResult(report.result)" in common_js

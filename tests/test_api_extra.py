@@ -14,7 +14,10 @@ from tests.helpers import SHA_A, SHA_B, push_result
 def test_health(client):
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    body = response.json()
+    assert body["success"] is True
+    assert body["code"] == "200"
+    assert body["data"]["status"] == "ok"
     assert client.get("/health").status_code == 404
 
 
@@ -97,8 +100,8 @@ def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_maste
                 "programversion": "v1.2.0",
                 "testexecutetime": executed_at,
                 "testlongtime": "00:00:01.000",
-                "result": result,
-                "isfinalreport": "true" if final else "false",
+                "result": 1 if result == "PASS" else 0,
+                "isfinalreport": 1 if final else 0,
                 "details": [
                     {
                         "TestItem": "统计测试",
@@ -107,7 +110,7 @@ def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_maste
                         "UpperValue": "2",
                         "LowerValue": "0",
                         "MeasureValue": "1",
-                        "TestResult": "true" if result == "PASS" else "false",
+                        "TestResult": 1 if result == "PASS" else 0,
                         "TestBeginTime": "10:00:00.000",
                         "TestEndTime": "10:00:01.000",
                     }
@@ -179,7 +182,9 @@ def test_test_detail_measure_unit_roundtrip(client, seeded_master):
 def test_program_pull_is_compatibility_empty(client, bench):
     response = client.get("/api/program", params={"device_id": "D9", "product": "P1"})
     assert response.status_code == 200
-    assert response.json()["program_version"] == ""
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["program_version"] == ""
 
 
 def test_program_status_is_compatibility_success(client):
@@ -188,7 +193,9 @@ def test_program_status_is_compatibility_success(client):
         json={"device_id": "D9", "program_version": "v1", "sha256": SHA_A, "sha256_ok": True},
     )
     assert response.status_code == 200
-    assert response.json()["trusted"] is True
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["trusted"] is True
 
 
 def test_program_file_publish_and_download(client, bench):
@@ -201,14 +208,15 @@ def test_program_file_publish_and_download(client, bench):
     assert response.content == b"hello-program-bytes"
     assert result["manifest_hash"] == "ABC123"
     info = client.get("/api/program", params={"device_id": "TEST-01", "product": "P1"}).json()
-    assert info["manifest_hash"] == "ABC123"
-    assert info["sha256"] == result["sha256"]
+    assert info["success"] is True
+    assert info["data"]["manifest_hash"] == "ABC123"
+    assert info["data"]["sha256"] == result["sha256"]
     assert Path(result["stored_path"]).name == "PROG-TEST-1_P1_v3.zip"
 
 def test_program_without_product_when_unique(client, bench):
     response = client.get("/api/program", params={"device_id": "TEST-01"})
     assert response.status_code == 200
-    assert response.json()["product"] == "FINAL_CHECK"
+    assert response.json()["data"]["product"] == "FINAL_CHECK"
 
 
 def test_program_ambiguous_product_returns_400(client, bench):
@@ -217,7 +225,7 @@ def test_program_ambiguous_product_returns_400(client, bench):
     )
     response = client.get("/api/program", params={"device_id": "TEST-01"})
     assert response.status_code == 200
-    assert response.json()["product"] == "FINAL_CHECK"
+    assert response.json()["data"]["product"] == "FINAL_CHECK"
 
 
 def test_program_publish_api_requires_manifest_hash(client, bench):
@@ -245,8 +253,9 @@ def test_program_status_unknown_device_is_untrusted(client):
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["trusted"] is True
-    assert body["can_produce"] is True
+    assert body["success"] is True
+    assert body["data"]["trusted"] is True
+    assert body["data"]["can_produce"] is True
 
 
 
@@ -295,18 +304,25 @@ def test_open_variable_path_rules(client, bench):
         "/api/open-variables/update",
         json={"set": {"a.b.c": 1, "a.b.d": [1, 2, 3]}, "delete": ["a.b.d"]},
     )
-    assert updated.json()["code"] == 0
+    assert updated.json()["success"] is True
+    assert updated.json()["code"] == "200"
     assert updated.json()["data"] == {"a": {"b": {"c": 1}}}
 
     missing = client.get("/api/open-variables/query", params={"path": "a.b.nope"})
     assert missing.status_code == 200
-    assert missing.json() == {"code": 404, "msg": 'path "a.b.nope" not found'}
+    assert missing.json() == {
+        "success": False,
+        "code": "404",
+        "message": 'path "a.b.nope" not found',
+        "data": None,
+    }
 
     invalid = client.patch(
         "/api/open-variables/update",
         json={"set": {"a.b.c.d": 1}},
     )
-    assert invalid.json()["code"] == 400
+    assert invalid.json()["success"] is False
+    assert invalid.json()["code"] == "400"
 
 
 def test_unlock_then_new_test_item_fail_relocks(client, bench):

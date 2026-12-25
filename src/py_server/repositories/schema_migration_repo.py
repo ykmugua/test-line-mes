@@ -68,6 +68,13 @@ def _table_columns(active, table_name: str) -> list[str]:
     ]
 
 
+def _table_column_types(active, table_name: str) -> dict[str, str]:
+    return {
+        str(row[1]): str(row[2] or "").upper()
+        for row in _execute_sql(active, f"PRAGMA table_info({table_name})").fetchall()
+    }
+
+
 def _table_primary_keys(active, table_name: str) -> set[str]:
     return {
         str(row[1])
@@ -84,18 +91,49 @@ def _sql_literal(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def _legacy_result_int_sql(table_name: str, column: str) -> str | None:
+    """返回旧文本测试结果到 1/0 的迁移表达式。"""
+    if table_name == "test_records" and column == "result":
+        return (
+            "CASE WHEN UPPER(TRIM(CAST(result AS TEXT))) IN ('1','PASS') THEN 1 "
+            "WHEN UPPER(TRIM(CAST(result AS TEXT))) IN ('0','FAIL') THEN 0 "
+            "ELSE result END"
+        )
+    if table_name == "test_records" and column == "is_final_report":
+        return (
+            "CASE WHEN UPPER(TRIM(CAST(is_final_report AS TEXT))) IN ('1','TRUE') THEN 1 "
+            "WHEN UPPER(TRIM(CAST(is_final_report AS TEXT))) IN ('0','FALSE') THEN 0 "
+            "ELSE is_final_report END"
+        )
+    if table_name == "test_record_details" and column == "test_result":
+        return (
+            "CASE WHEN UPPER(TRIM(CAST(test_result AS TEXT))) IN ('1','TRUE') THEN 1 "
+            "WHEN UPPER(TRIM(CAST(test_result AS TEXT))) IN ('0','FALSE') THEN 0 "
+            "ELSE test_result END"
+        )
+    if table_name == "flow_product_overview" and column == "last_test_result":
+        return (
+            "CASE WHEN last_test_result IS NULL THEN NULL "
+            "WHEN UPPER(TRIM(CAST(last_test_result AS TEXT))) IN ('1','PASS','TRUE') THEN 1 "
+            "WHEN UPPER(TRIM(CAST(last_test_result AS TEXT))) IN ('0','FAIL','FALSE') THEN 0 "
+            "ELSE last_test_result END"
+        )
+    return None
+
+
 def _rebuild_table_in_order(
     active,
     table,
     *,
     aliases: dict[str, str] | None = None,
+    force: bool = False,
 ) -> bool:
     table_name = str(table.name)
     if not _table_exists(active, table_name):
         return False
     desired = [str(column.name) for column in table.columns]
     existing = _table_columns(active, table_name)
-    if existing == desired:
+    if existing == desired and not force:
         return False
     aliases = aliases or {}
     insert_columns: list[str] = []
@@ -104,7 +142,7 @@ def _rebuild_table_in_order(
     for column in desired:
         if column in existing_set:
             insert_columns.append(column)
-            select_expressions.append(column)
+            select_expressions.append(_legacy_result_int_sql(table_name, column) or column)
         elif column in aliases and aliases[column] in existing_set:
             insert_columns.append(column)
             select_expressions.append(aliases[column])
@@ -610,14 +648,17 @@ def ensure_test_record_detail_measure_unit(*, conn: Conn | None = None) -> bool:
                     lower_value TEXT,
                     measure_value TEXT,
                     measure_unit TEXT,
-                    test_result TEXT NOT NULL,
+                    test_result INTEGER NOT NULL,
                     test_begin_time TEXT,
                     test_end_time TEXT,
-                    CHECK (test_result IN ('true','false')),
+                    CHECK (test_result IN (0,1)),
                     FOREIGN KEY(record_id) REFERENCES test_records(id)
                         ON DELETE RESTRICT
                 )
             """))
+            test_result_select = _legacy_result_int_sql(
+                "test_record_details", "test_result"
+            ) or "test_result"
             active.execute(text(f"""
                 INSERT INTO test_record_details (
                     id, record_id, test_item, test_step, standard_value,
@@ -626,7 +667,7 @@ def ensure_test_record_detail_measure_unit(*, conn: Conn | None = None) -> bool:
                 )
                 SELECT id, record_id, test_item, test_step, standard_value,
                        upper_value, lower_value, measure_value, {unit_select},
-                       test_result, test_begin_time, test_end_time
+                       {test_result_select}, test_begin_time, test_end_time
                 FROM test_record_details_old
             """))
             active.execute(text("DROP TABLE test_record_details_old"))
@@ -757,6 +798,46 @@ def ensure_test_record_station_fields(*, conn: Conn | None = None) -> bool:
 
 ZERO_BASED_NUMBERING_VERSION = 1
 
+_RESULT_INTEGER_TABLES = (
+    (eg.test_records, ("result", "is_final_report")),
+    (eg.test_record_details, ("test_result",)),
+    (eg.flow_product_overview, ("last_test_result",)),
+)
+
+
+def _needs_result_integer_migration(active) -> bool:
+    for table, columns in _RESULT_INTEGER_TABLES:
+        table_name = str(table.name)
+        if not _table_exists(active, table_name):
+            continue
+        types = _table_column_types(active, table_name)
+        if any(column in types and types[column] != "INTEGER" for column in columns):
+            return True
+    return False
+
+
+def ensure_test_result_integer_fields(*, conn: Conn | None = None) -> bool:
+    """把测试结果相关列迁移为 0/1 INTEGER，并转换旧文本值。"""
+    def _run(active) -> bool:
+        changed = False
+        for table, columns in _RESULT_INTEGER_TABLES:
+            table_name = str(table.name)
+            if not _table_exists(active, table_name):
+                continue
+            types = _table_column_types(active, table_name)
+            if any(column in types and types[column] != "INTEGER" for column in columns):
+                changed |= _rebuild_table_in_order(active, table, force=True)
+        return changed
+
+    if conn is not None:
+        return _run(conn)
+    with with_read_conn() as own:
+        if not _needs_result_integer_migration(own):
+            return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
+
 _ZERO_BASED_TABLES = (
     (eg.dashboard_devices, ("station_no",)),
     (eg.dashboard_device_heartbeats, ("station_no",)),
@@ -789,7 +870,7 @@ def _rebuild_table_shifted(active, table, shift_columns: tuple[str, ...]) -> boo
         if name in shift_columns:
             select_expressions.append(f"CASE WHEN {name} IS NULL THEN NULL WHEN {name} > 0 THEN {name} - 1 ELSE {name} END")
         else:
-            select_expressions.append(name)
+            select_expressions.append(_legacy_result_int_sql(table_name, name) or name)
     old_name = f"{table_name}__zero_based_old"
     if _table_exists(active, old_name):
         _execute_sql(active, f"DROP TABLE {old_name}")

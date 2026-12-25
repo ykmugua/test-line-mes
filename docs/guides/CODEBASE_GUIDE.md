@@ -253,6 +253,8 @@ POST /api/v1/test-results
      -> 刷新报告查询、KPI 和统计；不修改监控工位/条码槽位
 ```
 
+`result`、`isfinalreport`、明细 `TestResult` 在上传协议、数据库和查询 API 中统一为 `INTEGER` `1/0`；页面显示仍格式化为原有文字，CSV 模板通过 `bool:` 转换显示。详见 [ADR-0030](../adr/0030-test-result-integer-encoding.md)。
+
 ### 8.2 工位监控与测试生命周期
 
 ```text
@@ -274,6 +276,8 @@ POST /api/device/test-end
 ```
 
 `/api/v1/test-results` 不参与上述监控状态更新；测试报告、测试履历、工序流转、KPI 和统计仍由它驱动，并累计治具测试单元使用次数。设备、工位、治具、测试单元禁用或达到使用次数上限只在进站校验拦截。工艺与资源列表不修改这些运行时规则，只做汇总展示：父级总开关关闭或全部子项关闭时显示停用，治具最高使用率取有限上限单元中 `usage_count / max_usage_count` 最大者，全部不限时取使用次数最高者。
+
+设备端 JSON 接口（程序文件下载除外）统一返回 `{success, code, message, data}` 业务信封，公共构造在 `src/py_server/api/device_response.py`；业务失败 HTTP 200 + `success=false`，参数格式错误 HTTP 422，内部异常 HTTP 500 + `code="500"`。`/api/ui/*` 页面接口不适用该约定。详见 [ADR-0029](../adr/0029-device-api-uniform-response-envelope.md)。
 
 ### 8.3 手动入站
 

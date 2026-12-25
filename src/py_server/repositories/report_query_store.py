@@ -6,7 +6,7 @@ import json
 from typing import Any, Iterator
 
 from .. import config, engine as eg
-from ..constants import BOARD_LOCK, BOARD_NORMAL, MISSING_VALUE, RESULT_FAIL, RESULT_PASS, TRUE_TEXT
+from ..constants import BOARD_LOCK, BOARD_NORMAL, MISSING_VALUE
 from ..quick_search import filter_rows as _quick_filter
 from . import master_data_repo, report_details_store
 
@@ -52,8 +52,12 @@ def _record_to_row(record: dict[str, Any]) -> dict[str, Any]:
         "program_version": record.get("program_version") or "",
         "test_execute_time": record.get("test_execute_time") or "",
         "test_long_time": record.get("test_long_time") or 0,
-        "result": record.get("result") or "",
-        "is_final_report": str(record.get("is_final_report") or "false").lower(),
+        "result": int(record["result"]) if record.get("result") is not None else 0,
+        "is_final_report": (
+            int(record["is_final_report"])
+            if record.get("is_final_report") is not None
+            else 0
+        ),
         "fail_count": int(record.get("fail_count") or 0),
         "fail_test_steps": failed,
         "create_time": record.get("create_time") or "",
@@ -97,7 +101,7 @@ def list_details(table: str, step_no: str | None = None) -> list[dict]:
         "lower_value": row.get("lower_value") or "",
         "measure_value": row.get("measure_value") or "",
         "measure_unit": row.get("measure_unit") or "",
-        "test_result": str(row.get("test_result") or "false").lower(),
+        "test_result": int(row.get("test_result") or 0),
         "test_begin_time": row.get("test_begin_time") or "",
         "test_end_time": row.get("test_end_time") or "",
     } for row in details]
@@ -150,8 +154,8 @@ def get_report(record_id: int) -> dict | None:
 
 def query_reports(*, component_code: str | None = None, process_code: str | None = None,
                   step_no: str | None = None, barcode: str | None = None,
-                  fixture_code: str | None = None, result: str | None = None,
-                  is_final_report: str | None = None, device_code: str | None = None,
+                  fixture_code: str | None = None, result: int | None = None,
+                  is_final_report: int | None = None, device_code: str | None = None,
                   quick_search: str | None = None, limit: int = 200) -> list[dict]:
     records = report_details_store.list_records(barcode=barcode, devicecode=device_code, result=result, limit=limit)
     rows = [_record_to_row(record) for record in records]
@@ -165,7 +169,7 @@ def query_reports(*, component_code: str | None = None, process_code: str | None
             continue
         if fixture_code and row["fixture_code"] != fixture_code:
             continue
-        if is_final_report and row["is_final_report"].lower() != str(is_final_report).lower():
+        if is_final_report is not None and row["is_final_report"] != int(is_final_report):
             continue
         filtered.append(row)
     filtered.sort(key=lambda row: (row["test_execute_time"], row["test_no"]), reverse=True)

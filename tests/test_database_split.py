@@ -45,6 +45,18 @@ def test_unified_database_has_only_new_tables(isolated):
         detail_columns = {row[1] for row in conn.execute(
             text("PRAGMA table_info(test_record_details)")
         ).fetchall()}
+        record_types = {
+            row[1]: str(row[2] or "").upper()
+            for row in conn.execute(text("PRAGMA table_info(test_records)")).fetchall()
+        }
+        detail_types = {
+            row[1]: str(row[2] or "").upper()
+            for row in conn.execute(text("PRAGMA table_info(test_record_details)")).fetchall()
+        }
+        overview_types = {
+            row[1]: str(row[2] or "").upper()
+            for row in conn.execute(text("PRAGMA table_info(flow_product_overview)")).fetchall()
+        }
     assert tables == EXPECTED_TABLES
     assert "flow_table" not in route_columns
     assert "flow_table" not in lock_columns
@@ -52,6 +64,10 @@ def test_unified_database_has_only_new_tables(isolated):
     assert "component_id" in record_columns
     assert "process_id" in record_columns
     assert "measure_unit" in detail_columns
+    assert record_types["result"] == "INTEGER"
+    assert record_types["is_final_report"] == "INTEGER"
+    assert detail_types["test_result"] == "INTEGER"
+    assert overview_types["last_test_result"] == "INTEGER"
 
 
 def test_program_version_uses_surrogate_foreign_key_with_business_snapshot(client, bench):

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import pytest
+
 from py_server.repositories import report_details_store, station_repo
 
 
 def _payload(*, barcode="SN-V1-001", result="FAIL", step="S1", item="温度", testexecutetime="2025/4/22 13:55:35.123"):
+    passed = result == "PASS"
     return {
         "barcode": barcode,
         "componentcode": "P-1001",
@@ -17,8 +20,8 @@ def _payload(*, barcode="SN-V1-001", result="FAIL", step="S1", item="温度", te
         "programversion": "v1.2.0",
         "testexecutetime": testexecutetime,
         "testlongtime": "00:00:06.300",
-        "result": result,
-        "isfinalreport": "true",
+        "result": 1 if passed else 0,
+        "isfinalreport": 1,
         "details": [
             {
                 "TestItem": item,
@@ -27,7 +30,7 @@ def _payload(*, barcode="SN-V1-001", result="FAIL", step="S1", item="温度", te
                 "UpperValue": "1.20",
                 "LowerValue": "0.90",
                 "MeasureValue": "1.22" if result == "FAIL" else "1.12",
-                "TestResult": "false" if result == "FAIL" else "true",
+                "TestResult": 1 if passed else 0,
                 "TestBeginTime": "13:55:35.123",
                 "TestEndTime": "13:55:41.423",
             }
@@ -102,10 +105,10 @@ def test_v1_upload_master_detail_history(client, seeded_master):
     assert report["componentcode"] == "P-1001"
     assert report["testexecutetime"] == "2025/4/22 13:55:35.123"
     assert report["barcode"] == "SN-V1-001"
-    assert report["result"] == "FAIL"
+    assert report["result"] == 0
     assert len(report["details"]) == 1
     assert report["details"][0]["LowerValue"] == "0.90"
-    assert report["details"][0]["TestResult"] == "false"
+    assert report["details"][0]["TestResult"] == 0
 
 
 def test_v1_upload_writes_overview(client, seeded_master):
@@ -114,7 +117,7 @@ def test_v1_upload_writes_overview(client, seeded_master):
     overview = report_details_store.list_reports("SN-V1-001")
     assert overview
     row = overview[0]
-    assert row["IsFinalReport"] == "true"
+    assert row["IsFinalReport"] == 1
     assert row["FailCount"] == 1
     assert row["FailTestSteps"] == '["S1"]'
     assert len(row["details"]) == 1
@@ -148,7 +151,7 @@ def test_v1_upload_not_blocked_by_disabled_device_station_fixture_and_testunit(c
 
 def test_v1_upload_increments_fixture_testunit_usage_once(client, seeded_master):
     first = _payload(result="FAIL")
-    first["isfinalreport"] = "false"
+    first["isfinalreport"] = 0
     first_response = client.post("/api/v1/test-results", json=first)
     assert first_response.status_code == 200, first_response.text
     assert first_response.json()["success"] is True
@@ -158,8 +161,8 @@ def test_v1_upload_increments_fixture_testunit_usage_once(client, seeded_master)
     assert duplicate_response.json()["success"] is False
 
     second = _payload(result="PASS", testexecutetime="2025/4/22 13:55:36.123")
-    second["isfinalreport"] = "false"
-    second["details"][0]["TestResult"] = "true"
+    second["isfinalreport"] = 0
+    second["details"][0]["TestResult"] = 1
     second_response = client.post("/api/v1/test-results", json=second)
     assert second_response.status_code == 200, second_response.text
     assert second_response.json()["success"] is True
@@ -171,3 +174,45 @@ def test_v1_upload_increments_fixture_testunit_usage_once(client, seeded_master)
     assert unit1["usage_count"] == 2
     assert unit1["max_usage_count"] is None
     assert unit2["usage_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "target,legacy_value",
+    [
+        ("result", "PASS"),
+        ("isfinalreport", "true"),
+        ("detail", "true"),
+    ],
+)
+def test_v1_upload_rejects_legacy_text_result_values(client, seeded_master, target, legacy_value):
+    payload = _payload()
+    if target == "detail":
+        payload["details"][0]["TestResult"] = legacy_value
+    else:
+        payload[target] = legacy_value
+
+    response = client.post("/api/v1/test-results", json=payload)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "target,value",
+    [
+        ("result", 2),
+        ("isfinalreport", 2),
+        ("detail", 2),
+    ],
+)
+def test_v1_upload_rejects_out_of_range_integer_result_values(client, seeded_master, target, value):
+    payload = _payload()
+    if target == "detail":
+        payload["details"][0]["TestResult"] = value
+    else:
+        payload[target] = value
+
+    response = client.post("/api/v1/test-results", json=payload)
+
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+    assert response.json()["code"] == "400"

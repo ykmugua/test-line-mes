@@ -9,7 +9,7 @@
   "programversion": "v0.0.0.1",
   "testexecutetime": "2025/4/22 13:55:35.123",
   "testlongtime": "00:00:06.300",
-  "result": "FAIL",
+  "result": 0,
   "details": [
     {
       "TestItem": "测试温度",
@@ -19,7 +19,7 @@
       "LowerValue": "0.90",
       "MeasureValue": "1.12",
       "MeasureUnit": "℃",
-      "TestResult": "true",
+      "TestResult": 1,
       "TestBeginTime": "13:55:35.123",
       "TestEndTime": "13:55:37.123"
     },
@@ -31,10 +31,10 @@
       "LowerValue": "0.90",
       "MeasureValue": "1.22",
       "MeasureUnit": "℃",
-      "TestResult": "false",
+      "TestResult": 0,
       "TestBeginTime": "13:55:38.423",
       "TestEndTime": "13:55:41.423"
     }
   ],
-  "isfinalreport": "true"
+  "isfinalreport": 1
 }

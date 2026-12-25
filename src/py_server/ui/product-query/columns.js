@@ -5,6 +5,21 @@ function displayOrdinal(value) {
   return Number.isFinite(number) ? number + 1 : value;
 }
 
+function isTruthyFlag(value) {
+  return value === 1 || value === "1" || value === true || String(value).toLowerCase() === "true";
+}
+
+export function formatResult(value) {
+  if (value === null || value === undefined || value === "") return "";
+  if (isTruthyFlag(value) || String(value).toLowerCase() === "pass") return "PASS";
+  if (value === 0 || value === "0" || value === false || String(value).toLowerCase() === "fail") return "FAIL";
+  return String(value);
+}
+
+export function formatFinalReport(value) {
+  return isTruthyFlag(value) ? "是" : "否";
+}
+
 export const FLOW_COLUMNS = [
   { key: "barcode", label: "工件条码" },
   { key: "component_code", label: "产品型号" },
@@ -51,8 +66,8 @@ export const REPORT_COLUMNS = [
   { key: "program_version", label: "版本" },
   { key: "test_execute_time", label: "测试时间" },
   { key: "test_long_time", label: "耗时" },
-  { key: "result", label: "结果" },
-  { key: "is_final_report", label: "最终报告", format: (value) => String(value || "").toLowerCase() === "true" ? "是" : "否" },
+  { key: "result", label: "结果", format: formatResult },
+  { key: "is_final_report", label: "最终报告", format: formatFinalReport },
   { key: "fail_count", label: "失败数" },
   { key: "fail_test_steps", label: "失败步骤", value: failSteps },
   { key: "create_time", label: "创建时间" },
@@ -67,7 +82,7 @@ export const REPORT_DETAIL_COLUMNS = [
   { key: "lower_value", label: "下限" },
   { key: "measure_value", label: "测量值" },
   { key: "measure_unit", label: "单位" },
-  { key: "test_result", label: "判定", format: (value) => String(value || "").toLowerCase() === "true" ? "PASS" : String(value || "").toLowerCase() === "false" ? "FAIL" : String(value || "") },
+  { key: "test_result", label: "判定", format: formatResult },
   { key: "test_begin_time", label: "开始时间" },
   { key: "test_end_time", label: "结束时间" },
 ];

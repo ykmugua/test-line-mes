@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from ....services import operations as services
+from ...device_response import DeviceEnvelope, fail, internal_error, ok
 from ...websocket.dashboard import dashboard_events
 from ....application.upload_test_result_v1 import (
     UploadConflictError,
@@ -15,38 +18,38 @@ from ....application.upload_test_result_v1 import (
 from ...schemas_v1 import TestResultUploadIn
 
 router = APIRouter(tags=["test_result"])
-
-
-def _envelope(success: bool, message: str, code: str) -> dict:
-    """返回设备端统一简化信封。"""
-    return {"success": success, "code": code, "message": message, "data": None}
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
 # V1.3：整单测试结果上传（机台主接口）
 # ---------------------------------------------------------------------------
-@router.post("/api/v1/test-results")
+@router.post("/api/v1/test-results", response_model=DeviceEnvelope)
 async def post_test_results_v1(
     payload: TestResultUploadIn,
 ):
     """整单测试结果上报；按协议返回 {success,code,message,data} 信封。"""
     try:
         body = payload.model_dump()
-        data = upload_execute(
+        upload_execute(
             payload=body,
             headers={},
             report_one=services.report_test_result,
         )
     except UploadValidationError as exc:
         reason = str(exc) or "测试报告上传失败"
-        return JSONResponse(status_code=200, content=_envelope(False, f"测试报告上传失败：{reason}", "400"))
+        return JSONResponse(
+            status_code=200,
+            content=fail("400", f"测试报告上传失败：{reason}"),
+        )
     except UploadConflictError:
-        return JSONResponse(status_code=200, content=_envelope(False, "测试报告上传失败", "400"))
-    except Exception:
-        import logging
-
-        logging.getLogger(__name__).exception("test result upload failed")
-        return JSONResponse(status_code=200, content=_envelope(False, "测试报告上传失败", "400"))
+        return JSONResponse(status_code=200, content=fail("400", "测试报告上传失败"))
+    except Exception as exc:
+        logger.exception("test result upload failed")
+        return JSONResponse(
+            status_code=500,
+            content=internal_error("测试报告上传失败", exc),
+        )
 
     dashboard_events.notify("statistics")
-    return _envelope(True, "测试报告上传成功", "200")
+    return ok(None, "测试报告上传成功")

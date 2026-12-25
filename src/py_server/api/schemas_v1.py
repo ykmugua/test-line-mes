@@ -1,8 +1,8 @@
-"""MES 测试结果上传接口 V1.4 的请求/响应模型（字符串原样接收）。"""
+"""MES 测试结果上传接口 V1.4 的请求/响应模型。"""
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from .. import constants
 
@@ -19,7 +19,7 @@ class TestDetailIn(BaseModel):
     LowerValue: str = Field(alias="LowerValue")
     MeasureValue: str = Field(alias="MeasureValue")
     MeasureUnit: str = Field(default=constants.MISSING_VALUE, alias="MeasureUnit")
-    TestResult: str = Field(alias="TestResult")
+    TestResult: StrictInt = Field(alias="TestResult")
     TestBeginTime: str = Field(alias="TestBeginTime")
     TestEndTime: str = Field(alias="TestEndTime")
 
@@ -39,9 +39,9 @@ class TestResultUploadIn(BaseModel):
     programversion: str = Field(min_length=1)
     testexecutetime: str = Field(min_length=1)
     testlongtime: str = Field(min_length=1)
-    result: str = Field(min_length=1)
+    result: StrictInt
     details: list[TestDetailIn] = Field(min_length=1)
-    isfinalreport: str = Field(min_length=1)
+    isfinalreport: StrictInt
 
 
 class ApiEnvelope(BaseModel):

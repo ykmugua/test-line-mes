@@ -182,6 +182,7 @@ Swagger 文档见 `/docs`。常用接口：
 | GET | `/api/program` | 拉取程序元数据与下载地址 |
 | GET | `/programs/{filename}` | 下载程序压缩包 |
 | POST | `/api/program/status` | 上报程序版本/manifestHash/自检结果 |
+| GET | `/api/fixture/code` | 按治具识别编号查询治具码与完整治具信息 |
 | POST | `/api/v1/test-results` | V1.4 整单测试上报（机台主接口） |
 | GET | `/api/ui/interlock-check` | 工件放行判定 |
 | POST | `/api/workpiece/check-in` | 设备进站资格校验（按设备、工位、治具、治具测试单元校验，禁用状态在此拦截） |
@@ -206,11 +207,13 @@ Swagger 文档见 `/docs`。常用接口：
 | POST | `/api/ui/workbench/workpiece-release` | 单个工件释放（解绑） |
 | POST | `/api/ui/workbench/tray-unbind` | 载具解绑 |
 
-设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、工位心跳、进站校验、测试开始、测试结束、V1.4 报告上传、变量读写。UI 接口不提供给设备端使用。
+设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、治具码查询、工位心跳、进站校验、测试开始、测试结束、V1.4 报告上传、变量读写。UI 接口不提供给设备端使用。
 
-V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
+除程序文件下载外，所有设备端 JSON 接口统一返回 `{success, code, message, data}` 业务信封；业务失败使用 HTTP 200 + `success=false`，请求参数格式错误返回 HTTP 422，MES 内部异常返回 HTTP 500 + `code="500"`。`/api/ui/*` 页面接口不适用该约定。详见 [ADR-0029](docs/adr/0029-device-api-uniform-response-envelope.md)。
 
-上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照；每次成功写入新报告时，还会对报告对应的治具测试单元增加 1 次使用次数（PASS/FAIL 均计入，重复幂等上传不计）。只有最终报告（`isfinalreport=true`）才推进工序。
+V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。`result`、`isfinalreport`、明细 `TestResult` 只接受 JSON 整数 `1/0`：`result` 1=PASS、0=FAIL，`isfinalreport` 1=最终报告、0=非最终报告，`TestResult` 1=通过、0=失败；旧字符串返回校验失败。
+
+上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照；每次成功写入新报告时，还会对报告对应的治具测试单元增加 1 次使用次数（`result=1/0` 均计入，重复幂等上传不计）。只有最终报告（`isfinalreport=1`）才推进工序。
 
 ---
 
@@ -235,6 +238,7 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 - 设备、工位、治具、治具测试单元的禁用状态以及测试单元达到使用次数上限的派生状态只在 `/api/workpiece/check-in` 拦截；`test-start`、`test-end` 和 `/api/v1/test-results` 不做这些拦截。看板“监控设置”可配置离线阈值和空闲阈值。
 - `/api/v1/test-results` 只负责完整报告、测试履历、工序流转、锁定、KPI 和统计，不修改看板工位状态与条码槽位状态。
 - 当前产线占用以 `flow_active_components` 为准，历史流转以 `flow_product_route_logs` 为准，测试报告始终在 `test_records`。
+- `test_records.result` / `is_final_report`、`test_record_details.test_result`、`flow_product_overview.last_test_result` 统一存储为 `INTEGER` `1/0`；上传协议和查询 API 也使用 `1/0`，只有页面显示保持原文字，CSV 由模板 `bool:` 把 `1/0` 格式化为文字（详见 ADR-0030）。
 
 ---
 

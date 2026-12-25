@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 
 from .. import engine
-from ..constants import RESULT_FAIL, RESULT_PASS
+from ..constants import DETAIL_RESULT_FAIL, TEST_RESULT_FAIL, TEST_RESULT_PASS
 from .base import Conn, rows_to_dicts, with_read_conn
 
 
@@ -45,13 +45,13 @@ def snapshot(conn: Conn | None = None, *, start: str, end: str, device: str | No
     untrusted = []
     totals = {
         "total": len(records),
-        "pass_count": sum(1 for r in records if r.get("result") == RESULT_PASS),
-        "fail_count": sum(1 for r in records if r.get("result") == RESULT_FAIL),
+        "pass_count": sum(1 for r in records if r.get("result") == TEST_RESULT_PASS),
+        "fail_count": sum(1 for r in records if r.get("result") == TEST_RESULT_FAIL),
     }
     trusted_summary = {
         "total": len(trusted_records),
-        "pass_count": sum(1 for r in trusted_records if r.get("result") == RESULT_PASS),
-        "fail_count": sum(1 for r in trusted_records if r.get("result") == RESULT_FAIL),
+        "pass_count": sum(1 for r in trusted_records if r.get("result") == TEST_RESULT_PASS),
+        "fail_count": sum(1 for r in trusted_records if r.get("result") == TEST_RESULT_FAIL),
     }
     by_device: dict[str, dict] = {}
     fail_by_item: dict[str, int] = {}
@@ -60,16 +60,16 @@ def snapshot(conn: Conn | None = None, *, start: str, end: str, device: str | No
         station = str(record.get("device_code") or "")
         bucket = by_device.setdefault(station, {"device_id": station, "total": 0, "pass_count": 0, "fail_count": 0})
         bucket["total"] += 1
-        if record.get("result") == RESULT_PASS:
+        if record.get("result") == TEST_RESULT_PASS:
             bucket["pass_count"] += 1
-        elif record.get("result") == RESULT_FAIL:
+        elif record.get("result") == TEST_RESULT_FAIL:
             bucket["fail_count"] += 1
     for record in records:
-        if record.get("result") == RESULT_FAIL:
+        if record.get("result") == TEST_RESULT_FAIL:
             station = str(record.get("device_code") or "")
             fail_by_device[station] = fail_by_device.get(station, 0) + 1
             for detail in _details(int(record["id"]), conn):
-                if str(detail.get("test_result") or "").lower() in {"false", "0"}:
+                if detail.get("test_result") == DETAIL_RESULT_FAIL:
                     label = str(detail.get("test_item") or "")
                     fail_by_item[label] = fail_by_item.get(label, 0) + 1
     return {

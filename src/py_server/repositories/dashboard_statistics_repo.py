@@ -6,10 +6,10 @@ import json
 from datetime import date, datetime, timedelta
 from typing import Iterable
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from .. import config, db, engine
-from ..constants import INTERNAL_FLOW_STEP_NOS, RESULT_PASS
+from ..constants import FINAL_REPORT_TRUE, INTERNAL_FLOW_STEP_NOS, TEST_RESULT_PASS
 from .base import Conn, rows_to_dicts, with_read_conn
 
 
@@ -20,7 +20,7 @@ def _final_records(conn: Conn) -> list[dict]:
     rows = rows_to_dicts(
         conn.execute(
             select(engine.test_records).where(
-                func.lower(engine.test_records.c.is_final_report) == "true"
+                engine.test_records.c.is_final_report == FINAL_REPORT_TRUE
             )
         ).fetchall()
     )
@@ -67,7 +67,7 @@ def _latest_per_barcode(records: Iterable[dict]) -> list[dict]:
 def _metrics(records: Iterable[dict]) -> dict:
     rows = list(records)
     production = len(rows)
-    pass_count = sum(1 for row in rows if str(row.get("result") or "") == RESULT_PASS)
+    pass_count = sum(1 for row in rows if row.get("result") == TEST_RESULT_PASS)
     return {
         "production": production,
         "pass_count": pass_count,
@@ -201,7 +201,7 @@ def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, str, int],
     result: dict[tuple[str, str, int], dict] = {}
     for station_key, rows in by_station.items():
         total = len(rows)
-        pass_rows = [row for row in rows if str(row.get("result") or "") == RESULT_PASS]
+        pass_rows = [row for row in rows if row.get("result") == TEST_RESULT_PASS]
         by_barcode: dict[str, int] = {}
         for row in pass_rows:
             barcode = str(row.get("barcode") or "")
@@ -331,7 +331,7 @@ def statistics_snapshot(
     failure_counts: dict[str, int] = {}
     failure_records = []
     for row in daily_records:
-        if str(row.get("result") or "") != RESULT_PASS:
+        if row.get("result") != TEST_RESULT_PASS:
             steps = _fail_steps(row) or ["未记录失败步骤"]
             for step in steps:
                 failure_counts[step] = failure_counts.get(step, 0) + 1
@@ -365,7 +365,7 @@ def statistics_snapshot(
     failure_by_device = [
         {"device_code": code, **metrics}
         for code, metrics in _group_metrics(
-            (row for row in daily_records if str(row.get("result") or "") != RESULT_PASS),
+            (row for row in daily_records if row.get("result") != TEST_RESULT_PASS),
             lambda row: str(row.get("device_code") or ""),
         ).items()
     ]

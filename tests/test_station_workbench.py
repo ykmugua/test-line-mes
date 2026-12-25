@@ -46,8 +46,8 @@ def _v1_result_payload(
         "programversion": "v1.2.0",
         "testexecutetime": "2026/11/21 16:20:00.000",
         "testlongtime": "00:00:01.000",
-        "result": result,
-        "isfinalreport": "true" if is_final else "false",
+        "result": 1 if result == "PASS" else 0,
+        "isfinalreport": 1 if is_final else 0,
         "details": [
             {
                 "TestItem": "终态自动解绑测试",
@@ -56,7 +56,7 @@ def _v1_result_payload(
                 "UpperValue": "1.10",
                 "LowerValue": "0.90",
                 "MeasureValue": "1.00",
-                "TestResult": "true" if result == "PASS" else "false",
+                "TestResult": 1 if result == "PASS" else 0,
                 "TestBeginTime": "16:20:00.000",
                 "TestEndTime": "16:20:01.000",
             }

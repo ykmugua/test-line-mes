@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from sqlalchemy import create_engine, text
 
 from py_server import engine as eg
@@ -232,7 +234,7 @@ def test_test_record_migration_rebuilds_unit_no_and_station_order():
     assert columns == _model_columns(eg.test_records)
     assert int(row[0]) == 3
     assert int(row[1]) == 2
-    assert row[2] == "PASS"
+    assert row[2] == 1
 
 
 def test_test_record_migration_adds_missing_station_as_null():
@@ -523,7 +525,7 @@ def test_zero_based_numbering_migration_shifts_legacy_ordinals_once(isolated):
             workpiece_id=1, current_device_id=1, tray_id=1, traycode="T-ZERO", tray_slot=1
         ))
         conn.execute(insert(eg.test_records).values(
-            test_no="TR-ZERO", workpiece_id=1, barcode="W-ZERO", result="PASS",
+            test_no="TR-ZERO", workpiece_id=1, barcode="W-ZERO", result=1,
             station_no=1, fixture_unit_no=2
         ))
         conn.execute(insert(eg.flow_product_route_logs).values(
@@ -574,3 +576,102 @@ def test_zero_based_numbering_migration_shifts_legacy_ordinals_once(isolated):
         indexes = conn.execute(text("PRAGMA index_list(flow_active_components)")).fetchall()
         assert any(str(row[1]) == "uq_active_tray_slot" for row in indexes)
         assert conn.execute(text("PRAGMA foreign_key_check")).fetchall() == []
+
+
+def test_test_result_columns_migrate_text_to_integer():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text("""
+            CREATE TABLE test_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                test_no TEXT NOT NULL,
+                workpiece_id INTEGER NOT NULL,
+                barcode TEXT NOT NULL,
+                result TEXT NOT NULL,
+                is_final_report TEXT NOT NULL DEFAULT 'false',
+                create_time TEXT NOT NULL DEFAULT ''
+            )
+        """))
+        raw.execute(text("""
+            CREATE TABLE test_record_details (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                record_id INTEGER NOT NULL,
+                test_result TEXT NOT NULL
+            )
+        """))
+        raw.execute(text("""
+            CREATE TABLE flow_product_overview (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workpiece_id INTEGER NOT NULL,
+                process_id INTEGER NOT NULL,
+                process_code TEXT NOT NULL,
+                flow_status TEXT NOT NULL DEFAULT 'NOT_ENTERED',
+                last_test_result TEXT,
+                updated_at TEXT NOT NULL DEFAULT ''
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO test_records (test_no, workpiece_id, barcode, result, is_final_report)
+            VALUES ('T-PASS', 1, 'W1', 'PASS', 'true'),
+                   ('T-FAIL', 2, 'W2', 'FAIL', 'false')
+        """))
+        raw.execute(text("""
+            INSERT INTO test_record_details (record_id, test_result)
+            VALUES (1, 'true'), (2, 'false')
+        """))
+        raw.execute(text("""
+            INSERT INTO flow_product_overview (workpiece_id, process_id, process_code, last_test_result)
+            VALUES (1, 1, 'P1', 'PASS'), (2, 1, 'P1', NULL)
+        """))
+        changed = schema_migration_repo.ensure_test_result_integer_fields(conn=Conn(raw))
+        records = raw.execute(text(
+            "SELECT result, is_final_report FROM test_records ORDER BY id"
+        )).fetchall()
+        details = raw.execute(text(
+            "SELECT test_result FROM test_record_details ORDER BY id"
+        )).fetchall()
+        overviews = raw.execute(text(
+            "SELECT last_test_result FROM flow_product_overview ORDER BY id"
+        )).fetchall()
+        record_types = {
+            row[1]: str(row[2] or "").upper()
+            for row in raw.execute(text("PRAGMA table_info(test_records)")).fetchall()
+        }
+        detail_types = {
+            row[1]: str(row[2] or "").upper()
+            for row in raw.execute(text("PRAGMA table_info(test_record_details)")).fetchall()
+        }
+        overview_types = {
+            row[1]: str(row[2] or "").upper()
+            for row in raw.execute(text("PRAGMA table_info(flow_product_overview)")).fetchall()
+        }
+    assert changed is True
+    assert [(row[0], row[1]) for row in records] == [(1, 1), (0, 0)]
+    assert [row[0] for row in details] == [1, 0]
+    assert [row[0] for row in overviews] == [1, None]
+    assert record_types["result"] == "INTEGER"
+    assert record_types["is_final_report"] == "INTEGER"
+    assert detail_types["test_result"] == "INTEGER"
+    assert overview_types["last_test_result"] == "INTEGER"
+
+
+def test_test_result_integer_migration_rejects_unknown_legacy_values():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    with engine.begin() as raw:
+        raw.execute(text("""
+            CREATE TABLE test_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                test_no TEXT NOT NULL,
+                workpiece_id INTEGER NOT NULL,
+                barcode TEXT NOT NULL,
+                result TEXT NOT NULL,
+                is_final_report TEXT NOT NULL DEFAULT 'false',
+                create_time TEXT NOT NULL DEFAULT ''
+            )
+        """))
+        raw.execute(text("""
+            INSERT INTO test_records (test_no, workpiece_id, barcode, result)
+            VALUES ('T-BAD', 1, 'W-BAD', 'UNKNOWN')
+        """))
+        with pytest.raises(Exception):
+            schema_migration_repo.ensure_test_result_integer_fields(conn=Conn(raw))

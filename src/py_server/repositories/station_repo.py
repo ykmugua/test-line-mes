@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 
 from .. import config, db, engine
-from ..constants import STATUS_FAIL_TEXT, STATUS_PASS_TEXT
+from ..constants import DETAIL_RESULT_FAIL, STATUS_FAIL_TEXT, STATUS_PASS_TEXT, TEST_RESULT_FAIL, TEST_RESULT_PASS
 from .base import Conn, with_read_conn
 
 
@@ -47,20 +47,20 @@ def get_by_device(device_id: str, station_no: int | None = None, conn: Conn | No
             first_seen[barcode] = min(first_seen.get(barcode, int(record["id"])), int(record["id"]))
         retest_pass = sum(
             1 for r in records
-            if r.get("result") == "PASS" and first_seen.get(str(r.get("barcode") or ""), 0) != int(r["id"])
+            if r.get("result") == TEST_RESULT_PASS and first_seen.get(str(r.get("barcode") or ""), 0) != int(r["id"])
         )
-        passed = sum(1 for r in records if r.get("result") == "PASS")
+        passed = sum(1 for r in records if r.get("result") == TEST_RESULT_PASS)
         executed = db.parse_ts(latest.get("test_execute_time"))
         return {
             "device_id": device_id,
             "station_no": int(station_no) if station_no is not None else latest.get("station_no"),
             "name": device_id,
-            "status": STATUS_FAIL_TEXT if latest.get("result") == "FAIL" else STATUS_PASS_TEXT,
+            "status": STATUS_FAIL_TEXT if latest.get("result") == TEST_RESULT_FAIL else STATUS_PASS_TEXT,
             "barcode": latest.get("barcode") or "无条码",
             "total": len(records),
             "first_pass": max(0, passed - retest_pass),
             "retest_pass": retest_pass,
-            "fail": sum(1 for r in records if r.get("result") == "FAIL"),
+            "fail": sum(1 for r in records if r.get("result") == TEST_RESULT_FAIL),
             "status_since": int(executed.timestamp()) if executed else 0,
             "test_duration": _duration_seconds(latest.get("test_long_time")),
         }
@@ -107,7 +107,7 @@ def latest_results_by_barcode(
             if not barcode or barcode in result:
                 continue
             result[barcode] = {
-                "result": str(row[1] or "").upper(),
+                "result": int(row[1]) if row[1] is not None else None,
                 "test_execute_time": str(row[2] or ""),
                 "fixture_unit_no": int(row[3]) if row[3] is not None else None,
             }
@@ -153,7 +153,7 @@ def list_fail_details(
             .join(engine.test_record_details, engine.test_records.c.id == engine.test_record_details.c.record_id)
             .where(
                 engine.test_records.c.device_code == device_id,
-                engine.test_record_details.c.test_result == "false",
+                engine.test_record_details.c.test_result == DETAIL_RESULT_FAIL,
             )
         )
         if station_no is not None:

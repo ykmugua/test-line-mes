@@ -67,11 +67,19 @@ function canEditVariables() {
 }
 
 function unwrap(payload) {
-  if (payload && typeof payload === "object" && "code" in payload) {
-    if (Number(payload.code) !== 0) {
-      throw new Error(payload.msg || `请求失败（code ${payload.code}）`);
+  if (payload && typeof payload === "object") {
+    if ("success" in payload) {
+      if (!payload.success) {
+        throw new Error(payload.message || `请求失败（code ${payload.code}）`);
+      }
+      return payload.data;
     }
-    return payload.data;
+    if ("code" in payload) {
+      if (Number(payload.code) !== 0) {
+        throw new Error(payload.msg || payload.message || `请求失败（code ${payload.code}）`);
+      }
+      return payload.data;
+    }
   }
   return payload;
 }

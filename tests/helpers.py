@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 from py_server import db
-from py_server.constants import DETAIL_RESULT_FAIL, DETAIL_RESULT_PASS
+from py_server.constants import (
+    DETAIL_RESULT_FAIL,
+    DETAIL_RESULT_PASS,
+    FINAL_REPORT_FALSE,
+    FINAL_REPORT_TRUE,
+    TEST_RESULT_FAIL,
+    TEST_RESULT_PASS,
+)
 
 SHA_A = "a" * 64
 SHA_B = "b" * 64
@@ -70,8 +77,8 @@ def push_result(
         "programversion": "v1.2.0",
         "testexecutetime": _to_protocol_time(submitted_at),
         "testlongtime": "00:00:01.000",
-        "result": result,
-        "isfinalreport": "true" if is_final_report else "false",
+        "result": TEST_RESULT_PASS if passed else TEST_RESULT_FAIL,
+        "isfinalreport": FINAL_REPORT_TRUE if is_final_report else FINAL_REPORT_FALSE,
         "details": [
             {
                 "TestItem": test_item,

@@ -91,9 +91,11 @@ def report_test_result(
     workpiece = _clean_text(workpiece, "工件码", max_len=128)
     device_id = _clean_text(device_id, "设备 ID")
     test_item = _clean_text(test_item, "测试项", max_len=128)
-    result = (result or "").strip().upper()
-    if result not in (constants.RESULT_PASS, constants.RESULT_FAIL):
-        raise ValidationError("判定结果只能是 PASS 或 FAIL")
+    if isinstance(result, bool) or result not in (
+        constants.TEST_RESULT_PASS,
+        constants.TEST_RESULT_FAIL,
+    ):
+        raise ValidationError("判定结果只能是 1（PASS）或 0（FAIL）")
     measured_text = "" if measured_value is None else str(measured_value)
     server_now = db.utc_now()
     parsed_tested_at = db.parse_ts(tested_at) or server_now

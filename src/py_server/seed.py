@@ -129,7 +129,7 @@ def seed_test_reports() -> None:
             "programname": "TEST-DUT-001", "programversion": "V0.0.2",
             "testexecutetime": "2025/4/22 13:55:35.123",
             "isfinalreport": constants.FINAL_REPORT_FALSE,
-            "result": constants.RESULT_FAIL,
+            "result": constants.TEST_RESULT_FAIL,
             "testlongtime": "00:00:06.300",
             "details": [{
                 "TestItem": "测试温度", "TestStep": "SOC_HW_ID1", "StandardValue": "1.10",
@@ -185,9 +185,9 @@ def seed_test_reports() -> None:
                 d["TestEndTime"] = (t + timedelta(seconds=j + 1)).strftime("%H:%M:%S.") + f"{t.microsecond // 1000:03d}"
                 details.append(d)
             data["details"] = details
-            data["result"] = constants.RESULT_FAIL if any(
+            data["result"] = constants.TEST_RESULT_FAIL if any(
                 d["TestResult"] == constants.DETAIL_RESULT_FAIL for d in details
-            ) else constants.RESULT_PASS
+            ) else constants.TEST_RESULT_PASS
             data["isfinalreport"] = (
                 constants.FINAL_REPORT_TRUE if step_code == "3" else constants.FINAL_REPORT_FALSE
             )
@@ -248,7 +248,11 @@ def seed_test_reports() -> None:
             wp = flow_store.get_or_create_workpiece(conn, report["barcode"], report["componentcode"], report["created_at"])
             flow_store.set_workpiece_status(
                 conn, report["barcode"],
-                status=report["result"],
+                status=(
+                    constants.RESULT_FAIL
+                    if report["result"] == constants.TEST_RESULT_FAIL
+                    else constants.RESULT_PASS
+                ),
                 locked=False,
                 now=report["created_at"],
             )
@@ -257,14 +261,14 @@ def seed_test_reports() -> None:
                 if int(report["step_no"]) < len(STEP_STATIONS)
                 else None
             )
-            is_final = str(report.get("isfinalreport")).lower() == constants.FINAL_REPORT_TRUE
+            is_final = report.get("isfinalreport") == constants.FINAL_REPORT_TRUE
             flow_store.get_or_create_overview(
                 conn,
                 barcode=report["barcode"],
                 process_code="PROC-001",
                 flow_status=(
                     constants.FLOW_STATUS_COMPLETED
-                    if is_final and report["result"] == constants.RESULT_PASS
+                    if is_final and report["result"] == constants.TEST_RESULT_PASS
                     else constants.FLOW_STATUS_IN_PROCESS
                 ),
                 current_step=str(report["step_no"]),
@@ -363,7 +367,7 @@ def _seed_demo_runs() -> None:
     for index in range(1, 25):
         workpiece = f"WP-{index:04d}"
         # 前道 TEST-01：大部分 PASS，少量 FAIL
-        first = constants.RESULT_FAIL if index % 11 == 0 else constants.RESULT_PASS
+        first = constants.TEST_RESULT_FAIL if index % 11 == 0 else constants.TEST_RESULT_PASS
         services.report_test_result(
             workpiece=workpiece,
             device_id="TEST-01",
@@ -374,10 +378,10 @@ def _seed_demo_runs() -> None:
             program_version="v1.2.0",
             program_sha256=None,
         )
-        if first == constants.RESULT_FAIL:
+        if first == constants.TEST_RESULT_FAIL:
             continue
         # 第二道 TEST-02：少量 FAIL
-        second = constants.RESULT_FAIL if index % 7 == 0 else constants.RESULT_PASS
+        second = constants.TEST_RESULT_FAIL if index % 7 == 0 else constants.TEST_RESULT_PASS
         services.report_test_result(
             workpiece=workpiece,
             device_id="TEST-02",
@@ -388,7 +392,7 @@ def _seed_demo_runs() -> None:
             program_version="v1.2.0",
             program_sha256=None,
         )
-        if second == constants.RESULT_FAIL:
+        if second == constants.TEST_RESULT_FAIL:
             continue
         # TEST-03 当前版本漂移：它上报的数据不可信，演示看板“不可信排除”
         if index % 5 == 0:
@@ -397,7 +401,7 @@ def _seed_demo_runs() -> None:
                 device_id="TEST-03",
                 product=demo_product,
                 test_item="耐压",
-                result=constants.RESULT_PASS,
+                result=constants.TEST_RESULT_PASS,
                 measured_value=f"{rng.uniform(1.4, 1.6):.2f}kV",
                 program_version="v1.1.0",
                 program_sha256="0" * 64,
@@ -408,7 +412,7 @@ def _seed_demo_runs() -> None:
         device_id="TEST-01",
         product=demo_product,
         test_item="上电电流",
-        result=constants.RESULT_PASS,
+        result=constants.TEST_RESULT_PASS,
         measured_value="1.021A",
         program_version="v1.2.0",
         program_sha256=None,
@@ -418,7 +422,7 @@ def _seed_demo_runs() -> None:
         device_id="TEST-02",
         product=demo_product,
         test_item="绝缘电阻",
-        result=constants.RESULT_FAIL,
+        result=constants.TEST_RESULT_FAIL,
         measured_value="12.0MΩ",
         program_version="v1.2.0",
     )

@@ -141,8 +141,8 @@ def ui_report_query(
     step_no: str | None = Query(default=None),
     device_code: str | None = Query(default=None),
     fixture_code: str | None = Query(default=None),
-    result: str | None = Query(default=None),
-    is_final_report: str | None = Query(default=None),
+    result: int | None = Query(default=None, ge=0, le=1),
+    is_final_report: int | None = Query(default=None, ge=0, le=1),
     quick_search: str | None = Query(default=None),
     limit: int = Query(default=200),
 ) -> list[dict]:

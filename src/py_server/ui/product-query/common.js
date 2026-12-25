@@ -1,19 +1,12 @@
 /** 产品查询共用的报告总览与明细表渲染。 */
 import { escapeHtml } from "../shared/format.js";
 import { renderDataTable } from "../shared/data-table.js";
-import { REPORT_DETAIL_COLUMNS } from "./columns.js";
+import { REPORT_DETAIL_COLUMNS, formatFinalReport, formatResult } from "./columns.js";
 
 function displayOrdinal(value) {
   if (value === null || value === undefined || value === "") return "-";
   const number = Number(value);
   return Number.isFinite(number) ? number + 1 : String(value);
-}
-
-function normalizedResult(value) {
-  const text = String(value || "");
-  if (text.toLowerCase() === "true") return "PASS";
-  if (text.toLowerCase() === "false") return "FAIL";
-  return text || "-";
 }
 
 export function renderReportOverview(container, report) {
@@ -35,8 +28,8 @@ export function renderReportOverview(container, report) {
     ["程序版本", report.program_version || "-"],
     ["测试时间", report.test_execute_time || "-"],
     ["测试耗时", report.test_long_time || "-"],
-    ["结果", normalizedResult(report.result)],
-    ["最终报告", String(report.is_final_report || "").toLowerCase() === "true" ? "是" : "否"],
+    ["结果", formatResult(report.result) || "-"],
+    ["最终报告", formatFinalReport(report.is_final_report)],
     ["失败数", report.fail_count ?? 0],
     ["失败步骤", Array.isArray(report.fail_test_steps) ? report.fail_test_steps.join("、") : (report.fail_test_steps || "-")],
     ["创建时间", report.create_time || "-"],

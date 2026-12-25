@@ -14,6 +14,7 @@
 | 程序下发 | GET | `/api/program` | 获取程序元数据和下载地址 |
 | 程序下发 | GET | `/programs/{filename}` | 下载程序文件 |
 | 程序状态 | POST | `/api/program/status` | 上报设备当前程序版本、SHA256、自检结果 |
+| 治具查询 | GET | `/api/fixture/code` | 按治具识别编号查询治具码与完整治具信息 |
 | 测试上报 | POST | `/api/v1/test-results` | 上传 V1.4 整单测试报告（不修改看板监控状态） |
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
 | 开放变量 | GET | `/api/open-variables/query` | 按点分路径读取三层开放变量 |
@@ -22,7 +23,7 @@
 | 测试生命周期 | POST | `/api/device/test-start` | 按治具测试单元上报测试开始，槽位显示测试中 |
 | 测试生命周期 | POST | `/api/device/test-end` | 按治具测试单元上报测试结束：1=通过、0=失败、-1=取消 |
 
-所有响应均为 JSON；除程序文件下载外，错误由 FastAPI 标准响应或业务信封返回。
+除程序文件下载外，所有设备端 JSON 接口统一返回业务信封 `{success, code, message, data}`；请求参数格式错误返回 HTTP 422，MES 内部异常返回 HTTP 500（仍为业务信封），业务失败返回 HTTP 200 + `success=false`。程序文件下载成功返回二进制流，失败沿用 HTTP 错误状态。
 
 ---
 
@@ -34,6 +35,41 @@
 - 设备号在测试报告上传和进站校验接口中用 `devicecode` 表达；心跳、测试开始、测试结束接口使用 `device_id`。工位序号统一用 `stationunit`，治具测试单元序号统一用 `fixtureunit`，均不是工件条码 `barcode`。
 - **协议序号从 0 开始**：`stationunit` 取值范围为 `0..station_count-1`，`fixtureunit` 取值范围为 `0..unit_count-1`（无治具时传 `/`）。例如界面上的“工位 1、测试单元 1”对应协议里的 `"stationunit": "0"`、`"fixtureunit": "0"`（心跳/测试开始/结束接口为整数 `0`）；`station_count`、`unit_count` 等数量字段仍从 1 起步。
 - 普通字段空值传 `/`；测试报告上传的 `devicecode`、`barcode`、`result`、`isfinalreport`、`testexecutetime` 等关键字段不允许 `/`。
+
+### 2.1 统一响应信封
+
+除程序文件下载外，所有设备端 JSON 接口统一返回：
+
+```json
+{
+  "success": true,
+  "code": "200",
+  "message": "成功",
+  "data": {}
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `success` | bool | 业务是否成功 |
+| `code` | string | 字符串业务状态码 |
+| `message` | string | 人类可读提示；失败时给出原因 |
+| `data` | 任意 JSON 值或 `null` | 接口数据；具体结构由各接口定义，客户端需容忍未知字段 |
+
+业务状态码：
+
+| code | HTTP 状态 | 含义 |
+| --- | --- | --- |
+| `"200"` | 200 | 业务成功 |
+| `"400"` | 200 | 参数或业务校验失败 |
+| `"404"` | 200 | 业务资源不存在 |
+| `"409"` | 200 | 业务冲突 |
+| `"500"` | 500 | MES 内部异常 |
+
+- 业务失败使用 HTTP 200 + `success=false`，设备只以 `success` 判断业务成败，再按 `code` 和 `message` 处理。
+- 请求体或查询参数格式校验失败由 FastAPI 返回 HTTP 422；MES 内部异常返回 HTTP 500，响应体仍使用统一信封且 `code="500"`。
+- 程序文件下载 `GET /programs/{filename}` 是二进制流接口：成功返回文件流，失败沿用 HTTP 错误状态，不使用业务信封。
+- `/api/ui/*` 是 Web 页面接口，不属于设备端统一响应约定范围。
 
 ---
 
@@ -47,9 +83,14 @@
 
 ```json
 {
-  "status": "ok",
-  "time": "2026/11/27 09:00:00.000",
-  "database": "E:\\personal\\xqk\\test-line-mes\\data\\mes.db"
+  "success": true,
+  "code": "200",
+  "message": "服务在线",
+  "data": {
+    "status": "ok",
+    "time": "2026/11/27 09:00:00.000",
+    "database": "E:\\personal\\xqk\\test-line-mes\\data\\mes.db"
+  }
 }
 ```
 
@@ -70,21 +111,27 @@
 
 ```json
 {
-  "device_id": "TEST-01",
-  "product": "P-1001",
-  "program_version": "v1.2.0",
-  "download_url": "http://192.168.1.50:8000/programs/TEST-01_v1.2.0.zip",
-  "sha256": "压缩包SHA256（仅用于下载完整性校验）",
-  "manifest_hash": "manifestHash（用于判断程序内容是否变化）",
-  "last_pull_at": "2026/11/27 09:00:00.000",
-  "server_time": "2026/11/27 09:00:01.000"
+  "success": true,
+  "code": "200",
+  "message": "查询成功",
+  "data": {
+    "device_id": "TEST-01",
+    "product": "P-1001",
+    "program_version": "v1.2.0",
+    "download_url": "http://192.168.1.50:8000/programs/TEST-01_v1.2.0.zip",
+    "sha256": "压缩包SHA256（仅用于下载完整性校验）",
+    "manifest_hash": "manifestHash（用于判断程序内容是否变化）",
+    "last_pull_at": "2026/11/27 09:00:00.000",
+    "server_time": "2026/11/27 09:00:01.000"
+  }
 }
 ```
 
 主要错误：
 
-- `400`：参数为空，或设备绑定多个产品但未指定 `product`
-- 404：程序主数据或程序版本不存在
+- 参数缺失或格式错误：HTTP 422
+- 业务校验失败：HTTP 200 + `success=false`，`code="400"`，`message` 返回原因
+- 未找到匹配程序时返回 `success=true`、`code="200"`，`data` 中各程序字段为空字符串（兼容空响应）
 
 设备端更新判断：
 
@@ -96,7 +143,7 @@
 
 下载程序压缩包。`filename` 取 `/api/program` 返回的 `download_url` 文件名部分。
 
-响应：二进制文件流，`Content-Disposition` 带原文件名。
+响应：二进制文件流，`Content-Disposition` 带原文件名。该接口不使用业务信封；文件不存在返回 HTTP 404。
 
 主要错误：
 
@@ -133,16 +180,21 @@
 
 ```json
 {
-  "device_id": "TEST-01",
-  "product": "P-1001",
-  "trusted": true,
-  "can_produce": true,
-  "reason": "",
-  "binding_version": "v1.2.0",
-  "binding_manifest_hash": "manifestHash",
-  "reported_version": "v1.2.0",
-  "reported_manifest_hash": "manifestHash",
-  "checked_at": "2026/11/27 09:00:02.000"
+  "success": true,
+  "code": "200",
+  "message": "程序状态上报成功",
+  "data": {
+    "device_id": "TEST-01",
+    "product": "P-1001",
+    "trusted": true,
+    "can_produce": true,
+    "reason": "",
+    "binding_version": "v1.2.0",
+    "binding_manifest_hash": "manifestHash",
+    "reported_version": "v1.2.0",
+    "reported_manifest_hash": "manifestHash",
+    "checked_at": "2026/11/27 09:00:02.000"
+  }
 }
 ```
 
@@ -152,7 +204,7 @@
 
 ### POST `/api/v1/test-results`
 
-上传 V1.4 整单测试报告。接口不使用自定义请求头，只要求标准 `Content-Type: application/json`。此接口写入测试报告、测试履历、工序流转和统计；每次成功写入新报告时，对报告对应的治具测试单元增加 1 次使用次数（PASS/FAIL 均计入，重复幂等上传不计）。此接口不改变看板卡片上的工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；监控状态由 `test-start` / `test-end` 控制。
+上传 V1.4 整单测试报告。接口不使用自定义请求头，只要求标准 `Content-Type: application/json`；`result`、`isfinalreport`、`TestResult` 只接受 JSON 整数 `1/0`；旧字符串、布尔值或 `null` 返回 HTTP 422，超出 `0/1` 范围的整数返回业务失败 `400`。此接口写入测试报告、测试履历、工序流转和统计；每次成功写入新报告时，对报告对应的治具测试单元增加 1 次使用次数（`result=1/0` 均计入，重复幂等上传不计）。此接口不改变看板卡片上的工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；监控状态由 `test-start` / `test-end` 控制。
 
 业务防重键：
 
@@ -176,7 +228,7 @@ barcode + testexecutetime + devicecode + testlongtime
   "programversion": "V0.0.2",
   "testexecutetime": "2025/4/22 13:55:35.123",
   "testlongtime": "00:00:06.300",
-  "result": "FAIL",
+  "result": 0,
   "details": [
     {
       "TestItem": "测试温度",
@@ -186,12 +238,12 @@ barcode + testexecutetime + devicecode + testlongtime
       "LowerValue": "0.90",
       "MeasureValue": "1.12",
       "MeasureUnit": "℃",
-      "TestResult": "true",
+      "TestResult": 1,
       "TestBeginTime": "13:55:35.123",
       "TestEndTime": "13:55:37.123"
     }
   ],
-  "isfinalreport": "false"
+  "isfinalreport": 0
 }
 ```
 
@@ -209,9 +261,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | `programversion` | string | 是 | 程序版本 |
 | `testexecutetime` | string | 是 | 测试开始时间，`yyyy/M/d HH:mm:ss.SSS` |
 | `testlongtime` | string | 是 | 总耗时，`HH:mm:ss.SSS` |
-| `result` | string | 是 | 整单结论，`PASS` / `FAIL` |
+| `result` | integer | 是 | 整单结论：`1=PASS`，`0=FAIL` |
 | `details` | array | 是 | 测试明细，至少 1 条 |
-| `isfinalreport` | string | 是 | 是否最终报告，`true` / `false` |
+| `isfinalreport` | integer | 是 | 是否最终报告：`1=最终报告`，`0=非最终报告` |
 
 明细字段：
 
@@ -224,7 +276,7 @@ barcode + testexecutetime + devicecode + testlongtime
 | `LowerValue` | 下限值，字符串原样 |
 | `MeasureValue` | 实测值，字符串原样 |
 | `MeasureUnit` | 测量单位；无单位传 `/` |
-| `TestResult` | 单项判定，`true` / `false` |
+| `TestResult` | 单项判定，整数：`1=通过`，`0=失败` |
 | `TestBeginTime` | 步骤开始时间 `HH:mm:ss.SSS` |
 | `TestEndTime` | 步骤结束时间 `HH:mm:ss.SSS` |
 
@@ -256,6 +308,7 @@ barcode + testexecutetime + devicecode + testlongtime
 | --- | --- | --- |
 | `"200"` | 成功 | 否 |
 | `"400"` | 参数、业务编号、明细或幂等校验失败，message 返回具体原因 | 否，修正数据后重传 |
+| `"500"` | MES 内部异常，HTTP 500，响应体仍为统一信封 | 可按同一业务防重键重试 |
 
 字段顺序与 `docs/protocols/mesUploadTestDataFormat.json` 保持一致。完整约束见 [MES上传接口文档.md](MES上传接口文档.md)。
 
@@ -333,13 +386,23 @@ barcode + testexecutetime + devicecode + testlongtime
 成功响应：
 
 ```json
-{ "code": 0, "data": "hello" }
+{
+  "success": true,
+  "code": "200",
+  "message": "查询成功",
+  "data": "hello"
+}
 ```
 
 路径不存在：
 
 ```json
-{ "code": 404, "msg": "path \"a.b.xxx\" not found" }
+{
+  "success": false,
+  "code": "404",
+  "message": "path \"a.b.xxx\" not found",
+  "data": null
+}
 ```
 
 ### 7.2 PATCH `/api/open-variables/update`
@@ -360,10 +423,15 @@ barcode + testexecutetime + devicecode + testlongtime
 成功响应返回更新后的完整 JSON：
 
 ```json
-{ "code": 0, "data": { "a": { "b": { "c": "world" } } } }
+{
+  "success": true,
+  "code": "200",
+  "message": "更新成功",
+  "data": { "a": { "b": { "c": "world" } } }
+}
 ```
 
-错误码：`0` 成功，`400` 参数错误，`404` 路径不存在，`500` 内部错误。
+错误码：`200` 成功，`400` 参数错误，`404` 路径不存在，`500` 内部异常；业务错误使用 HTTP 200 + `success=false`，内部异常使用 HTTP 500。
 
 ---
 
@@ -395,13 +463,18 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ```json
 {
-  "device_id": "D100-1",
-  "station_no": 0,
-  "enabled": true,
-  "online": true,
-  "status": "在线",
-  "heartbeat_timeout_seconds": 90,
-  "last_seen_at": "2026/12/18 10:00:00.000"
+  "success": true,
+  "code": "200",
+  "message": "心跳上报成功",
+  "data": {
+    "device_id": "D100-1",
+    "station_no": 0,
+    "enabled": true,
+    "online": true,
+    "status": "在线",
+    "heartbeat_timeout_seconds": 90,
+    "last_seen_at": "2026/12/18 10:00:00.000"
+  }
 }
 ```
 
@@ -409,13 +482,18 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ```json
 {
-  "device_id": "D100-1",
-  "station_no": 0,
-  "enabled": false,
-  "online": false,
-  "status": "禁用",
-  "heartbeat_timeout_seconds": 90,
-  "last_seen_at": "2026/12/18 10:00:00.000"
+  "success": true,
+  "code": "200",
+  "message": "心跳上报成功",
+  "data": {
+    "device_id": "D100-1",
+    "station_no": 0,
+    "enabled": false,
+    "online": false,
+    "status": "禁用",
+    "heartbeat_timeout_seconds": 90,
+    "last_seen_at": "2026/12/18 10:00:00.000"
+  }
 }
 ```
 
@@ -440,13 +518,18 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ```json
 {
-  "device_id": "D100-1",
-  "station_no": 0,
-  "fixture_unit_no": 0,
-  "barcode": "SN001",
-  "status": "测试中",
-  "status_key": "testing",
-  "started_at": "2026/12/18 10:00:00.000"
+  "success": true,
+  "code": "200",
+  "message": "测试开始上报成功",
+  "data": {
+    "device_id": "D100-1",
+    "station_no": 0,
+    "fixture_unit_no": 0,
+    "barcode": "SN001",
+    "status": "测试中",
+    "status_key": "testing",
+    "started_at": "2026/12/18 10:00:00.000"
+  }
 }
 ```
 
@@ -476,6 +559,29 @@ barcode + testexecutetime + devicecode + testlongtime
 
 请求只接受 `device_id / stationunit / fixtureunit / barcode / result`，携带 `ended_at`、`reason` 或其他额外字段返回 HTTP 422。测试结束时间由 MES 收到请求时的服务端业务时间写入，响应可返回该服务端确认时间。测试结束接口只更新监控槽位，不写完整测试报告；完整报告仍通过 `/api/v1/test-results` 上传。
 
+响应示例：
+
+```json
+{
+  "success": true,
+  "code": "200",
+  "message": "测试结束上报成功",
+  "data": {
+    "device_id": "D100-1",
+    "station_no": 0,
+    "fixture_unit_no": 0,
+    "barcode": "SN001",
+    "status_key": "pass",
+    "status": "通过",
+    "result": 1,
+    "started_at": "2026/12/18 10:00:00.000",
+    "ended_at": "2026/12/18 10:01:00.000",
+    "reason": "",
+    "updated_at": "2026/12/18 10:01:00.000"
+  }
+}
+```
+
 ### 8.4 状态计算规则
 
 - 工位状态：`禁用 > 离线 > 在线`。
@@ -486,7 +592,109 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ---
 
-## 9. 推荐调用顺序
+## 9. 治具查询
+
+### GET `/api/fixture/code`
+
+设备通过治具识别编号查询对应治具码及完整治具信息。接口只读，不修改任何业务状态或看板状态。
+
+请求参数：
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `fixture_number` | query | string | 是 | 治具识别编号；去除首尾空格后精确匹配 |
+
+请求示例：
+
+```http
+GET /api/fixture/code?fixture_number=NB-NO-001
+```
+
+成功响应：
+
+```json
+{
+  "success": true,
+  "code": "200",
+  "message": "查询成功",
+  "data": {
+    "fixture_code": "F-ICT-1",
+    "fixture_name": "ICT治具",
+    "fixture_number": "NB-NO-001",
+    "fixture_model": "NB-ICT",
+    "unit_count": 2,
+    "enabled": true,
+    "remark": "",
+    "testunit_states": [
+      {
+        "fixture_unit_no": 0,
+        "enabled": true,
+        "usage_count": 12,
+        "max_usage_count": 100,
+        "usage_limit_reached": false
+      },
+      {
+        "fixture_unit_no": 1,
+        "enabled": true,
+        "usage_count": 0,
+        "max_usage_count": null,
+        "usage_limit_reached": false
+      }
+    ]
+  }
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `fixture_code` | string | 治具码 |
+| `fixture_name` | string | 治具名称 |
+| `fixture_number` | string | 治具识别编号 |
+| `fixture_model` | string（可为 null） | 治具型号 |
+| `unit_count` | int | 测试单元数量，至少为 1 |
+| `enabled` | bool | 治具总开关；停用时仍返回治具信息 |
+| `remark` | string | 备注 |
+| `testunit_states` | array | 每个测试单元的当前状态，按 `fixture_unit_no` 从 0 开始 |
+| `testunit_states[].fixture_unit_no` | int | 测试单元序号（0 基） |
+| `testunit_states[].enabled` | bool | 测试单元启停状态 |
+| `testunit_states[].usage_count` | int | 已使用次数 |
+| `testunit_states[].max_usage_count` | int（可为 null） | 使用次数上限，`null` 表示不限 |
+| `testunit_states[].usage_limit_reached` | bool | 是否已达到使用次数上限 |
+
+未找到响应（业务失败仍使用 HTTP 200）：
+
+```json
+{
+  "success": false,
+  "code": "404",
+  "message": "未找到识别编号对应的治具",
+  "data": null
+}
+```
+
+识别编号命中多个未删除治具：
+
+```json
+{
+  "success": false,
+  "code": "409",
+  "message": "识别编号对应多个治具，请维护唯一识别编号",
+  "data": null
+}
+```
+
+规则：
+
+- 已删除治具按未找到处理，返回 `404`。
+- 已禁用治具仍正常返回、`enabled=false`；设备、治具和测试单元禁用以及达到使用次数上限只在 `/api/workpiece/check-in` 拦截，本接口不拦截。
+- 当前不对 `fixtures.fixture_number` 增加数据库唯一约束；查询命中多个未删除治具时返回业务冲突 `409`。
+- 参数缺失、空字符串或全空白返回 HTTP 422；MES 内部异常返回 HTTP 500 且 `success=false`、`code="500"`。
+
+---
+
+## 10. 推荐调用顺序
 
 ```text
 1. GET  /api/health                    确认服务在线
@@ -494,18 +702,19 @@ barcode + testexecutetime + devicecode + testlongtime
 3. GET  /api/program                   获取程序元数据
 4. GET  /programs/{filename}           下载程序压缩包
 5. POST /api/program/status             上报当前程序版本/manifestHash/自检结果
-6. POST /api/device/test-start          按治具测试单元开始测试
-7. GET  /api/open-variables/query       按路径查询开放变量
-8. PATCH /api/open-variables/update     批量设置/删除开放变量
-9. POST /api/device/test-end            按治具测试单元反馈通过/失败/取消
-10. POST /api/v1/test-results            上传整单完整测试报告
+6. GET  /api/fixture/code              按治具识别编号获取治具码与治具信息
+7. POST /api/device/test-start          按治具测试单元开始测试
+8. GET  /api/open-variables/query       按路径查询开放变量
+9. PATCH /api/open-variables/update     批量设置/删除开放变量
+10. POST /api/device/test-end            按治具测试单元反馈通过/失败/取消
+11. POST /api/v1/test-results            上传整单完整测试报告
 ```
 
 终端测试结果（`LOCK` / `END`）会自动清除当前在制状态；测试报告和流转历史不会被删除。
 
 ---
 
-## 10. 不在设备端范围内的接口
+## 11. 不在设备端范围内的接口
 
 以下接口属于原生 Web 管理页面，设备端不应调用：
 

@@ -89,14 +89,14 @@ def test_template_renders_report_header_details_and_measure_unit(tmp_path):
         "program_version": "v0.0.1",
         "test_execute_time": "2026-12-14 14:30:00",
         "test_long_time": "00:00:06.300",
-        "result": "PASS",
-        "is_final_report": "true",
+        "result": 1,
+        "is_final_report": 1,
     }
     details = [
         {
             "test_item": "测试温度",
             "test_step": "TEMP-1",
-            "test_result": "true",
+            "test_result": 1,
             "standard_value": "1.10",
             "lower_value": "0.90",
             "upper_value": "1.20",
@@ -108,7 +108,7 @@ def test_template_renders_report_header_details_and_measure_unit(tmp_path):
         {
             "test_item": "测试温度",
             "test_step": "TEMP-2",
-            "test_result": "false",
+            "test_result": 0,
             "standard_value": "1.10",
             "lower_value": "0.90",
             "upper_value": "1.20",

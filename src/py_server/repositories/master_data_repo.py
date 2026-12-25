@@ -358,6 +358,21 @@ def list_fixtures(conn: Conn | None = None) -> list[dict]:
     return rows
 
 
+def find_fixtures_by_number(fixture_number: str, conn: Conn | None = None) -> list[dict]:
+    """按治具识别编号查找未删除治具，返回完整主数据与测试单元状态。"""
+    if conn is None:
+        with with_read_conn() as c:
+            return find_fixtures_by_number(fixture_number, c)
+    normalized = str(fixture_number or "").strip()
+    if not normalized:
+        return []
+    return [
+        row
+        for row in list_fixtures(conn)
+        if str(row.get("fixture_number") or "").strip() == normalized
+    ]
+
+
 def replace_fixtures(conn: Conn, rows: list[dict]) -> None:
     _replace(conn, eg.fixtures, rows, [
         "fixture_code", "fixture_name", "fixture_number",

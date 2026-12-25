@@ -95,7 +95,7 @@
 
 1. **空值默认**：字段为 NULL 或空时，默认输出 `/`
 2. **转换失败回退**：对字段进行 `bool`、`math`、`date` 转换时，如果失败，输出默认值
-3. **布尔映射**：`bool:true值/false值`，左边对应 `true`，右边对应 `false`
+3. **布尔映射**：`bool:true值/false值`，左边对应真值，右边对应假值；数据库整数 `1/0`、`true/false`、`pass/fail` 均可识别，本系统测试结果字段统一为 `1/0`
 4. **单字段运算**：`math:` 后支持 `+` `-` `*` `/`
 5. **双字段运算**：支持 `<a - b>`、`<a + b>`、`<a * b>`、`<a / b>`
 6. **同单元格拼接**：可任意混合占位符和普通字符
@@ -138,7 +138,7 @@ program:	<program_name>
 program version:	<program_version>
 test start time:	<test_execute_time|/|date:YYYY-MM-DD HH:mm:ss>
 test elapsed time:	<test_long_time>
-result:	<result>
+result:	<result|/|bool:pass/fail>
 is final:	<is_final_report|/|bool:yes/no>
 ,,,,,,,,
 test group	test name	test status	standard	lower limit	upper limit	unit	start	end
@@ -151,11 +151,12 @@ test group	test name	test status	standard	lower limit	upper limit	unit	start	end
 
 | 数据库情况                                | 输出结果              |
 | ----------------------------------------- | --------------------- |
-| `is_final_report = true`                  | `yes`                 |
-| `is_final_report = false`                 | `no`                  |
+| `is_final_report = 1`                     | `yes`                 |
+| `is_final_report = 0`                     | `no`                  |
 | `is_final_report = NULL` 或无法识别       | `/`                   |
-| `test_result = true`                      | `pass`                |
-| `test_result = false`                     | `fail`                |
+| `test_result = 1`                         | `pass`                |
+| `test_result = 0`                         | `fail`                |
+| `result = 1` / `result = 0`               | `pass` / `fail`       |
 | `test_execute_time = 2024-05-20 14:30:00` | `2024-05-20 14:30:00` |
 | `test_end_time - test_begin_time` 为 6.3 秒 | `00:00:06.300`            |
 | `<create_time\|/\|datetime:+8h>`          | 原时间加 8 小时           |

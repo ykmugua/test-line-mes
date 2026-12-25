@@ -363,7 +363,7 @@ flow_product_overview = Table(
     Column("current_step", Text),
     Column("next_step_id", Integer),
     Column("next_step", Text),
-    Column("last_test_result", Text),
+    Column("last_test_result", Integer),
     Column("last_test_device_id", Integer),
     Column("last_test_device_code", Text),
     Column("last_test_at", Text),
@@ -371,7 +371,7 @@ flow_product_overview = Table(
     Column("last_event_note", Text),
     Column("updated_at", Text, nullable=False, default="", server_default=""),
     CheckConstraint("flow_status IN ('NOT_ENTERED','IN_PROCESS','COMPLETED','OFFLINE')"),
-    CheckConstraint("last_test_result IS NULL OR last_test_result IN ('PASS','FAIL')"),
+    CheckConstraint("last_test_result IS NULL OR last_test_result IN (0,1)"),
     ForeignKeyConstraint(["workpiece_id"], ["flow_workpieces.id"], **_fk()),
     ForeignKeyConstraint(["process_id"], ["processes.id"], **_fk()),
     ForeignKeyConstraint(["current_step_id"], ["steps.id"], **_fk()),
@@ -402,13 +402,13 @@ test_records = Table(
     Column("program_version", Text),
     Column("test_execute_time", Text),
     Column("test_long_time", Text),
-    Column("result", Text, nullable=False),
-    Column("is_final_report", Text, nullable=False, default="false", server_default="false"),
+    Column("result", Integer, nullable=False),
+    Column("is_final_report", Integer, nullable=False, default=0, server_default="0"),
     Column("fail_count", Integer),
     Column("fail_test_steps", Text),
     Column("create_time", Text, nullable=False, default="", server_default=""),
-    CheckConstraint("result IN ('PASS','FAIL')"),
-    CheckConstraint("is_final_report IN ('true','false')"),
+    CheckConstraint("result IN (0,1)"),
+    CheckConstraint("is_final_report IN (0,1)"),
     CheckConstraint("station_no IS NULL OR station_no >= 0"),
     CheckConstraint("fixture_unit_no IS NULL OR fixture_unit_no >= 0"),
     CheckConstraint("fail_count IS NULL OR fail_count >= 0"),
@@ -478,12 +478,12 @@ test_record_details = Table(
     *(
         Column(
             name,
-            Text,
+            Integer if name == "test_result" else Text,
             nullable=False if name == "test_result" else True,
         )
         for name in constants.TEST_RECORD_DETAIL_TEXT_COLUMNS
     ),
-    CheckConstraint("test_result IN ('true','false')"),
+    CheckConstraint("test_result IN (0,1)"),
     ForeignKeyConstraint(["record_id"], ["test_records.id"], **_fk()),
 )
 

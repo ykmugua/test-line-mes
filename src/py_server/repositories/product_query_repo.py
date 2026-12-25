@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import select
 
-from .. import engine as eg
+from .. import constants, engine as eg
 from . import flow_store, log_repo, report_details_store
 from .base import Conn, rows_to_dicts, with_read_conn
 
@@ -17,10 +17,17 @@ def list_workpieces(**kwargs) -> list[dict]:
         if overview["barcode"] in seen:
             continue
         seen.add(overview["barcode"])
+        last_test_result = overview.get("last_test_result")
         rows.append({
             "workpiece": overview["barcode"],
             "product": overview.get("componentcode") or "",
-            "status": "PASS" if overview.get("last_test_result") == "PASS" else "FAIL" if overview.get("last_test_result") else "PENDING",
+            "status": (
+                constants.RESULT_PASS
+                if last_test_result == constants.TEST_RESULT_PASS
+                else constants.RESULT_FAIL
+                if last_test_result == constants.TEST_RESULT_FAIL
+                else "PENDING"
+            ),
             "current_device": overview.get("last_report_device") or "",
             "lock_reason": overview.get("last_report_note") or "",
             "updated_at": overview.get("updated_at") or "",

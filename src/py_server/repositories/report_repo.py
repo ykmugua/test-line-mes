@@ -15,7 +15,7 @@ def get_by_request_id(conn: Conn, request_id: str) -> dict | None:
         "request_id": record.get("test_no") or "",
         "barcode": record.get("barcode") or "",
         "devicecode": record.get("device_code") or "",
-        "result": record.get("result") or "",
+        "result": record.get("result"),
     }
 
 
@@ -60,8 +60,8 @@ def list_reports(barcode: str, conn: Conn, limit: int = 50, report_engine=None) 
         record["programversion"] = record.get("program_version") or ""
         record["testexecutetime"] = record.get("test_execute_time") or ""
         record["testlongtime"] = record.get("test_long_time") or ""
-        record["result"] = record.get("result") or ""
-        record["isfinalreport"] = "true" if record.get("is_final_report") else "false"
+        record["result"] = record.get("result")
+        record["isfinalreport"] = int(record.get("is_final_report") or 0)
     return records
 
 

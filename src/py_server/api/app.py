@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import config, db
 from .websocket.dashboard import dashboard_websocket, run_dashboard_broadcaster
 from .routers.common import interlock
-from .routers.device import control, program, test_result, workpiece_check_in
+from .routers.device import control, fixture, program, test_result, workpiece_check_in
 from .routers.device import open_variables
 from .routers.ui import dashboard, dashboard_devices, master_data, product_query, users
 from ..services.common import ServiceError
@@ -109,6 +109,7 @@ async def service_error_handler(_: Request, exc: ServiceError) -> JSONResponse:
 
 # 设备接口
 app.include_router(control.router)
+app.include_router(fixture.router)
 app.include_router(program.router)
 app.include_router(test_result.router)
 app.include_router(workpiece_check_in.router)

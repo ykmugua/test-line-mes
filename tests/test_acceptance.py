@@ -13,9 +13,10 @@ def test_acceptance_1_program_pull_is_compatibility_empty(client, bench):
     response = client.get("/api/program", params={"device_id": "TEST-01", "product": "P1"})
     assert response.status_code == 200
     body = response.json()
-    assert body["device_id"] == "TEST-01"
-    assert body["product"] == "P1"
-    assert body["program_version"] == ""
+    assert body["success"] is True
+    assert body["data"]["device_id"] == "TEST-01"
+    assert body["data"]["product"] == "P1"
+    assert body["data"]["program_version"] == ""
 
 
 def test_acceptance_2_program_status_is_compatibility_success(client, bench):
@@ -30,7 +31,8 @@ def test_acceptance_2_program_status_is_compatibility_success(client, bench):
             "sha256_ok": True,
         },
     )
-    assert response.json()["trusted"] is True
+    assert response.json()["success"] is True
+    assert response.json()["data"]["trusted"] is True
     assert services.program_drift() == []
 
 
@@ -146,12 +148,18 @@ def test_acceptance_6_variables_roundtrip(client, bench):
         json={"set": {"line_mode": "AUTO"}},
     )
     assert updated.status_code == 200
-    assert updated.json()["code"] == 0
+    assert updated.json()["success"] is True
+    assert updated.json()["code"] == "200"
     assert updated.json()["data"] == {"line_mode": "AUTO"}
 
     read = client.get("/api/open-variables/query", params={"path": "line_mode"})
     assert read.status_code == 200
-    assert read.json() == {"code": 0, "data": "AUTO"}
+    assert read.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": "AUTO",
+    }
 
 
 def test_acceptance_7_duplicate_report_is_rejected(client, bench):
@@ -173,12 +181,12 @@ def test_acceptance_7_duplicate_report_is_rejected(client, bench):
             "programversion": "v1.2.0",
             "testexecutetime": db.to_iso(db.parse_ts(payload_time)),
             "testlongtime": "00:00:01.000",
-            "result": "PASS",
-            "isfinalreport": "false",
+            "result": 1,
+            "isfinalreport": 0,
             "details": [{
                 "TestItem": "电压", "TestStep": "电压", "StandardValue": "1.00",
                 "UpperValue": "2.00", "LowerValue": "0.00", "MeasureValue": "1.0V",
-                "TestResult": "true", "TestBeginTime": "10:00:00.000",
+                "TestResult": 1, "TestBeginTime": "10:00:00.000",
                 "TestEndTime": "10:00:01.000",
             }],
         },

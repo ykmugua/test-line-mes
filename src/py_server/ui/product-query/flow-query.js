@@ -2,7 +2,7 @@
 import { api } from "../shared/api.js";
 import { escapeHtml } from "../shared/format.js";
 import { renderDataTable } from "../shared/data-table.js";
-import { FLOW_COLUMNS, FLOW_DETAIL_COLUMNS, REPORT_COLUMNS, downloadCsvText } from "./columns.js";
+import { FLOW_COLUMNS, FLOW_DETAIL_COLUMNS, REPORT_COLUMNS, downloadCsvText, formatResult } from "./columns.js";
 import { renderDetailsTable, renderReportOverview } from "./common.js";
 
 function uniqueSorted(values) {
@@ -447,7 +447,7 @@ export class FlowQueryView {
     if (this.elements.historyRecordEmpty) this.elements.historyRecordEmpty.hidden = true;
     if (this.elements.historyRecordPanel) this.elements.historyRecordPanel.hidden = false;
     if (this.elements.historyRecordMeta) {
-      this.elements.historyRecordMeta.textContent = `${selected.barcode || ""} · 工序 ${selected.step_no || "-"} · 结果 ${selected.result || "-"}`;
+      this.elements.historyRecordMeta.textContent = `${selected.barcode || ""} · 工序 ${selected.step_no || "-"} · 结果 ${formatResult(selected.result) || "-"}`;
     }
     if (this.elements.historyDetailsMeta) this.elements.historyDetailsMeta.textContent = selected.test_item || "";
     renderReportOverview(this.elements.historyOverview, selected);

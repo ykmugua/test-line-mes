@@ -7,7 +7,7 @@
 |   **状态**   |                定稿                |
 | **适用对象** | 测试机台客户端 / MES 服务端对接开发 |
 
-> **总览说明：** 普通 string 字段空值用 `/` 代替；用于反查内部 ID 的业务快照传 `/` 时视为无值，跳过反查且对应 ID 写 NULL；身份键 barcode/componentcode/devicecode 不允许 `/`。服务端原样接收普通报告字段，但会校验 `testexecutetime` 格式以及 `result`、`TestResult`、`isfinalreport` 枚举。上传接口不使用自定义请求头，业务幂等键由 `barcode + testexecutetime + devicecode + testlongtime` 组成。
+> **总览说明：** 普通 string 字段空值用 `/` 代替；用于反查内部 ID 的业务快照传 `/` 时视为无值，跳过反查且对应 ID 写 NULL；身份键 barcode/componentcode/devicecode 不允许 `/`。服务端原样接收普通报告字段，但会校验 `testexecutetime` 格式以及 `result`、`TestResult`、`isfinalreport` 的整数 1/0 编码。上传接口不使用自定义请求头，业务幂等键由 `barcode + testexecutetime + devicecode + testlongtime` 组成。
 
 ---
 
@@ -80,10 +80,10 @@ barcode + testexecutetime + devicecode + testlongtime
   "programname": "string",
   "programversion": "string",
   "testexecutetime": "string",
-  "result": "string",
+  "result": 1,
   "testlongtime": "string",
   "details": [ { /* 明细对象 */ } ],
-  "isfinalreport": "string"
+  "isfinalreport": 1
 }
 ```
 
@@ -103,9 +103,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | `programversion`  | string | **是** | `V0.0.2`                       | 测试程序版本                                 |
 | `testexecutetime` | string | **是** | `2025/4/22 13:55:35.123`       | 测试开始时间，格式 `yyyy/M/d HH:mm:ss.SSS` |
 | `testlongtime`    | string | **是** | `00:00:06.300`                 | 总耗时，格式 `HH:mm:ss.SSS`                |
-| `result`          | string | **是** | `FAIL`                         | 整单测试结论，枚举 `PASS` / `FAIL`       |
+| `result`          | integer | **是** | `0`                            | 整单测试结论：`1=PASS`，`0=FAIL`             |
 | `details`         | array | **是** | `[...]`                        | 测试明细列表，不得为 null，至少 1 个元素     |
-| `isfinalreport`   | string | **是** | `false`                        | 是否最终报告，`true` / `false`           |
+| `isfinalreport`   | integer | **是** | `0`                            | 是否最终报告：`1=最终报告`，`0=非最终报告`       |
 
 ### 3.3 明细对象（details 元素）
 
@@ -118,7 +118,7 @@ barcode + testexecutetime + devicecode + testlongtime
 | `LowerValue`    | string | **是** | `0.90`         | 下限值（字段名即 `LowerValue`，字符串原样） |
 | `MeasureValue`  | string | **是** | `1.22`         | 实测值（字符串原样）                          |
 | `MeasureUnit`   | string | 否     | `℃`            | 测量单位；无单位传 `/`                      |
-| `TestResult`    | string | **是** | `false`        | 单项判定，枚举 `"true"` / `"false"`       |
+| `TestResult`    | integer | **是** | `0`            | 单项判定：`1=通过`，`0=失败`                 |
 | `TestBeginTime` | string | **是** | `13:55:35.123` | 步骤开始时间 `HH:mm:ss.SSS`（无日期） |
 | `TestEndTime`   | string | **是** | `13:55:37.123` | 步骤结束时间 `HH:mm:ss.SSS`（无日期） |
 
@@ -136,8 +136,8 @@ barcode + testexecutetime + devicecode + testlongtime
   "programversion": "V0.0.2",
   "testexecutetime": "2025/4/22 13:55:35.123",
   "testlongtime": "00:00:06.300",
-  "result": "FAIL",
-  "isfinalreport": "true",
+  "result": 0,
+  "isfinalreport": 1,
   "details": [
     {
       "TestItem": "测试温度",
@@ -147,7 +147,7 @@ barcode + testexecutetime + devicecode + testlongtime
       "LowerValue": "0.90",
       "MeasureValue": "1.12",
       "MeasureUnit": "℃",
-      "TestResult": "true",
+      "TestResult": 1,
       "TestBeginTime": "13:55:35.123",
       "TestEndTime": "13:55:37.123"
     },
@@ -159,7 +159,7 @@ barcode + testexecutetime + devicecode + testlongtime
       "LowerValue": "0.90",
       "MeasureValue": "1.22",
       "MeasureUnit": "℃",
-      "TestResult": "false",
+      "TestResult": 0,
       "TestBeginTime": "13:55:38.423",
       "TestEndTime": "13:55:41.423"
     }
@@ -171,11 +171,11 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ## 4. 数据校验约定（客户端约束）
 
-1. **禁止 null：** 请求体所有 string 字段（含 `devicecode`、`stationunit`、`fixturecode`、`fixtureunit`、`testexecutetime`、`barcode`、`result`、`testlongtime`、`programname`、`programversion` 及 `details` 内全部字段）禁止 null。
-2. **空值用 `/`：** 无值时一律用 `/` 代替。
-3. **服务端不解析：** 服务端对上述字段均按字符串原样接收与存储，不解析为数字、布尔或时间。
+1. **禁止 null：** 请求体所有 string 字段禁止 null；`result`、`isfinalreport`、`TestResult` 必须为 JSON 整数 `1` 或 `0`，同样禁止 null、字符串和布尔值。
+2. **空值用 `/`：** 仅普通 string 字段无值时用 `/` 代替；`result`、`isfinalreport`、`TestResult` 不使用 `/`。
+3. **服务端校验：** 普通字段按字符串原样接收与存储；`result`、`isfinalreport`、`TestResult` 严格校验为整数 `1/0`，不接受 `PASS/FAIL`、`true/false` 字符串。
 4. **details 非空：** `details` 数组不得为 null，至少包含 1 个明细对象。
-5. **判定责任在客户端：** 顶层 `result` 与明细 `TestResult` 由客户端判定生成，MES 会校验枚举合法性；客户端应保证其为合法值（`PASS` / `FAIL`、`"true"` / `"false"`），异常时用 `/` 占位。
+5. **判定责任在客户端：** 顶层 `result` 与明细 `TestResult` 由客户端判定生成，MES 会校验其只能为 `1` 或 `0`；`isfinalreport` 只能为 `1` 或 `0`。非法值直接返回校验失败，不使用 `/` 占位。
 6. **关键字段建议：** `barcode`、`devicecode`、`stationunit`、`testexecutetime` 为业务关键字段，客户端发送前应做非空校验，为空直接拦截报错，不建议用 `/` 兜底发送。
 
 > **注意：** `/` 仅用于普通字段的空值占位；关键字段为空时必须拦截，不得兜底上报。
@@ -211,7 +211,8 @@ barcode + testexecutetime + devicecode + testlongtime
 | code | 含义                                         | 客户端是否重试 |
 | :-------: | -------------------------------------------- | :------------: |
 | `"200"` | 成功 | — |
-| `"400"` | 上传失败；参数错误、明细非法或服务端异常 | 否，修正数据后重传 |
+| `"400"` | 上传失败；参数错误、明细非法或幂等校验失败 | 否，修正数据后重传 |
+| `"500"` | MES 内部异常（HTTP 500），响应体仍为统一信封 | 可重试，复用同一业务防重键 |
 
 ### 5.4 成功响应示例
 
@@ -243,14 +244,14 @@ barcode + testexecutetime + devicecode + testlongtime
 2. **业务层：** HTTP 2xx 后看 `success`：
    - `success == true` → 成功。
    - `success == false` → 失败，按 `code` 决定是否重试（见码表）。
-3. **判定责任：** 单项通过性与整单结论由客户端生成；MES 原样保存数值类文本，同时校验时间格式以及 `result`、`TestResult`、`isfinalreport` 等枚举。
+3. **判定责任：** 单项通过性与整单结论由客户端生成；MES 校验时间格式以及 `result`、`TestResult`、`isfinalreport` 是否为合法整数 `1/0`。
 
 完整判定流程如下：
 
 ```mermaid
 flowchart TD
     A["收到响应"] --> B{"HTTP 状态为 2xx？"}
-    B -->|否| C["传输层失败：超时或 5xx，可用同一幂等键重试"]
+    B -->|否| C["传输层失败：超时或 HTTP 5xx（含 code 500），可用同一幂等键重试"]
     B -->|是| D{"success 为 true？"}
     D -->|是| E["业务成功：code=200"]
     D -->|否| F{"code 为 400？"}
@@ -280,7 +281,7 @@ flowchart TD
 - 请求体字段顺序与示例文件 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。
 - 服务端写入 `test_records` 与 `test_record_details`，并更新流转总览、当前在制和流转事件。
 - 本接口只写入测试报告、测试履历、工序流转和统计，不修改看板工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；看板监控状态由 `/api/device/test-start` 和 `/api/device/test-end` 控制。
-- 每次成功写入一条新的整单报告时，服务端对报告对应的 `fixture_id + fixture_unit_no` 增加 1 次使用次数；`PASS`/`FAIL` 都计入，一条整单报告只计 1 次，不按 `details` 条数计，重复幂等上传不增加。
+- 每次成功写入一条新的整单报告时，服务端对报告对应的 `fixture_id + fixture_unit_no` 增加 1 次使用次数；`result=1/0` 均计入，一条整单报告只计 1 次，不按 `details` 条数计，重复幂等上传不增加。
 - 服务端按设备编号校验 `stationunit`（协议 0 基整数）满足 `0 <= stationunit < station_count`；按当前工序的设备型号 + 工位号（0 基）查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`（须满足 `0 <= fixtureunit < unit_count`），未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
 - 上传协议不携带 `traycode`，测试报告不保存载具字段。
 

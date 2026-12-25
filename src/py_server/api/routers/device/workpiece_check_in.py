@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from ...device_response import internal_error
 from ...schemas_checkin import WorkpieceCheckInIn, WorkpieceCheckInOut
 from ....application.workpiece_check_in import CheckInRequest, execute
 
@@ -26,11 +27,6 @@ def check_in(payload: WorkpieceCheckInIn) -> WorkpieceCheckInOut | JSONResponse:
     except Exception as exc:
         return JSONResponse(
             status_code=500,
-            content={
-                "success": False,
-                "code": "500",
-                "message": f"产品进站失败：MES 内部异常：{exc}",
-                "data": None,
-            },
+            content=internal_error("产品进站失败", exc),
         )
     return WorkpieceCheckInOut(**result.envelope())

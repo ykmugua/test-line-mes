@@ -36,6 +36,8 @@
 | [0026](./0026-server-authoritative-test-end.md) | 测试结束接口采用服务端结束时间并移除额外请求字段 | 已接受 |
 | [0027](./0027-dashboard-card-process-today-scope.md) | 设备卡片统计与失败详情按选中工艺今日口径 | 已接受 |
 | [0028](./0028-zero-based-resource-ordinals.md) | 资源位置编号内部与协议采用 0 基，界面文本序号保持 1 基 | 已接受 |
+| [0029](./0029-device-api-uniform-response-envelope.md) | 设备端 API 统一业务响应信封 | 已接受 |
+| [0030](./0030-test-result-integer-encoding.md) | 测试结果字段统一采用 0/1 INTEGER 编码 | 已接受 |
 
 ## 维护约定
 

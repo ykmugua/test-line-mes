@@ -40,6 +40,7 @@ def init_db() -> None:
     schema_migration_repo.ensure_device_heartbeat_station_fields()
     schema_migration_repo.ensure_fixture_testunit_rows()
     schema_migration_repo.ensure_test_record_detail_measure_unit()
+    schema_migration_repo.ensure_test_result_integer_fields()
     open_variable_migration_repo.migrate_legacy_storage()
     user_repo.ensure_initial_users()
 

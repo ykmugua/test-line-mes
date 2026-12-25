@@ -10,15 +10,17 @@ from __future__ import annotations
 TRUE_TEXT = "true"
 FALSE_TEXT = "false"
 
-# 设备协议上报结果
+# 测试结果业务文本（用于工件/流转状态、UI 和 CSV 展示）
 RESULT_PASS = "PASS"
 RESULT_FAIL = "FAIL"
-DETAIL_RESULT_PASS = "true"
-DETAIL_RESULT_FAIL = "false"
 
-# V1.3 整单中的最终报告标记
-FINAL_REPORT_TRUE = "true"
-FINAL_REPORT_FALSE = "false"
+# 设备上传协议、数据库和内部数据统一使用的整数结果
+TEST_RESULT_PASS = 1
+TEST_RESULT_FAIL = 0
+DETAIL_RESULT_PASS = 1
+DETAIL_RESULT_FAIL = 0
+FINAL_REPORT_TRUE = 1
+FINAL_REPORT_FALSE = 0
 
 # ProductFlow 状态与终端下站
 BOARD_NORMAL = "normal"

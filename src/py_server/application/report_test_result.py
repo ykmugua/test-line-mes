@@ -35,7 +35,7 @@ def execute(
     workpiece: str,
     device_id: str,
     test_item: str,
-    result: str,
+    result: int,
     measured_text: str,
     tested_at_iso: str,
     now: str,
@@ -98,7 +98,7 @@ def execute(
                 flow_conn, workpiece=workpiece, device_id=device_id,
                 reason=f"测试结果不可信（{untrusted_reason}）", now=now,
             )
-        elif result == constants.RESULT_FAIL:
+        elif result == constants.TEST_RESULT_FAIL:
             workpiece_repo.fail_workpiece(
                 flow_conn, workpiece=workpiece, device_id=device_id,
                 reason=f"测试项 {test_item} 判定 FAIL（设备 {device_id}）", now=now,

@@ -2,63 +2,89 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, File, Form, Query, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 
 from .... import config, constants, db
 from ....services import programs as services
+from ....services.common import NotFoundError, ServiceError
 from ....repositories.program_files import resolve_download
 from ...schemas import BindingsIn, ProgramStatusIn
-from fastapi.responses import FileResponse
+from ...device_response import DeviceEnvelope, from_service_error, internal_error, ok
 
 router = APIRouter(tags=["program"])
+logger = logging.getLogger(__name__)
 
 
-@router.get("/api/health")
+@router.get("/api/health", response_model=DeviceEnvelope)
 def health() -> dict:
-    """执行 health。"""
-    return {"status": "ok", "time": db.utc_now_iso(), "database": str(config.db_path())}
+    """返回 API 服务健康状态。"""
+    return ok(
+        {
+            "status": "ok",
+            "time": db.utc_now_iso(),
+            "database": str(config.db_path()),
+        },
+        "服务在线",
+    )
 
 
 @router.get(f"{constants.PROGRAM_ROUTE_PREFIX}/{{filename}}")
 def download_program_file(filename: str) -> FileResponse:
-    """执行 download_program_file。"""
+    """下载程序文件；成功为二进制流，文件不存在返回 HTTP 404。"""
     target = resolve_download(filename)
     if target is None:
-        from ....services.common import NotFoundError
-
         raise NotFoundError("程序文件不存在")
     return FileResponse(target, filename=target.name)
 
 
-@router.get("/api/program")
+@router.get("/api/program", response_model=DeviceEnvelope)
 def get_program(
     device_id: str = Query(..., min_length=1),
     product: str | None = Query(default=None),
-) -> dict:
+) -> dict | JSONResponse:
     """返回设备当前可用程序信息。"""
-    info = services.get_program_for_device(device_id, product)
-    return {
-        "device_id": device_id,
-        "product": info.get("product") or "",
-        "program_version": info.get("program_version") or "",
-        "download_url": info.get("download_url") or "",
-        "sha256": info.get("sha256") or "",
-        "manifest_hash": info.get("manifest_hash") or "",
-        "last_pull_at": db.utc_now_iso(),
-        "server_time": db.utc_now_iso(),
-    }
-
-
-@router.post("/api/program/status")
-def post_program_status(payload: ProgramStatusIn) -> dict:
-    """新版设计不保存程序状态上报；仅返回兼容的成功响应。"""
-    return services.report_program_status(
-        device_id=payload.device_id,
-        product=payload.product,
-        reported_version=payload.program_version,
-        reported_manifest_hash=payload.manifest_hash,
-        sha256_ok=payload.sha256_ok,
+    try:
+        info = services.get_program_for_device(device_id, product)
+    except ServiceError as exc:
+        return JSONResponse(status_code=200, content=from_service_error(exc))
+    except Exception as exc:
+        logger.exception("get program failed")
+        return JSONResponse(status_code=500, content=internal_error("获取程序失败", exc))
+    return ok(
+        {
+            "device_id": device_id,
+            "product": info.get("product") or "",
+            "program_version": info.get("program_version") or "",
+            "download_url": info.get("download_url") or "",
+            "sha256": info.get("sha256") or "",
+            "manifest_hash": info.get("manifest_hash") or "",
+            "last_pull_at": db.utc_now_iso(),
+            "server_time": db.utc_now_iso(),
+        },
+        "查询成功",
     )
+
+
+@router.post("/api/program/status", response_model=DeviceEnvelope)
+def post_program_status(payload: ProgramStatusIn) -> dict | JSONResponse:
+    """接收设备程序状态上报并返回可信性判定结果。"""
+    try:
+        result = services.report_program_status(
+            device_id=payload.device_id,
+            product=payload.product,
+            reported_version=payload.program_version,
+            reported_manifest_hash=payload.manifest_hash,
+            sha256_ok=payload.sha256_ok,
+        )
+    except ServiceError as exc:
+        return JSONResponse(status_code=200, content=from_service_error(exc))
+    except Exception as exc:
+        logger.exception("program status report failed")
+        return JSONResponse(status_code=500, content=internal_error("程序状态上报失败", exc))
+    return ok(result, "程序状态上报成功")
 
 
 # --- UI 只读/配置接口 ---

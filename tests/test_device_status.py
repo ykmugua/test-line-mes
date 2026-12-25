@@ -52,10 +52,13 @@ def test_heartbeat_and_station_enabled_api(client):
     beat = client.post("/api/device/heartbeat", json={"device_id": "D1", "stationunit": 0})
     assert beat.status_code == 200, beat.text
     body = beat.json()
-    assert body["status"] == constants.STATION_STATUS_ONLINE
-    assert body["enabled"] is True
-    assert body["last_seen_at"]
-    assert body["heartbeat_timeout_seconds"] == constants.DEVICE_HEARTBEAT_TIMEOUT_SECONDS
+    assert body["success"] is True
+    assert body["code"] == "200"
+    data = body["data"]
+    assert data["status"] == constants.STATION_STATUS_ONLINE
+    assert data["enabled"] is True
+    assert data["last_seen_at"]
+    assert data["heartbeat_timeout_seconds"] == constants.DEVICE_HEARTBEAT_TIMEOUT_SECONDS
 
     disabled = client.patch(
         "/api/ui/stations/D1/0/enabled",
@@ -70,7 +73,8 @@ def test_heartbeat_and_station_enabled_api(client):
         json={"device_id": "D1", "stationunit": 0},
     )
     assert beat_disabled.status_code == 200
-    assert beat_disabled.json()["status"] == constants.STATION_STATUS_DISABLED
+    assert beat_disabled.json()["success"] is True
+    assert beat_disabled.json()["data"]["status"] == constants.STATION_STATUS_DISABLED
 
     enabled = client.patch(
         "/api/ui/stations/D1/0/enabled",
@@ -101,7 +105,8 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         },
     )
     assert started.status_code == 200, started.text
-    assert started.json()["status"] == constants.DEVICE_STATUS_TESTING
+    assert started.json()["success"] is True
+    assert started.json()["data"]["status"] == constants.DEVICE_STATUS_TESTING
 
     station = client.get("/api/ui/stations/D2/0/status")
     assert station.status_code == 200
@@ -132,7 +137,8 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         },
     )
     assert ended.status_code == 200, ended.text
-    assert ended.json()["status"] == constants.STATUS_PASS_TEXT
+    assert ended.json()["success"] is True
+    assert ended.json()["data"]["status"] == constants.STATUS_PASS_TEXT
     states = station_test_state_repo.list_states("D2", 0)
     assert states[0]["status"] == constants.SLOT_STATUS_PASS
     assert states[0]["barcode"] == "SN-001"
@@ -150,7 +156,8 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         },
     )
     assert repeated.status_code == 200
-    assert repeated.json()["status"] == constants.STATUS_PASS_TEXT
+    assert repeated.json()["success"] is True
+    assert repeated.json()["data"]["status"] == constants.STATUS_PASS_TEXT
 
     client.post(
         "/api/device/test-start",
@@ -172,7 +179,8 @@ def test_test_start_and_end_are_per_fixture_unit(client):
         },
     )
     assert cancelled.status_code == 200
-    assert cancelled.json()["status"] == "取消"
+    assert cancelled.json()["success"] is True
+    assert cancelled.json()["data"]["status"] == "取消"
 def test_disabled_device_and_station_do_not_block_test_lifecycle(client):
     created = client.post(
         "/api/ui/master/devices",

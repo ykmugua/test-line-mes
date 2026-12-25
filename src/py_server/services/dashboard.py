@@ -344,10 +344,10 @@ def station_barcode_cards(device_id: str, station_no: int = 0) -> list[dict]:
     )
     for card in cards:
         detail = latest_results.get(card["barcode"]) or {}
-        result = str(detail.get("result") or "").upper()
+        result = detail.get("result")
         card["test_status"] = (
-            "pass" if result == constants.RESULT_PASS
-            else "fail" if result == constants.RESULT_FAIL
+            "pass" if result == constants.TEST_RESULT_PASS
+            else "fail" if result == constants.TEST_RESULT_FAIL
             else "idle"
         )
         card["test_time"] = str(detail.get("test_execute_time") or "")

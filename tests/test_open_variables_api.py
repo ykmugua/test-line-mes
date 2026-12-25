@@ -9,13 +9,20 @@ def test_query_leaf_subtree_and_all(client):
         json={"set": {"a.b.c": "hello", "a.b.d": 100, "x.y.z": [1, 2, 3]}},
     )
     assert client.get("/api/open-variables/query", params={"path": "a.b.c"}).json() == {
-        "code": 0, "data": "hello"
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": "hello",
     }
     assert client.get("/api/open-variables/query", params={"path": "a.b"}).json() == {
-        "code": 0, "data": {"c": "hello", "d": 100}
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {"c": "hello", "d": 100},
     }
     body = client.get("/api/open-variables/query").json()
-    assert body["code"] == 0
+    assert body["success"] is True
+    assert body["code"] == "200"
     assert body["data"]["x"]["y"]["z"] == [1, 2, 3]
 
 
@@ -28,8 +35,10 @@ def test_patch_set_delete_and_response(client):
         },
     )
     assert response.status_code == 200
-    assert response.json()["code"] == 0
-    assert response.json()["data"] == {
+    body = response.json()
+    assert body["success"] is True
+    assert body["code"] == "200"
+    assert body["data"] == {
         "a": {"b": {"c": "world", "g": "新增字段"}},
         "x": {"y": {"z": 999}},
     }
@@ -40,9 +49,19 @@ def test_missing_path_and_delete_missing_is_silent(client):
         "/api/open-variables/update",
         json={"delete": ["a.b.nope"]},
     )
-    assert response.json() == {"code": 0, "data": {}}
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "更新成功",
+        "data": {},
+    }
     missing = client.get("/api/open-variables/query", params={"path": "a.b.nope"})
-    assert missing.json() == {"code": 404, "msg": 'path "a.b.nope" not found'}
+    assert missing.json() == {
+        "success": False,
+        "code": "404",
+        "message": 'path "a.b.nope" not found',
+        "data": None,
+    }
 
 
 def test_path_depth_limit(client):
@@ -50,4 +69,6 @@ def test_path_depth_limit(client):
         "/api/open-variables/update",
         json={"set": {"a.b.c.d": 1}},
     )
-    assert response.json()["code"] == 400
+    body = response.json()
+    assert body["success"] is False
+    assert body["code"] == "400"

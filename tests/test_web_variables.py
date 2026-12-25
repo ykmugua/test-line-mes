@@ -57,7 +57,8 @@ def test_open_variables_ui_endpoints_roundtrip(client):
         json={"set": {"line1.status.ready": True, "line1.mode": "AUTO"}},
     )
     assert saved.status_code == 200
-    assert saved.json()["code"] == 0
+    assert saved.json()["success"] is True
+    assert saved.json()["code"] == "200"
 
     rows_payload = client.get("/api/ui/open-variables").json()
     assert rows_payload["code"] == 0
@@ -66,11 +67,13 @@ def test_open_variables_ui_endpoints_roundtrip(client):
     assert rows["line1.mode"]["value"] == "AUTO"
 
     tree_payload = client.get("/api/open-variables/query").json()
-    assert tree_payload["code"] == 0
+    assert tree_payload["success"] is True
+    assert tree_payload["code"] == "200"
     assert tree_payload["data"]["line1"]["status"]["ready"] is True
 
     deleted = client.patch("/api/open-variables/update", json={"delete": ["line1.mode"]})
     assert deleted.status_code == 200
-    assert deleted.json()["code"] == 0
+    assert deleted.json()["success"] is True
+    assert deleted.json()["code"] == "200"
     names = {row["name"] for row in client.get("/api/ui/open-variables").json()["data"]}
     assert "line1.mode" not in names

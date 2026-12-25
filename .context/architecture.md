@@ -19,6 +19,7 @@
 - 图表和静态资源全部本地托管，离线可用。
 - 服务日志由 `scripts/logging.json` 写入 `logs/yyyy-MM-dd/api.log`（访问日志，过滤成功的设备心跳）与 `logs/yyyy-MM-dd/api.err.log`（启动/异常/应用日志），按业务时区日期切分并保留 30 天；`start.ps1` 只把进程级 stdout/stderr 捕获到同目录 `api.console*.log`。
 - 设备接口、页面接口和共用接口统一由 FastAPI 提供。
+- 除程序文件下载外，所有设备端 JSON 接口统一返回 `{success, code, message, data}` 业务信封；业务失败 HTTP 200 + `success=false`，参数格式错误 HTTP 422，内部异常 HTTP 500 + `code="500"`；`/api/ui/*` 页面接口不适用该约定。详见 [ADR-0029](../docs/adr/0029-device-api-uniform-response-envelope.md)。
 
 ## 3. 分层与依赖方向
 
@@ -46,6 +47,7 @@ api/routers ──▶ services ──▶ application ──▶ domain
 - 设备通过 `devices.station_count` 声明 `N` 个工位（数量 `>=1`）；工序资源按“设备型号 + 工位号”配置治具型号，不另建工位表。
 - 工位（`station_no`/`stationunit`）、治具测试单元（`fixture_unit_no`/`fixtureunit`）、载具仓位（`tray_slot`）在数据库、后端内部、API 路径与请求参数、设备协议和前端内部状态中统一 **0 基**（`0..N-1`）；UI 文本、输入框显示值、中文业务提示、列表导出和 CSV 模板占位符 `<station_no>`/`<fixture_unit_no>` 显示 `+1` 后的 1 基序号（协议字段格式报错保留原始协议值）；详见 [ADR-0028](../docs/adr/0028-zero-based-resource-ordinals.md)。
 - 测试上报、进站、测试开始、看板和统计均以“工艺 + 设备 + 工位”为基本粒度；报告主表保存 `station_no` 和 `fixture_unit_no`（0 基）。
+- `test_records.result` / `is_final_report`、`test_record_details.test_result`、`flow_product_overview.last_test_result` 统一存储为 `INTEGER` `1/0`；上传协议和查询 API 使用 `1/0`，页面显示与 CSV 模板输出保持可读文字；详见 [ADR-0030](../docs/adr/0030-test-result-integer-encoding.md)。
 - 卡片状态分为工位状态（在线/离线/禁用）和条码状态（空闲/测试中/通过/失败/取消）；工位状态由看板设备工位心跳、启停状态和可配置阈值计算，条码状态只由按测试单元的 `test-start` / `test-end` 控制。槽位测试时间以服务端时钟为准，按状态显示 `HH:MM:SS` 累计耗时；空闲计时在页面加载或手动刷新时建立无历史结束记录的基准。
 - 治具使用 `fixtures` 主数据和 `fixture_testunit_states` 测试单元状态；测试单元还按 `fixture_id + fixture_unit_no` 记录使用次数与可空上限，每次成功写入新的 `/api/v1/test-results` 报告计 1 次，达到上限仅作为派生限制。设备、工位、治具、治具测试单元禁用以及达到上限只在 `/api/workpiece/check-in` 拦截，`test-start`、`test-end`、`/api/v1/test-results` 不做这些拦截。工艺与资源列表的设备/治具状态由父级总开关与子项状态实时汇总，全部子项关闭时显示停用但不回写父级字段。
 - `/api/v1/test-results` 只驱动测试报告、测试履历、工序流转、KPI 和统计，不修改看板工位/条码状态；`/api/workpiece/check-in` 保持只读。

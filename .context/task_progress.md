@@ -180,3 +180,22 @@
 ## 2026-12-24 设备工位卡片移除禁用提示行
 - 设备工位卡片移除「• 工位已禁用」常驻提示文案及空的 `.device-card__statusline`/`.device-card__timer`/`.device-card__hint` 容器和样式；在线、离线、禁用三种状态均只保留顶部状态徽标与「启用/禁用」按钮，点击后的 toast 提示保留。
 - 新增 `STATION_STATUS_LABELS` 仅用于状态徽标文案；回归测试补充「工位已禁用」与 `.device-card__statusline` 不存在的断言，全量测试 `183 passed`。
+
+
+## 2026-12-25 设备端治具码查询接口
+- 新增 `GET /api/fixture/code`（query 参数 `fixture_number`）及 `services/fixtures.py`、`repositories/master_data_repo.find_fixtures_by_number()`、`api/schemas_fixture.py`、`api/routers/device/fixture.py`，路由已注册到 FastAPI。
+- 接口按统一业务信封返回完整治具主数据和测试单元状态；删除/未找到 404、重复识别编号 409、禁用治具仍返回、参数空 422、内部异常 500；`fixture_number` 不加数据库唯一约束。
+- 新增 `tests/test_device_fixture_lookup.py` 7 个测试；同步更新设备端 API 文档、GLOSSARY、README 和 `.context/api_notes.md`。全量测试 `190 passed`。
+
+
+## 2026-12-25 设备端 API 统一业务响应信封
+- 新增 `src/py_server/api/device_response.py`，统一构造 `{success, code, message, data}` 信封并映射 `ServiceError`；所有设备端 JSON 路由改为统一响应，`/programs/{filename}` 保持二进制下载例外。
+- 业务失败统一 HTTP 200 + `success=false`，参数格式错误 422，内部异常 HTTP 500 + `code="500"`；`test-results` 内部异常同步改为 HTTP 500/code 500；开放性变量设备接口改为新信封，页面 `unwrap()` 兼容页面接口旧格式。
+- 新增 ADR-0029 并更新 ADR 索引、`docs/protocols/设备端API文档.md` 通用约定及各接口示例、`MES上传接口文档.md`、README 和架构摘要；新增 `tests/test_device_api_envelope.py` 3 个回归测试并更新既有接口测试。全量测试 `193 passed`。
+
+
+## 2026-12-25 测试结果字段 INTEGER 编码
+- `test_records.result`/`is_final_report`、`test_record_details.test_result`、`flow_product_overview.last_test_result` 改为 INTEGER `1/0`；`is_final_report` 默认 0，所有结果列加 `IN (0,1)` 约束。
+- 上传协议 `result`/`isfinalreport`/`TestResult` 改为 StrictInt 强制 `1/0`；旧字符串拒绝，整数越界业务失败；应用层、看板聚合、工位失败明细、上游可信 PASS 判断、产品查询/筛选和种子数据统一使用整数结果，工件/流转状态枚举保持文本。
+- UI 产品查询格式化 `1/0` 为原有文字；CSV 模板继续用 `bool:` 映射文字。新增 `ensure_test_result_integer_fields` 启动迁移及旧文本转换逻辑，覆盖 `test_records`、`test_record_details`、`flow_product_overview`。
+- 新增 ADR-0030，更新设备端 API/上传接口/数据库/CSV/README/代码指南及 `.context` 文档；补充迁移与协议/查询回归测试。全量测试 `203 passed`。

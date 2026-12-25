@@ -116,3 +116,27 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - UI 表格、卡片文本（工位 N / 单元 N / 仓位 N）、输入框显示值、toast、中文业务提示中的序号统一为内部值 `+1`；工位号输入框输入 `1..limit`，保存时 `-1`。协议字段名类报错（如 `stationunit 必须为非负整数`）保留协议原值。
 - 编号 `0` 合法，禁止对编号用 `or 1` / `|| 1` / `!stationNo` 兜底。
 - 旧库由 `ensure_zero_based_numbering()` 按 `PRAGMA user_version=1` 一次性把正整数编号减 1（`NULL`/`0` 不变）并重建相关表索引；legacy `device_heartbeats` 在随后心跳迁移中单独减 1 并 `INSERT OR IGNORE` 合并。详见 ADR-0028。
+
+
+## 2026-12-25 设备端治具码查询接口
+- 新增只读设备接口 `GET /api/fixture/code?fixture_number=...`；按去除首尾空格的治具识别编号精确匹配未删除治具，返回统一业务信封 `{success, code, message, data}`，与 `check-in` / `test-results` 一致。
+- 成功 HTTP 200、`code="200"`，`data` 返回 `fixture_code / fixture_name / fixture_number / fixture_model / unit_count / enabled / remark / testunit_states`；`testunit_states` 按 0 基 `fixture_unit_no` 返回 `enabled / usage_count / max_usage_count / usage_limit_reached`。
+- 未找到或已删除返回 HTTP 200 + `success=false, code="404"`；命中多个未删除治具返回 HTTP 200 + `success=false, code="409"`；参数缺失/空/全空白返回 422；内部异常返回 HTTP 500 + `success=false, code="500"`。
+- 已禁用治具仍正常返回并带 `enabled=false`，不在本接口拦截；设备/治具/测试单元禁用与使用上限仍只在 `/api/workpiece/check-in` 拦截。`fixtures.fixture_number` 暂不增加数据库唯一约束。
+
+
+## 2026-12-25 设备端 API 统一业务响应信封
+- 除程序文件下载 `GET /programs/{filename}` 外，所有设备端 JSON 接口统一返回 `{success, code, message, data}`；业务失败 HTTP 200 + `success=false`，参数格式错误 HTTP 422，内部异常 HTTP 500 + `code="500"`。
+- 统一覆盖 `/api/health`、`/api/program`、`/api/program/status`、`/api/v1/test-results`、`/api/workpiece/check-in`、`/api/open-variables/query`、`/api/open-variables/update`、`/api/device/heartbeat`、`/api/device/test-start`、`/api/device/test-end`、`/api/fixture/code`。
+- 公共信封构造与 `ServiceError` 映射集中在 `src/py_server/api/device_response.py`；业务状态码为字符串：`200` 成功、`400` 校验失败、`404` 不存在、`409` 冲突、`500` 内部异常。
+- `POST /api/v1/test-results` 的内部异常由原 HTTP 200/code 400 改为 HTTP 500/code 500；重复和校验失败仍为 HTTP 200/code 400。
+- `/api/ui/open-variables` 保持页面接口的 `{code: 0, data}` 格式；开放性变量页面 `variables.js` 的 `unwrap()` 同时兼容设备端新信封与页面旧格式。
+- 新增 ADR-0029，并同步设备端 API 文档、MES 上传接口文档、README、架构摘要和全量测试。
+
+
+## 2026-12-25 测试结果字段 INTEGER 编码
+- `POST /api/v1/test-results` 请求的 `result`、`isfinalreport`、明细 `TestResult` 改为严格 JSON 整数 `1/0`：`result` 1=PASS/0=FAIL，`isfinalreport` 1=最终报告/0=非最终报告，`TestResult` 1=通过/0=失败；旧字符串/布尔/null 返回 422，整数越界返回业务失败 400。
+- 数据库 `test_records.result`/`is_final_report`、`test_record_details.test_result`、`flow_product_overview.last_test_result` 改为 `INTEGER` 并约束 `IN (0,1)`；`is_final_report` 默认 0。旧库启动迁移自动转换旧文本值，保留 ID 和外键，未知值迁移报错中止。
+- 查询/筛选 API：`/api/ui/product/report-query` 返回整数 `result`/`is_final_report`，只接受 `0/1` 筛选参数；`/api/ui/product/report-details` 与测试履历返回整数 `test_result`/`TestResult`；工件/流转状态枚举仍保持文本。
+- UI 展示层用 `formatResult`/`formatFinalReport` 把 `1/0` 映射为原有文字；CSV 模板继续用 `bool:` 把 `1/0` 显示为通过/失败、是/否。`workpiece_status`、`flow_status`、看板槽位状态不变。
+- 新增 ADR-0030，并同步数据库/协议/CSV/README/指南文档及迁移测试。

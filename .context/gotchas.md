@@ -408,3 +408,14 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - 协议字段名报错（如 `stationunit`/`fixtureunit` 非整数）保留原始协议值；中文业务提示中的“工位 N / 治具测试单元 N / 仓位 N”用 `内部值 + 1`。
 - `repositories/base.py` 的 `Conn.execute()` 返回自定义 `Result`，只有 `fetchone()` / `fetchall()` / `scalar_one()`，没有 SQLAlchemy 的 `scalar()` / `scalars()`；取单值用 `.fetchone()[0]`，取单列列表用 `[r[0] for r in ...fetchall()]`。`Row` 支持 `row[0]` 和 `row["col"]`，但直接 `row == (0, 1)` 元组比较不成立，需逐列比较。
 - 0 基迁移只能由 `ensure_zero_based_numbering()` 按 `PRAGMA user_version` 执行一次；新增旧的 1 基重建迁移不要在它之后再次平移同一批列，legacy `device_heartbeats` 单独在心跳迁移里减 1。
+
+
+### 2026-12-25 设备端统一信封与 FastAPI 响应模型
+- 设备端路由需要同时返回成功字典（或 Pydantic 模型）和失败 `JSONResponse` 时，路由装饰器必须显式设置 `response_model=DeviceEnvelope`（或具体响应模型）；不要只依赖 `dict | JSONResponse` 返回注解，否则 FastAPI 会尝试从不支持的联合类型推断响应模型并在应用导入时失败。
+- 统一信封 helper 位于 `src/py_server/api/device_response.py`；`/api/ui/open-variables` 仍是页面接口 `{code, data}` 格式，开放性变量页面 `unwrap()` 需要同时识别 `success` 信封和旧 `code` 格式。
+
+
+### 2026-12-25 测试结果 INTEGER 迁移
+- `test_records.result` / `is_final_report`、`test_record_details.test_result`、`flow_product_overview.last_test_result` 现为 `INTEGER` `1/0`；旧库迁移表达式必须同时兼容 `PASS/FAIL`、`true/false` 和已是 `1/0` 的值，无法识别的值由目标 CHECK 约束拒绝，不能静默兜底。
+- `_rebuild_table_in_order`、`_rebuild_table_shifted` 和 `ensure_test_record_detail_measure_unit` 在重建旧表时都会调用 `_legacy_result_int_sql` 转换结果列；`ensure_test_result_integer_fields` 放在 schema 迁移末尾，用于捕获列名已一致但类型仍为 TEXT 的旧库。`flow_product_overview` 必须使用 `_sqlite_rebuild_session()` 关闭外键后重建，避免破坏子表引用。
+- 上传协议的 `TestResultUploadIn` 使用 `StrictInt` 接收 `result`、`isfinalreport`、`TestResult`；旧字符串/布尔/null 返回 422，整数越界在 application 校验返回业务失败 400。`workpiece_status`、`flow_status` 仍是文本状态枚举，不能跟着改为 `1/0`。

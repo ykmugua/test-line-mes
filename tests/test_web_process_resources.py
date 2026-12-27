@@ -648,3 +648,36 @@ def test_process_resources_device_list_opens_station_manager_modal(client):
     assert ".resource-enabled-count" in css
     assert ".resource-usage-value" in css
     assert ".resource-usage-value.is-limit" in css
+
+
+def test_process_resources_fixture_create_uses_existing_template(client):
+    simple_js = client.get("/ui/process-resources/simple-views.js").text
+    fixture_start = simple_js.index("  fixtures: {")
+    fixture_end = simple_js.index("  trays: {", fixture_start)
+    fixtures_config = simple_js[fixture_start:fixture_end]
+
+    assert 'idField: "fixture_code"' in fixtures_config
+    assert 'templateField: "fixture_code"' in fixtures_config
+    assert 'templateClearFields: ["fixture_number"]' in fixtures_config
+    assert "可从原有模板预填名称、型号、测试单元数和备注" in fixtures_config
+    assert "从原有模板中新建" in simple_js
+    assert '<option value="">空白新增</option>' in simple_js
+    assert "row[templateField]" in simple_js
+    assert "row[this.config.templateField]" in simple_js
+    assert "_applyCreateTemplate" in simple_js
+    assert 'clearFields.has(field.field) ? "" : (template[field.field] ?? "")' in simple_js
+    assert 'field.default !== undefined ? field.default : ""' in simple_js
+
+
+def test_process_resources_device_and_fixture_create_forms_omit_enabled_counts_and_use_desktop_single_row(client):
+    simple_js = client.get("/ui/process-resources/simple-views.js").text
+    css = client.get("/ui/process-resources/process-resources.css").text
+
+    assert '["checkbox", "enabled-count", "stations", "testunits", "usage"].includes(field.type)' in simple_js
+    assert 'class="resource-create-form resource-create-form--${escapeHtml(config.key)}"' in simple_js
+    assert 'label: "启用工位数"' in simple_js
+    assert 'label: "启用单元数"' in simple_js
+    assert 'type: "enabled-count"' in simple_js
+    assert "@media (min-width: 1366px)" in css
+    assert ".resource-create-form--devices {" in css
+    assert ".resource-create-form--fixtures {" in css

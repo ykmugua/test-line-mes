@@ -356,7 +356,7 @@ function applyTestunitState(record, unitNo, enabled) {
 }
 
 function renderCreateField(field) {
-  if (["checkbox", "stations", "testunits", "usage"].includes(field.type)) return "";
+  if (["checkbox", "enabled-count", "stations", "testunits", "usage"].includes(field.type)) return "";
   const type = field.type === "number" ? "number" : "text";
   const min = field.type === "number" ? ` min="${field.min ?? 1}" step="1"` : "";
   const value = field.default !== undefined ? field.default : "";
@@ -442,7 +442,7 @@ export class SimpleResourceView {
             <p>${escapeHtml(config.createHint || "")}</p>
           </div>
         </div>
-        <form class="resource-create-form" data-create-form novalidate>
+        <form class="resource-create-form resource-create-form--${escapeHtml(config.key)}" data-create-form novalidate>
           ${templateOptions}
           ${config.fields.map((field) => renderCreateField(field)).join("")}
           <button class="btn primary" type="submit" data-create-submit>新增${escapeHtml(config.title)}</button>
@@ -504,24 +504,37 @@ export class SimpleResourceView {
     if (!form) return;
     const templateSelect = form.querySelector("[data-create-template]");
     templateSelect?.addEventListener("change", () => {
-      const template = (this.store.data[this.config.key] || []).find(
-        (row) => String(row[this.config.templateField]) === templateSelect.value,
-      );
-      if (!template) return;
-      for (const field of this.config.fields) {
-        const input = form.querySelector(`[data-create-field="${field.field}"]`);
-        if (!input) continue;
-        if (field.field === this.config.idField) {
-          input.value = "";
-          continue;
-        }
-        input.value = template[field.field] ?? "";
-      }
+      const template = templateSelect.value
+        ? (this.store.data[this.config.key] || []).find(
+          (row) => String(row[this.config.templateField]) === templateSelect.value,
+        )
+        : null;
+      this._applyCreateTemplate(template);
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       this._create();
     });
+  }
+
+  _applyCreateTemplate(template) {
+    const form = this.container.querySelector("[data-create-form]");
+    if (!form) return;
+    const errorEl = this.container.querySelector("[data-create-error]");
+    if (errorEl) errorEl.textContent = "";
+    const clearFields = new Set([
+      this.config.idField,
+      ...(this.config.templateClearFields || []),
+    ]);
+    for (const field of this.config.fields) {
+      const input = form.querySelector(`[data-create-field="${field.field}"]`);
+      if (!input) continue;
+      if (!template) {
+        input.value = field.default !== undefined ? field.default : "";
+        continue;
+      }
+      input.value = clearFields.has(field.field) ? "" : (template[field.field] ?? "");
+    }
   }
 
   _bindList(editable) {
@@ -1141,7 +1154,9 @@ export const SIMPLE_CONFIGS = {
     listTitle: "治具列表",
     tableClass: "fixture-table",
     idField: "fixture_code",
-    createHint: "治具码和治具名称必填；测试单元数必须大于 0；新增治具和测试单元默认启用；使用次数上限在“设置单元”弹窗中配置，留空表示不限。",
+    templateField: "fixture_code",
+    templateClearFields: ["fixture_number"],
+    createHint: "治具码和治具名称必填；可从原有模板预填名称、型号、测试单元数和备注；测试单元数必须大于 0；新增治具和测试单元默认启用；使用次数上限在“设置单元”弹窗中配置，留空表示不限。",
     filterPlaceholder: "筛选治具码、名称、型号、测试单元数、使用次数或单元状态",
     createSuccess: "治具已添加",
     saveSuccess: "治具已保存",

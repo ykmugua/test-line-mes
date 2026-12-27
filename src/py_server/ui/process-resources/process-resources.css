@@ -143,6 +143,29 @@
   align-items: end;
 }
 .resource-create-form .btn { min-height: 38px; justify-self: start; }
+@media (min-width: 1366px) {
+  .resource-create-form--devices {
+    grid-template-columns:
+      minmax(0, 1.2fr)
+      minmax(0, 1fr)
+      minmax(0, 1.1fr)
+      minmax(0, 1fr)
+      minmax(0, 0.7fr)
+      minmax(0, 1.2fr)
+      auto;
+  }
+  .resource-create-form--fixtures {
+    grid-template-columns:
+      minmax(0, 1.35fr)
+      minmax(0, 0.9fr)
+      minmax(0, 1.05fr)
+      minmax(0, 0.9fr)
+      minmax(0, 1.05fr)
+      minmax(0, 0.65fr)
+      minmax(0, 1fr)
+      auto;
+  }
+}
 .resource-create-form input[type="file"]:not(.file-upload-card__input) { padding: 5px; min-height: 36px; font-size: 11px; }
 .resource-process-form { grid-template-columns: minmax(200px, 1.4fr) minmax(140px, 0.9fr) minmax(180px, 1.2fr) minmax(150px, 1fr); }
 .resource-process-form__remark { grid-column: span 3; }

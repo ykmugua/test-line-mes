@@ -199,3 +199,15 @@
 - 上传协议 `result`/`isfinalreport`/`TestResult` 改为 StrictInt 强制 `1/0`；旧字符串拒绝，整数越界业务失败；应用层、看板聚合、工位失败明细、上游可信 PASS 判断、产品查询/筛选和种子数据统一使用整数结果，工件/流转状态枚举保持文本。
 - UI 产品查询格式化 `1/0` 为原有文字；CSV 模板继续用 `bool:` 映射文字。新增 `ensure_test_result_integer_fields` 启动迁移及旧文本转换逻辑，覆盖 `test_records`、`test_record_details`、`flow_product_overview`。
 - 新增 ADR-0030，更新设备端 API/上传接口/数据库/CSV/README/代码指南及 `.context` 文档；补充迁移与协议/查询回归测试。全量测试 `203 passed`。
+
+## 2026-12-26 治具支持从原有模板新建
+- 工艺与资源治具页新增“从原有模板中新建”：模板下拉只显示 `fixture_code`，包含全部未删除治具并默认“空白新增”。
+- 选择治具模板后清空 `fixture_code` 与 `fixture_number`，预填 `fixture_name`、`fixture_model`、`unit_count`、`remark`；新治具及测试单元仍按默认启用、使用次数 0、上限不限创建。
+- 抽离 `_applyCreateTemplate()`：切回“空白新增”会重置表单默认值，统一作用于工序/组件/设备/治具/载具；更新治具创建提示与 `docs/GLOSSARY.md` 的“资源模板”术语。
+- 补充 `tests/test_web_process_resources.py` 回归断言；全量测试 `204 passed`，Edge 无头验证模板下拉、预填、清空重置与按模板创建治具通过。
+
+## 2026-12-26 设备/治具创建表单精简与桌面单行
+- `renderCreateField()` 排除 `enabled-count`：新增设备/治具不再渲染“启用工位数/启用单元数”输入框；列表汇总列和“设置工位/设置单元”弹窗保留。
+- 创建表单增加 `resource-create-form--<key>` 修饰类；`@media (min-width: 1366px)` 下新增设备（7 个控件）与新增治具（8 个控件）单行展示，<1366px 回退自适应换行；创建提示文案保持不变。
+- 新建父级与全部工位/测试单元默认启用、模板新建不复制模板子项停用状态均沿用现有后端语义（`sync_device_stations` / `sync_fixture_testunits` 新增行 `enabled=1`）；补充页面源码断言测试。
+- 全量测试 `205 passed`；Edge 无头验证 1920/1440/1366 单行、1280 换行、760/390 无横向溢出；停用模板工位/测试单元后新建设备/治具子项仍全部启用。

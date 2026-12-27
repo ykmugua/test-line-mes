@@ -419,3 +419,9 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - `test_records.result` / `is_final_report`、`test_record_details.test_result`、`flow_product_overview.last_test_result` 现为 `INTEGER` `1/0`；旧库迁移表达式必须同时兼容 `PASS/FAIL`、`true/false` 和已是 `1/0` 的值，无法识别的值由目标 CHECK 约束拒绝，不能静默兜底。
 - `_rebuild_table_in_order`、`_rebuild_table_shifted` 和 `ensure_test_record_detail_measure_unit` 在重建旧表时都会调用 `_legacy_result_int_sql` 转换结果列；`ensure_test_result_integer_fields` 放在 schema 迁移末尾，用于捕获列名已一致但类型仍为 TEXT 的旧库。`flow_product_overview` 必须使用 `_sqlite_rebuild_session()` 关闭外键后重建，避免破坏子表引用。
 - 上传协议的 `TestResultUploadIn` 使用 `StrictInt` 接收 `result`、`isfinalreport`、`TestResult`；旧字符串/布尔/null 返回 422，整数越界在 application 校验返回业务失败 400。`workpiece_status`、`flow_status` 仍是文本状态枚举，不能跟着改为 `1/0`。
+
+### 2026-12-26 治具模板新建
+- 无头 Edge 验证工艺与资源简单资源列表时，可编辑的治具/设备等单元格是 `<input>`，新增行检查不能用 `tr.textContent.includes(code)`，应检查 `tr input` 的 `value`，否则会误判为新增超时。
+
+### 2026-12-26 简单资源创建表单单行列数
+- 工艺与资源简单资源创建表单的实际控件数包含模板下拉与提交按钮：设备 7 个、治具 8 个；`enabled-count` 已从 `renderCreateField()` 排除但仍是列表派生列。编写桌面单行网格（≥1366px）时要按实际控件列数配置，否则设备会变成 6+1 换行。

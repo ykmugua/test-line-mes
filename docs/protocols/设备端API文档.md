@@ -118,30 +118,47 @@
     "device_id": "TEST-01",
     "product": "P-1001",
     "program_version": "v1.2.0",
-    "download_url": "http://192.168.1.50:8000/programs/TEST-01_v1.2.0.zip",
+    "download_url": "http://192.168.1.50:8000/programs/TEST-01_v1.2.0.7z",
     "sha256": "压缩包SHA256（仅用于下载完整性校验）",
-    "manifest_hash": "manifestHash（用于判断程序内容是否变化）",
+    "manifest_hash": "程序内容指纹（大写 SHA256）",
+    "manifest": {
+      "fileCount": 1,
+      "manifestHash": "程序内容指纹（大写 SHA256）",
+      "files": [
+        {
+          "path": "folder/a.tfs",
+          "sha256": "文件内容的大写 SHA256"
+        }
+      ]
+    },
     "last_pull_at": "2026/11/27 09:00:00.000",
     "server_time": "2026/11/27 09:00:01.000"
   }
 }
 ```
 
+说明：
+
+- 程序版本压缩包只接受 `.7z`；压缩包根目录就是程序根目录，不剥离唯一的顶层文件夹。
+- `manifest` 由服务端从 `.7z` 解压后的全部文件计算：忽略根目录 `manifest-sha256.json`，路径使用相对路径和 `/`，按 Python 默认 `sorted()` 排序，文件摘要使用大写 SHA-256，拼接 `path:sha256` 后用 `\n` 连接（末尾无换行），再对 UTF-8 字节计算 SHA-256 并大写得到 `manifestHash`。
+- 旧版本或没有程序清单的版本返回 `manifest: null`，同时保留 `manifest_hash`。
+- `sha256` 是上传压缩包本身的 SHA-256，仅用于下载完整性校验；`manifestHash` 用于判断程序内容是否变化。
+
 主要错误：
 
 - 参数缺失或格式错误：HTTP 422
 - 业务校验失败：HTTP 200 + `success=false`，`code="400"`，`message` 返回原因
-- 未找到匹配程序时返回 `success=true`、`code="200"`，`data` 中各程序字段为空字符串（兼容空响应）
+- 未找到匹配程序时返回 `success=true`、`code="200"`，`data` 中各程序字段为空字符串，且 `manifest` 为 `null`（兼容空响应）
 
 设备端更新判断：
 
-1. 用本地 `manifest-sha256.json` 的 `manifestHash` 与 `manifest_hash` 比较，相同则不下载。
-2. 不同则按 `download_url` 下载压缩包；`manifestHash` 已随程序元数据返回，无需从 MES 下载 manifest 文件。
-3. 下载完成后用 `sha256` 校验压缩包是否完整；该值不用于判断程序内容版本。
+1. 比较本地程序内容指纹与 `manifest_hash`（或 `manifest.manifestHash`），相同则不下载。
+2. 不同则按 `download_url` 下载 `.7z` 压缩包，并用 `sha256` 校验压缩包是否完整。
+3. 解压到程序根目录后，使用与 `src/py_server/domain/program_manifest.py` 相同的算法计算本地 `manifestHash`；不要把压缩包内可选的 `manifest-sha256.json` 作为计算输入。`sha256` 不用于判断程序内容版本。
 
 ### 4.2 GET `/programs/{filename}`
 
-下载程序压缩包。`filename` 取 `/api/program` 返回的 `download_url` 文件名部分。
+下载 `.7z` 程序压缩包。`filename` 取 `/api/program` 返回的 `download_url` 文件名部分。
 
 响应：二进制文件流，`Content-Disposition` 带原文件名。该接口不使用业务信封；文件不存在返回 HTTP 404。
 
@@ -700,7 +717,7 @@ GET /api/fixture/code?fixture_number=NB-NO-001
 1. GET  /api/health                    确认服务在线
 2. POST /api/device/heartbeat           启动后及周期上报在线
 3. GET  /api/program                   获取程序元数据
-4. GET  /programs/{filename}           下载程序压缩包
+4. GET  /programs/{filename}           下载 `.7z` 程序压缩包
 5. POST /api/program/status             上报当前程序版本/manifestHash/自检结果
 6. GET  /api/fixture/code              按治具识别编号获取治具码与治具信息
 7. POST /api/device/test-start          按治具测试单元开始测试

@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from ....repositories import fixture_testunit_repo, master_data_repo, process_resource_repo
 from ....repositories.base import with_conn
+from ....services.programs import get_program_version_manifest
 from ...websocket.dashboard import dashboard_events
 from ...schemas import (
     FixtureTestUnitEnabledIn,
@@ -31,6 +32,12 @@ def get_master() -> dict:
 def get_program_history(name: str) -> list[dict]:
     """获取program_history。"""
     return master_data_repo.list_program_history(name)
+
+
+@router.get("/api/ui/program-versions/{version_id}/manifest")
+def get_program_version_manifest_api(version_id: int) -> dict:
+    """获取指定程序版本的完整程序清单。"""
+    return get_program_version_manifest(version_id)
 
 
 @router.delete("/api/ui/program-version/{version_id}")

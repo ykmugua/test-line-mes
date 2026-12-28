@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 
 from .. import engine as eg
 from .. import db
@@ -409,8 +409,8 @@ def create_program_master(
 
 def upsert_program_version_for_publish(
     conn: Conn, program_code: str, program_version: str, *, sha256: str,
-    manifest_hash: str, download_url: str, version_description: str = "",
-    enabled: bool = True,
+    manifest_hash: str, manifest_json: str, download_url: str,
+    version_description: str = "", enabled: bool = True,
 ) -> None:
     """发布程序时写入或更新程序版本。"""
     program_id = conn.execute(
@@ -420,6 +420,7 @@ def upsert_program_version_for_publish(
     values = {
         "sha256": sha256,
         "manifest_hash": manifest_hash,
+        "manifest_json": manifest_json,
         "download_url": download_url,
         "version_description": version_description,
         "enabled": 1 if enabled else 0,
@@ -454,6 +455,7 @@ def list_program_versions_for_device(conn: Conn, product: str | None) -> list[di
             eg.program_versions.c.program_version,
             eg.program_versions.c.sha256,
             eg.program_versions.c.manifest_hash,
+            eg.program_versions.c.manifest_json,
             eg.program_versions.c.download_url,
         )
         .select_from(eg.program_versions)
@@ -474,12 +476,23 @@ def list_program_versions_for_device(conn: Conn, product: str | None) -> list[di
     return rows
 
 def list_program_versions(conn: Conn | None = None) -> list[dict]:
+    """列出程序版本；只返回文件数，不把完整 manifest_json 放进总快照。"""
     if conn is None:
         with with_read_conn() as c:
             return list_program_versions(c)
     stmt = (
         select(
-            eg.program_versions,
+            eg.program_versions.c.id,
+            eg.program_versions.c.program_id,
+            eg.program_versions.c.program_version,
+            eg.program_versions.c.manifest_hash,
+            func.json_extract(eg.program_versions.c.manifest_json, "$.fileCount").label("file_count"),
+            eg.program_versions.c.version_description,
+            eg.program_versions.c.download_url,
+            eg.program_versions.c.sha256,
+            eg.program_versions.c.enabled,
+            eg.program_versions.c.created_at,
+            eg.program_versions.c.deleted,
             eg.programs.c.program_code.label("program_code"),
             eg.programs.c.program_name.label("program_name"),
         )
@@ -491,13 +504,26 @@ def list_program_versions(conn: Conn | None = None) -> list[dict]:
     rows = []
     for row in conn.execute(stmt).fetchall():
         data = _dict(row)
+        file_count = data.get("file_count")
         data.update({
             "program_id": int(data.get("program_id", 0)),
             "program_code": str(data.get("program_code") or ""),
             "program_name": str(data.get("program_name") or ""),
+            "file_count": None if file_count is None else int(file_count),
         })
         rows.append(data)
     return rows
+
+
+def find_program_version_by_id(conn: Conn, version_id: int) -> dict[str, Any] | None:
+    """按代理键读取未删除的程序版本（含完整 manifest_json，仅供内部使用）。"""
+    row = conn.execute(
+        select(eg.program_versions).where(
+            eg.program_versions.c.id == version_id,
+            eg.program_versions.c.deleted == 0,
+        )
+    ).fetchone()
+    return None if row is None else _dict(row)
 
 
 def replace_program_versions(conn: Conn, rows: list[dict]) -> None:
@@ -592,7 +618,11 @@ def update_program_version(
     updated = conn.execute(
         select(eg.program_versions).where(eg.program_versions.c.id == version_id)
     ).fetchone()
-    return _dict(updated) if updated is not None else None
+    if updated is None:
+        return None
+    data = _dict(updated)
+    data.pop("manifest_json", None)
+    return data
 
 
 def _version_is_referenced(conn: Conn, version_id: int) -> bool:

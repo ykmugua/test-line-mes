@@ -127,13 +127,13 @@ src/py_server/
 
 - `api/app.py`：应用生命周期中执行数据库初始化，注册路由、静态页面和 WebSocket。
 - `api/routers/device/`：
-  - `program.py`：健康检查、程序查询、程序下载与程序状态上报；
+  - `program.py`：健康检查、程序查询（含服务端清单）、`.7z` 上传与下载、程序状态上报；
   - `test_result.py`：V1.4 测试结果整单上传；
   - `workpiece_check_in.py`：设备扫描工件后的放行查询；
   - `control.py`：设备工位心跳、测试开始和测试结束信号；
   - `open_variables.py`：开放性变量查询与更新。
 - `api/routers/ui/`：
-  - `master_data.py`：主数据快照与分类保存；
+  - `master_data.py`：主数据快照、分类保存、程序版本说明/启停与独立程序清单读取；
   - `product_query.py`：产品流转、测试报告、CSV 模板、工位操作台接口；
   - `dashboard.py` / `dashboard_devices.py`：看板实时数据、工位状态/启停、监控阈值与按工艺、设备工位保存的监控配置；
   - `users.py`：账号登录和管理。
@@ -147,7 +147,7 @@ src/py_server/
 | 模块 | 职责 |
 | --- | --- |
 | `common.py` | 服务异常、输入清洗、事务上下文 |
-| `programs.py` | 程序主数据、版本发布、程序与设备绑定、程序状态 |
+| `programs.py` | 程序主数据、`.7z` 版本发布与服务端清单计算、设备程序查询、程序状态 |
 | `operations.py` | 测试上报、可信性判定、联锁放行、工件解锁 |
 | `workbench.py` | 工位配方、入站校验、载具载荷与仓位规则 |
 | `flows.py` | 载具解绑、工件释放、无载具工件下线、结束当前在制 |
@@ -171,6 +171,7 @@ src/py_server/
 ### 5.5 领域层 `domain/`
 
 - `trust/`：`ProgramTrustPolicy`、可信结论与程序内容指纹判断；
+- `program_manifest.py`：仅使用 Python 标准库的程序清单算法，递归计算文件 SHA-256、排序并生成 `manifestHash`，供服务端、脚本和设备端复用；
 - `interlock/`：`InterlockPolicy` 判定设备可信、工件锁定、FAIL、人工放行和前道设备条件；
 - `workpiece/`：`Workpiece` 状态模型与人工放行标记。
 
@@ -189,7 +190,7 @@ src/py_server/
 - `dashboard_repo.py` / `dashboard_statistics_repo.py` / `dashboard_device_repo.py`：看板统计、设备工位快照和按“工艺 + 设备 + 工位”保存的监控显示配置。
 - `device_heartbeat_repo.py` / `device_station_repo.py` / `fixture_testunit_repo.py` / `station_test_state_repo.py` / `station_repo.py`：看板设备心跳、工位状态全量落库与启停、治具测试单元状态全量落库与启停及使用次数/上限维护、测试单元条码状态、报告聚合和工位状态摘要。
 - `open_variable_repo.py`：开放性变量存储。
-- `program_files.py`：程序压缩包安全路径、下载地址与包校验。
+- `program_files.py`：`.7z` 路径/链接/大小限制校验、临时目录解压、清单计算入口，以及原始压缩包的原子保存与下载路径解析。
 - `schema_migration_repo.py` / `hard_delete_migration_repo.py` / `open_variable_migration_repo.py`：启动时的轻量结构迁移。
 
 ### 5.7 报告与导出
@@ -305,8 +306,9 @@ POST /api/ui/workbench/inbound
 ### 8.5 程序发布与可信判断
 
 ```text
-新增程序主数据 -> 新增程序版本（manifestHash + 压缩包）
-设备 GET /api/program -> 获取 manifestHash、下载地址和压缩包 SHA256
+新增程序主数据 -> 上传 .7z 程序版本（原始压缩包保存到 data/programs）
+服务端在临时目录解压并计算程序清单 -> 写入 manifest_hash 与 manifest_json
+设备 GET /api/program -> 获取 manifest 对象、manifest_hash、下载地址和压缩包 SHA256
 设备 POST /api/program/status -> 上报当前程序指纹和自检状态
 测试结果上报 -> ProgramTrustPolicy 判定可信性
 ```

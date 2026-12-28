@@ -227,3 +227,17 @@
 - 更新术语表、ADR-0033、ADR 索引、工艺配置数据库约定、CODEBASE_GUIDE、README、协议/流转/报告数据库文档；新增工艺资源重构回归测试。全量 pytest `220 passed`，`node --check` 通过。
 
 - 最终验证补齐：组件/工艺改名保持代理键绑定的回归测试通过；全量 `.venv\Scripts\python.exe -m pytest` 使用默认 6 个 worker，结果 `221 passed`；修改后的 4 个 JS 文件 `node --check` 全部通过；Kettu 浏览器实测工艺详情、可用性表、设备型号/工位/绑定新增及 `POST /api/ui/master/process_step_configuration` 保存成功。
+
+## 2026-12-28 程序版本 .7z 上传与服务端程序清单
+- 程序版本上传改为仅接受 `.7z`，原始压缩包原样保存到 `data/programs`，命名 `{program_code}_{program_name}_{program_version}.7z`，`program_versions.sha256` 保存压缩包 SHA-256。
+- 新增纯标准库 `src/py_server/domain/program_manifest.py`（忽略根目录 `manifest-sha256.json`、相对路径 `/`、大写文件 SHA-256、Python 默认 `sorted()`、`path:sha256` 以 `\n` 连接、UTF-8 再 SHA-256 并大写）；上传时用 `py7zr` 在临时目录解压并按单文件 <=200MB、总大小 <=500MB、文件数 <=2000 校验，拒绝 `..`/绝对路径/盘符/符号链接/特殊成员。
+- `program_versions` 新增 `manifest_json`，启动迁移 `ensure_program_fields()` 兼容旧库并保持旧数据 `NULL`（不回填旧 `manifest_hash`）；写入完整清单结果 `{fileCount, manifestHash, files}`。
+- `GET /api/program` 的 `data` 增加 `manifest`（旧版本或无清单为 `null`）并保留 `manifest_hash`；新增 `GET /api/ui/program-versions/{id}/manifest`；`/api/ui/master` 仅暴露 `file_count`，不携带完整清单。
+- 程序页移除 manifest-sha256 输入框与 JSON 上传卡片，上传只接受 `.7z`，版本表新增文件数列与“查看清单”弹窗，页面提示“进入程序文件夹后全选压缩”；保留现有程序计划弹窗与视觉风格。
+- 删除旧 `scripts/sha256-generator/sha256-generator.ps1` 与旧示例清单，新增 Python `generate_manifest.py` / `verify_manifest.py` 复用同一算法；新增 ADR-0032 并将 ADR-0007 标记为被替代，同步术语表、数据库约定、代码指南、设备协议、README 与 `.context` 记录。
+- 验证：相关专项测试通过；全量 `.\.venv\Scripts\python.exe -m pytest`（默认 6 worker）`220 passed`（28.47s）。
+
+## 2026-12-28 合并程序上传与工艺资源重构
+- 合并程序版本 `.7z` 上传/服务端 manifest 与工艺资源四层重构两个子任务，解决 README、ADR 索引、数据库约定、`.context`、`master_data_repo.py` 与样式表冲突。
+- 将工艺资源回归测试中的程序版本发布改为 `.7z` 上传并移除旧 `manifest_hash` 字段；同步主工作区 `.venv` 的 `py7zr` 依赖。
+- 合并后全量 `.venv\Scripts\python.exe -m pytest`（默认 6 worker）通过：`231 passed`；修改的 JS 文件 `node --check` 全部通过。

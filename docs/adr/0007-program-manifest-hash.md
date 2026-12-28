@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted
+Superseded by [ADR-0032](./0032-server-calculated-program-manifest.md)
 
 ## 背景
 

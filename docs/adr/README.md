@@ -5,7 +5,7 @@
 - 文件命名：`NNNN-kebab-case-title.md`
 - 状态：`Accepted`（已接受）、`Superseded`（已被替代）、`Deprecated`（已废弃）
 - 历史编号 `0001` 未保留在当前仓库；为避免破坏既有引用，不重新编号。
-- 新 ADR 从 `0029` 继续递增。
+- 新 ADR 从 `0033` 继续递增。
 
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@
 | [0004](./0004-business-key-surrogate-snapshot.md) | 业务编号、内部代理键与名称快照 | 已接受 |
 | [0005](./0005-upload-idempotency-key.md) | 测试报告上传幂等键 | 已接受 |
 | [0006](./0006-soft-delete-config-resources.md) | 配置资源软删除边界 | 已接受 |
-| [0007](./0007-program-manifest-hash.md) | 程序内容指纹与下载完整性校验分离 | 已接受 |
+| [0007](./0007-program-manifest-hash.md) | 程序内容指纹与下载完整性校验分离 | 已被 0032 替代 |
 | [0008](./0008-program-and-version-separation.md) | 程序主数据与程序版本分离创建 | 已接受 |
 | [0009](./0009-dashboard-monitor-membership.md) | 监控设备归属工艺资源与看板显示分离 | 已被 0018 替代 |
 | [0010](./0010-same-origin-web-ui.md) | FastAPI 同源托管原生 Web UI | 已接受 |
@@ -39,9 +39,8 @@
 | [0029](./0029-device-api-uniform-response-envelope.md) | 设备端 API 统一业务响应信封 | 已接受 |
 | [0030](./0030-test-result-integer-encoding.md) | 测试结果字段统一采用 0/1 INTEGER 编码 | 已接受 |
 | [0031](./0031-program-plan-master-and-settings.md) | 程序计划主数据与程序页维护 | 已接受（工艺资源引用部分由 0033 更新） |
+| [0032](./0032-server-calculated-program-manifest.md) | 服务端计算程序清单与统一 Python 算法 | 已接受 |
 | [0033](./0033-process-step-device-model-component-program-binding.md) | 工艺 → 工序 → 设备型号 → 组件程序绑定 | 已接受 |
-
-- 编号 `0032` 预留给尚未合并的程序上传 `.7z`/manifest 改造。
 
 ## 维护约定
 

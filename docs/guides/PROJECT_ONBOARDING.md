@@ -84,6 +84,7 @@ uv sync
 
 阅读：
 
+- `domain/program_manifest.py`（服务端/设备端共享清单算法）
 - `domain/trust/policy.py`
 - `domain/trust/fingerprint.py`
 - `domain/interlock/policy.py`

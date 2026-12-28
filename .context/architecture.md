@@ -100,3 +100,9 @@ src/py_server/
 ## 9. 2026-12-28 工艺资源四层重构
 - 工艺配置改为 `processes -> process_routes(remark) -> process_step_device_models -> process_step_station_fixtures / process_step_program_bindings`，每道工序另以 `process_step_tray_models` 保存允许载具型号；完整决策与理由见 [ADR-0033](../docs/adr/0033-process-step-device-model-component-program-binding.md)。
 - 组件是否可用某工艺由每个工序至少一条有效组件程序绑定反推；`processes.component_no` 和 `process_step_resources` 仅保留兼容，不读写、不回填、不参与运行时。
+
+## 10. 本轮补充：服务端程序清单
+
+- 程序版本上传仅接受 `.7z`，原始压缩包保存到 `data/programs`；服务端在临时目录解压并校验路径、符号链接与大小限制后，通过纯标准库 `domain/program_manifest.py` 计算 `manifestHash` 和完整 `manifest_json`。
+- `/api/program` 返回 `manifest` 对象与 `manifest_hash`（旧版本为 `manifest: null`）；`/api/ui/master` 只返回文件数，完整清单走独立接口。
+- 详见 [ADR-0032](../docs/adr/0032-server-calculated-program-manifest.md)。

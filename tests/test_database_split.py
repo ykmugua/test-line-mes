@@ -7,6 +7,7 @@ from sqlalchemy import text
 from py_server import services
 from py_server.repositories import flow_store, master_data_repo
 from py_server.repositories.base import with_conn
+from tests.helpers import make_7z
 
 EXPECTED_TABLES = {
     "users",
@@ -74,8 +75,8 @@ def test_unified_database_has_only_new_tables(isolated):
 
 def test_program_version_uses_surrogate_foreign_key_with_business_snapshot(client, bench):
     services.create_program("PROG-FK-TEST", "FK_PROG")
-    result = services.publish_program_file(
-        "PROG-FK-TEST", "v1", "fw.zip", b"fk", manifest_hash="FKHASH"
+    services.publish_program_file(
+        "PROG-FK-TEST", "v1", "fw.7z", make_7z({"fk.txt": b"fk"})
     )
     with with_conn() as conn:
         row = conn.execute(text(

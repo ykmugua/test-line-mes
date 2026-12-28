@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from .. import db
+import json
+
+from .. import constants, db
 from ..application import report_program_status as _report_program_status_uc
 from ..repositories import binding_repo, master_data_repo, program_files
 from ..repositories.base import Conn
@@ -117,39 +119,46 @@ def create_program(program_code, program_name, enabled=True, remark="") -> dict:
 
 def publish_program_file(
     program_code, program_version, filename, content,
-    manifest_hash, version_description="", enabled=True,
+    version_description="", enabled=True,
 ) -> dict:
-    """保存程序压缩包，并把压缩包 SHA256 / manifestHash 写入已有程序的版本。"""
+    """校验并原样保存 .7z，服务端计算程序清单后写入已有程序的版本。"""
     program_code = _clean_text(program_code, "程序号").strip()
     program_version = _clean_text(program_version, "程序版本").strip()
-    if not program_code:
-        raise ServiceError("程序号不能为空")
-    if not program_version:
-        raise ServiceError("程序版本不能为空")
-    manifest_hash = _clean_text(manifest_hash, "manifestHash").strip().upper()
-    if not manifest_hash:
-        raise ServiceError("manifestHash 不能为空")
+    if not str(filename or "").lower().endswith(constants.PROGRAM_ARCHIVE_SUFFIX):
+        raise ValidationError("程序版本仅支持 .7z 压缩包")
     with _read() as conn:
         program = master_data_repo.find_program_by_code(conn, program_code)
     if program is None:
         raise ServiceError("程序号不存在")
     program_name = program["program_name"]
+    try:
+        manifest = program_files.calculate_archive_manifest(content)
+    except program_files.ProgramFileError as exc:
+        raise ValidationError(str(exc)) from exc
+    manifest_hash = str(manifest["manifestHash"])
+    manifest_json = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
     saved = program_files.save_program_file(
         program_code=program_code,
         program_name=program_name,
         program_version=program_version,
-        filename=filename,
         content=content,
     )
-    with _tx() as conn:
-        master_data_repo.upsert_program_version_for_publish(
-            conn, program_code, program_version,
-            sha256=saved["sha256"],
-            manifest_hash=manifest_hash,
-            download_url=saved["url"],
-            version_description=version_description or "",
-            enabled=enabled,
-        )
+    try:
+        with _tx() as conn:
+            master_data_repo.upsert_program_version_for_publish(
+                conn, program_code, program_version,
+                sha256=saved["sha256"],
+                manifest_hash=manifest_hash,
+                manifest_json=manifest_json,
+                download_url=saved["url"],
+                version_description=version_description or "",
+                enabled=enabled,
+            )
+    except Exception:
+        program_files.restore_program_file(saved)
+        raise
+    program_files.finalize_program_file(saved)
+    saved.pop("_backup_path", None)
     return {
         "program_code": program_code,
         "program_name": program_name,
@@ -158,7 +167,37 @@ def publish_program_file(
         "url": saved["url"],
         "sha256": saved["sha256"],
         "manifest_hash": manifest_hash,
+        "file_count": manifest["fileCount"],
     }
+
+
+def get_program_version_manifest(version_id: int) -> dict:
+    """读取程序版本的完整清单；旧版本没有 manifest_json 时返回 404。"""
+    with _read() as conn:
+        row = master_data_repo.find_program_version_by_id(conn, int(version_id))
+    if row is None:
+        raise NotFoundError(f"程序版本 {version_id} 不存在")
+    raw = row.get("manifest_json")
+    if not raw:
+        raise NotFoundError(f"程序版本 {version_id} 暂无程序清单")
+    try:
+        manifest = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ServiceError("程序清单数据无效") from exc
+    if not isinstance(manifest, dict):
+        raise ServiceError("程序清单数据无效")
+    return manifest
+
+
+def _parse_manifest_json(raw) -> dict | None:
+    """解析已存储的程序清单；旧版本无数据或数据损坏时按无清单处理。"""
+    if not raw:
+        return None
+    try:
+        manifest = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return manifest if isinstance(manifest, dict) else None
 
 
 def record_program_pull(device_id: str, product: str | None) -> dict:
@@ -178,6 +217,7 @@ def get_program_for_device(device_id: str, product: str | None) -> dict:
             "program_version": "",
             "sha256": "",
             "manifest_hash": "",
+            "manifest": None,
             "download_url": "",
         }
     row = rows[0]
@@ -188,6 +228,7 @@ def get_program_for_device(device_id: str, product: str | None) -> dict:
         "program_version": row.get("program_version") or "",
         "sha256": row.get("sha256") or "",
         "manifest_hash": row.get("manifest_hash") or "",
+        "manifest": _parse_manifest_json(row.get("manifest_json")),
         "download_url": download_url,
     }
 

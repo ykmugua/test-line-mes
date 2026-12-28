@@ -61,6 +61,7 @@ def get_program(
             "download_url": info.get("download_url") or "",
             "sha256": info.get("sha256") or "",
             "manifest_hash": info.get("manifest_hash") or "",
+            "manifest": info.get("manifest"),
             "last_pull_at": db.utc_now_iso(),
             "server_time": db.utc_now_iso(),
         },
@@ -138,17 +139,15 @@ def ui_create_program(
 async def ui_create_program_version(
     program_code: str = Form(..., min_length=1),
     program_version: str = Form(..., min_length=1),
-    manifest_hash: str = Form(..., min_length=1),
     version_description: str = Form(""),
     enabled: bool = Form(True),
     file: UploadFile = File(...),
 ) -> dict:
-    """新增程序版本：保存压缩包并写入程序版本。"""
+    """新增程序版本：校验 .7z、计算清单并写入程序版本。"""
     content = await file.read()
     return services.publish_program_file(
         program_code=program_code,
         program_version=program_version,
-        manifest_hash=manifest_hash,
         version_description=version_description,
         enabled=enabled,
         filename=file.filename or "program.bin",

@@ -203,6 +203,7 @@ program_versions = Table(
     Column("program_id", Integer, nullable=False),
     Column("program_version", Text, nullable=False),
     Column("manifest_hash", Text),
+    Column("manifest_json", Text),
     Column("version_description", Text),
     Column("download_url", Text),
     Column("sha256", Text),

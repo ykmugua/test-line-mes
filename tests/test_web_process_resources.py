@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.helpers import make_7z
+
 
 def _device_station_rows(device_code: str) -> list[tuple[int, bool]]:
     from sqlalchemy import select
@@ -58,17 +60,18 @@ def test_program_master_save_preserves_versions_and_patch_delete(client):
         data={
             "program_code": "PROG-KEEP",
             "program_version": "v1.0.0",
-            "manifest_hash": "ABC123",
             "version_description": "首版",
             "enabled": "false",
         },
-        files={"file": ("fw.zip", b"payload", "application/zip")},
+        files={"file": ("fw.7z", make_7z({"payload.txt": b"payload"}), "application/x-7z-compressed")},
     )
     assert published.status_code == 200, published.text
 
     master = client.get("/api/ui/master").json()
     version = next(item for item in master["program_versions"] if item["program_code"] == "PROG-KEEP")
-    assert version["manifest_hash"] == "ABC123"
+    assert len(version["manifest_hash"]) == 64
+    assert version["manifest_hash"] == version["manifest_hash"].upper()
+    assert version["file_count"] == 1
     assert int(version["enabled"]) == 0
 
     updated_programs = [dict(item) for item in master["programs"]]
@@ -82,7 +85,8 @@ def test_program_master_save_preserves_versions_and_patch_delete(client):
     program = next(item for item in after_save["programs"] if item["program_code"] == "PROG-KEEP")
     assert program["program_name"] == "保留版本改名"
     preserved = next(item for item in after_save["program_versions"] if item["program_code"] == "PROG-KEEP")
-    assert preserved["manifest_hash"] == "ABC123"
+    assert preserved["manifest_hash"] == version["manifest_hash"]
+    assert preserved["file_count"] == 1
     assert preserved["program_version"] == "v1.0.0"
     assert int(preserved["enabled"]) == 0
 
@@ -187,11 +191,10 @@ def test_process_resources_master_roundtrip(client):
         data={
             "program_code": "PRG1",
             "program_version": "v1.0.0",
-            "manifest_hash": "ABC",
             "version_description": "首版",
             "enabled": "true",
         },
-        files={"file": ("fw.zip", b"payload", "application/zip")},
+        files={"file": ("fw.7z", make_7z({"main.py": b"print('ok')"}), "application/x-7z-compressed")},
     )
     assert published.status_code == 200, published.text
     master = client.get("/api/ui/master").json()
@@ -608,8 +611,6 @@ def test_process_resources_ui_uses_status_toggles_and_defaults_new_rows_enabled(
         "new-version-no",
         "new-version-bump",
         "new-version-description",
-        "new-version-manifest-hash",
-        "new-version-manifest-file",
         "new-version-file",
         "create-version-submit",
     ]
@@ -619,7 +620,7 @@ def test_process_resources_ui_uses_status_toggles_and_defaults_new_rows_enabled(
     assert "主版本 (MAJOR)" in programs_js
     assert "次版本 (MINOR)" in programs_js
     assert "修订版本 (PATCH)" in programs_js
-    assert programs_js.count('class="file-upload-card" data-file-upload') == 2
+    assert programs_js.count('class="file-upload-card" data-file-upload') == 1
     assert 'data-file-dropzone' in programs_js
     assert "data-file-clear" in programs_js
     assert 'card.addEventListener("drop"' in programs_js
@@ -627,7 +628,7 @@ def test_process_resources_ui_uses_status_toggles_and_defaults_new_rows_enabled(
     css = client.get("/ui/process-resources/process-resources.css").text
     assert ".resource-version-row--meta" in css
     assert ".resource-version-row--files {" in css
-    assert "max-width: 360px;" in css
+    assert "max-width: 420px;" in css
     assert ".file-upload-card {" in css
     assert "height: 36px;" in css
     assert ".file-upload-card [hidden] { display: none !important; }" in css
@@ -776,3 +777,43 @@ def test_process_resources_program_versions_maintain_program_plans_via_modal(cli
     assert ".program-plan-modal" in css
     assert ".program-plan-list" in css
     assert ".program-plan-add" in css
+def test_process_resources_program_page_uses_7z_and_manifest_modal(client):
+    programs_js = client.get("/ui/process-resources/programs-view.js").text
+    store_js = client.get("/ui/process-resources/resource-store.js").text
+    css = client.get("/ui/process-resources/process-resources.css").text
+
+    assert 'accept=".7z"' in programs_js
+    assert 'accept=".zip,.7z"' not in programs_js
+    assert 'accept=".json' not in programs_js
+    assert "new-version-manifest-hash" not in programs_js
+    assert "new-version-manifest-file" not in programs_js
+    assert 'formData.append("manifest_hash"' not in programs_js
+    assert "进入程序文件夹后全选压缩" in programs_js
+    assert 'formData.append("program_code", programCode)' in programs_js
+    assert 'formData.append("program_version", version)' in programs_js
+    assert 'formData.append("file", file)' in programs_js
+
+    assert "<th>文件数</th>" in programs_js
+    assert "version.file_count" in programs_js
+    assert "查看清单" in programs_js
+    assert "data-program-manifest-view" in programs_js
+    assert "data-program-manifest-count" in programs_js
+    assert "data-program-manifest-done" in programs_js
+    assert "program-manifest-modal" in programs_js
+    assert "_renderProgramManifestModal" in programs_js
+    assert "manifestHash" in programs_js
+    assert "sha256" in programs_js
+
+    assert "getProgramManifest" in store_js
+    assert "/api/ui/program-versions/${encodeURIComponent(versionId)}/manifest" in store_js
+
+    assert ".program-file-count" in css
+    assert ".program-manifest-cell" in css
+    assert ".program-manifest-modal" in css
+    assert ".program-manifest-summary" in css
+    assert ".program-manifest-list" in css
+    assert ".program-manifest-row" in css
+    assert ".program-manifest-sha" in css
+    assert "overflow-wrap: anywhere" in css
+    assert "word-break: break-all" in css
+    assert ".program-manifest-row--head { display: none; }" in css

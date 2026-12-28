@@ -354,3 +354,96 @@ def test_v1_upload_program_not_validated_against_step_binding(client, seeded_mas
     record = _record_by_barcode("SN-V1-UNBIND")
     assert record["program_code"] == "2"
     assert record["program_plan_name"] == "FUNC-PLAN"
+
+
+def _raw_test_no(barcode):
+    from sqlalchemy import text
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        row = conn.execute(
+            text("SELECT test_no FROM test_records WHERE barcode = :b ORDER BY id DESC LIMIT 1"),
+            {"b": barcode},
+        ).fetchone()
+    return None if row is None else row["test_no"]
+
+
+def test_v1_upload_test_no_new_format(client, seeded_master):
+    client.post("/api/v1/test-results", json=_payload())
+    assert _raw_test_no("SN-V1-001") == "SN-V1-001|TEST-01|2025/4/22 13:55:35.123"
+
+
+def test_v1_upload_rejects_same_key_different_testlongtime(client, seeded_master):
+    first = client.post("/api/v1/test-results", json=_payload()).json()
+    assert first["code"] == "200"
+    payload = _payload()
+    payload["testlongtime"] = "00:01:30.000"
+    second = client.post("/api/v1/test-results", json=payload).json()
+    assert second["success"] is False
+    assert second["code"] == "400"
+    assert second["message"] == "测试报告上传失败：测试报告重复"
+    assert second["data"] is None
+    assert _raw_test_no("SN-V1-001") is not None
+
+
+def test_v1_upload_rejects_same_key_different_details_and_program(client, seeded_master):
+    client.post("/api/v1/test-results", json=_payload())
+    payload = _payload(result="PASS", step="S9", item="别的项目")
+    payload["programcode"] = "2"
+    payload["programversion"] = "v2.0.1"
+    payload["programplanname"] = "FUNC-PLAN"
+    payload["isfinalreport"] = 0
+    response = client.post("/api/v1/test-results", json=payload).json()
+    assert response["success"] is False
+    assert response["code"] == "400"
+    assert response["message"] == "测试报告上传失败：测试报告重复"
+
+
+def test_v1_upload_different_barcode_device_or_time_succeed(client, seeded_master):
+    assert client.post("/api/v1/test-results", json=_payload()).json()["success"] is True
+    assert client.post("/api/v1/test-results", json=_payload(barcode="SN-V1-002")).json()["success"] is True
+    # TEST-01B 与 TEST-01 同工艺、同治具模型（NB-A），构成不同 devicecode 的成功用例。
+    other_device = _payload(barcode="SN-V1-003")
+    other_device["devicecode"] = "TEST-01B"
+    assert client.post("/api/v1/test-results", json=other_device).json()["success"] is True
+    assert client.post(
+        "/api/v1/test-results",
+        json=_payload(barcode="SN-V1-004", testexecutetime="2025/4/22 15:00:00.000"),
+    ).json()["success"] is True
+    from sqlalchemy import text
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        count = conn.execute(text("SELECT COUNT(*) AS c FROM test_records WHERE barcode LIKE 'SN-V1-0%'")).fetchone()["c"]
+    assert count == 4
+
+
+def test_v1_upload_rejects_same_key_different_stationunit(client, seeded_master):
+    """新幂等键不含 stationunit：同条码同设备同时间不同工位号也判重复。"""
+    client.post("/api/v1/test-results", json=_payload())
+    payload = _payload()
+    payload["stationunit"] = "1"
+    response = client.post("/api/v1/test-results", json=payload).json()
+    assert response["success"] is False
+    assert response["code"] == "400"
+    assert response["message"] == "测试报告上传失败：测试报告重复"
+
+
+def test_v1_upload_legacy_test_no_not_rewritten(client, seeded_master):
+    """旧格式 test_no 不回填：新上传不受旧记录影响，旧记录保持原样。"""
+    from sqlalchemy import text
+    from py_server.repositories.base import with_conn
+
+    # 先造一条旧格式 test_no（模拟旧数据），其字段与新上传键不同。
+    client.post("/api/v1/test-results", json=_payload())
+    old_no = _raw_test_no("SN-V1-001")
+    with with_conn() as conn:
+        conn.execute(text("UPDATE test_records SET test_no = 'OLD-FORMAT-0001' WHERE barcode = 'SN-V1-001'"))
+    # 同条码同设备同时间再上传：新语义下新键不存在，应成功写入第二条。
+    response = client.post("/api/v1/test-results", json=_payload()).json()
+    assert response["success"] is True
+    with with_conn() as conn:
+        rows = conn.execute(
+            text("SELECT test_no FROM test_records WHERE barcode = 'SN-V1-001' ORDER BY id"),
+        ).fetchall()
+    assert [r["test_no"] for r in rows] == ["OLD-FORMAT-0001", "SN-V1-001|TEST-01|2025/4/22 13:55:35.123"]

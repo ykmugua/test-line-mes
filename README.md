@@ -216,7 +216,7 @@ Swagger 文档见 `/docs`。常用接口：
 程序版本上传只接受 `.7z`，原始压缩包保存到 `data/programs`，命名规则为 `{program_code}_{program_name}_{program_version}.7z`；服务端使用 `py7zr` 在临时目录解压并校验限制（单文件 <=200MB、解压后总大小 <=500MB、文件数 <=2000），随后按统一 Python 算法计算 `manifestHash` 并保存完整 `manifest_json`。压缩包根目录就是程序根目录，不剥离唯一顶层文件夹；页面提示“进入程序文件夹后全选压缩”。旧版本不回填清单，`GET /api/program` 返回 `manifest: null`。生成/校验脚本位于 `scripts/sha256-generator/`，复用 `src/py_server/domain/program_manifest.py`。详见 [ADR-0032](docs/adr/0032-server-calculated-program-manifest.md)。
 除程序文件下载外，所有设备端 JSON 接口统一返回 `{success, code, message, data}` 业务信封；业务失败使用 HTTP 200 + `success=false`，请求参数格式错误返回 HTTP 422，MES 内部异常返回 HTTP 500 + `code="500"`。`/api/ui/*` 页面接口不适用该约定。详见 [ADR-0029](docs/adr/0029-device-api-uniform-response-envelope.md)。
 
-V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。`result`、`isfinalreport`、明细 `TestResult` 只接受 JSON 整数 `1/0`：`result` 1=PASS、0=FAIL，`isfinalreport` 1=最终报告、0=非最终报告，`TestResult` 1=通过、0=失败；旧字符串返回校验失败。
+V1.4 上报不再使用自定义请求头；业务防重键为 `barcode|devicecode|testexecutetime`（字段 strip 后拼接，ADR-0036），重试时保持这三个字段不变。`result`、`isfinalreport`、明细 `TestResult` 只接受 JSON 整数 `1/0`：`result` 1=PASS、0=FAIL，`isfinalreport` 1=最终报告、0=非最终报告，`TestResult` 1=通过、0=失败；旧字符串返回校验失败。
 
 上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照；每次成功写入新报告时，还会对报告对应的治具测试单元增加 1 次使用次数（`result=1/0` 均计入，重复幂等上传不计）。只有最终报告（`isfinalreport=1`）才推进工序。
 

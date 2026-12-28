@@ -230,7 +230,7 @@
 业务防重键：
 
 ```text
-barcode + testexecutetime + devicecode + testlongtime
+barcode|devicecode|testexecutetime
 ```
 
 客户端超时重试时复用同一组字段；服务端用该组合去重。

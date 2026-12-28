@@ -19,7 +19,7 @@
 ## 3. 测试报告上传与进站
 
 - `POST /api/v1/test-results` V1.4 程序字段为 `programcode` / `programversion` / `programplanname`（缺失、空字符串、未知字段均为 HTTP 422；`extra="forbid"` 拒绝旧 `programname`）；写 `test_records` 六程序字段 `program_id/program_code/program_version_id/program_version/program_plan_id/program_plan_name`。`"/"` 表示无值：`programcode="/"` 时其余两个字段也必须为 `/`，落库三个 ID 为 NULL、三个快照为 `/`；`programcode` 非 `/` 时 `programversion` 必须非 `/`，`programplanname` 可为 `/`（有程序无计划）。反查失败/组合不合法返回 HTTP 200 + `code=400`。
-- 顶层 `result`、`isfinalreport` 与明细 `TestResult` 只接受 JSON 整数 `1/0`；幂等键为 `barcode + testexecutetime + devicecode + testlongtime`，写入 `test_records.test_no`。
+- 顶层 `result`、`isfinalreport` 与明细 `TestResult` 只接受 JSON 整数 `1/0`；幂等键为 `barcode|devicecode|testexecutetime`（字段 strip 后拼接，`testexecutetime` 为客户端原样字符串，ADR-0036），写入 `test_records.test_no`；`testlongtime`/`stationunit`/程序字段/明细不参与判重。
 - 上传按 `componentcode` / `devicecode` / `programcode+programversion+programplanname` 反查内部键（只要求存在且未删除，不要求 enabled，不校验工序绑定），并按在制产品/流转总览解析当前工艺与工序；当前实现不重新检查整个组件可用工艺条件，但会校验当前工序路线、设备工位范围和该设备型号工位治具配置。
 - 新报告成功后，在 `resolved_fixture_id` 与 `fixtureunit` 均存在时对 `fixture_testunit_states` 加 1 次；同一报告幂等重试不加。上传不检查设备、工位、治具、测试单元禁用或使用上限，也不改变看板工位/条码槽位状态。
 - `POST /api/workpiece/check-in` 是只读校验，不写当前在制、流转或报告。它按在制当前工艺（否则按组件可用工艺反推）检查组件绑定完整性、路线、设备型号/工位治具、设备/工位/治具/测试单元启停、使用上限、载具型号及联锁；这些禁用/上限只在进站接口拦截。

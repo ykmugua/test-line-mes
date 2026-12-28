@@ -5,14 +5,14 @@
 - 文件命名：`NNNN-kebab-case-title.md`
 - 状态：`Accepted`（已接受）、`Superseded`（已被替代）、`Deprecated`（已废弃）
 - 历史编号 `0001` 未保留在当前仓库；为避免破坏既有引用，不重新编号。
-- 新 ADR 从 `0035` 继续递增。
+- 新 ADR 从 `0036` 继续递增。
 
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
 | [0002](./0002-unified-test-record-tables.md) | 统一测试记录与明细表 | 已接受 |
 | [0003](./0003-single-unified-database.md) | 单一统一 SQLite 数据库 | 已接受 |
 | [0004](./0004-business-key-surrogate-snapshot.md) | 业务编号、内部代理键与名称快照 | 已接受 |
-| [0005](./0005-upload-idempotency-key.md) | 测试报告上传幂等键 | 已接受 |
+| [0005](./0005-upload-idempotency-key.md) | 测试报告上传幂等键 | 已被 0036 替代 |
 | [0006](./0006-soft-delete-config-resources.md) | 配置资源软删除边界 | 已接受 |
 | [0007](./0007-program-manifest-hash.md) | 程序内容指纹与下载完整性校验分离 | 已被 0032 替代 |
 | [0008](./0008-program-and-version-separation.md) | 程序主数据与程序版本分离创建 | 已接受 |
@@ -27,7 +27,7 @@
 | [0017](./0017-ui-api-path-separation.md) | UI 与 API 目录和访问路径分离 | 已接受 |
 | [0018](./0018-process-scoped-dashboard-devices.md) | 工艺级监控设备显示与面板选择 | 已接受（顶部 KPI 口径部分更新见 0027） |
 | [0019](./0019-dashboard-device-proxy-key-snapshots.md) | 看板监控配置的代理键外键与 code 快照 | 已接受 |
-| [0020](./0020-device-station-and-station-fixture-model.md) | 设备多工位、工位治具配置与工位级看板 | 已接受（命名更新见 0022，编号口径见 0028） |
+| [0020](./0020-device-station-and-station-fixture-model.md) | 设备多工位、工位治具配置与工位级看板 | 已接受（命名更新见 0022，编号口径见 0028，幂等键由 0036 更新） |
 | [0021](./0021-station-status-heartbeat-and-test-lifecycle.md) | 工位状态、心跳与测试生命周期解耦 | 已接受（部分更新见 0022、0025、0026、0028） |
 | [0022](./0022-fixture-naming-testunit-state-and-checkin-gate.md) | 治具命名统一、治具测试单元状态与进站拦截边界 | 已接受（使用次数由 0023 增补，编号口径见 0028） |
 | [0023](./0023-fixture-testunit-usage-limit.md) | 治具测试单元使用次数与次数上限 | 已接受 |
@@ -43,6 +43,7 @@
 | [0033](./0033-process-step-device-model-component-program-binding.md) | 工艺 → 工序 → 设备型号 → 组件程序绑定 | 已接受 |
 | [0034](./0034-program-plan-inline-rename.md) | 程序计划支持原地改名 | 已接受 |
 | [0035](./0035-drop-legacy-process-step-resources.md) | 物理删除旧工序资源宽表 | 已接受 |
+| [0036](./0036-test-record-idempotency-key.md) | 测试报告幂等键改为 barcode/devicecode/testexecutetime | 已接受 |
 
 ## 维护约定
 

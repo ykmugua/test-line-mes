@@ -7,7 +7,7 @@
 |   **状态**   |                定稿                |
 | **适用对象** | 测试机台客户端 / MES 服务端对接开发 |
 
-> **总览说明：** 普通 string 字段空值用 `/` 代替；用于反查内部 ID 的业务快照传 `/` 时视为无值，跳过反查且对应 ID 写 NULL；身份键 barcode/componentcode/devicecode 不允许 `/`。服务端原样接收普通报告字段，但会校验 `testexecutetime` 格式以及 `result`、`TestResult`、`isfinalreport` 的整数 1/0 编码。上传接口不使用自定义请求头，业务幂等键由 `barcode + testexecutetime + devicecode + testlongtime` 组成。
+> **总览说明：** 普通 string 字段空值用 `/` 代替；用于反查内部 ID 的业务快照传 `/` 时视为无值，跳过反查且对应 ID 写 NULL；身份键 barcode/componentcode/devicecode 不允许 `/`。服务端原样接收普通报告字段，但会校验 `testexecutetime` 格式以及 `result`、`TestResult`、`isfinalreport` 的整数 1/0 编码。上传接口不使用自定义请求头，业务幂等键由 `barcode|devicecode|testexecutetime` 组成（ADR-0036）。
 
 ---
 
@@ -58,10 +58,10 @@
 **业务幂等键：**
 
 ```text
-barcode + testexecutetime + devicecode + testlongtime
+barcode|devicecode|testexecutetime
 ```
 
-客户端超时重试必须复用同一组值；服务端用该组合去重。
+客户端超时重试必须复用这三个字段的原样值（strip 后一致即可）；服务端用该组合去重，`testlongtime`、明细、程序字段等差异不影响判重。
 
 ---
 
@@ -271,7 +271,7 @@ flowchart TD
 | HTTP 200、`success=false`、`code="400"` | 否 | 参数、业务编号、明细或幂等校验失败；按 `message` 修正 |
 | 重试后返回“测试报告重复” | 停止重试 | 说明首次提交已成功落库，不要继续重复发送 |
 
-- **业务防重键：** `barcode + testexecutetime + devicecode + testlongtime`。
+- **业务防重键：** `barcode|devicecode|testexecutetime`（三字段 strip 后拼接，`testexecutetime` 使用客户端原样字符串）。
 - 服务端用 `test_records.test_no` 保存该业务防重键并唯一约束。
 - 建议重试次数不超过 3 次，退避间隔 `1s / 2s / 3s`。
 

@@ -92,3 +92,6 @@ src/py_server/
 - 前端、接口封装与 CSV：[ADR-0010](../docs/adr/0010-same-origin-web-ui.md)、[ADR-0016](../docs/adr/0016-template-driven-report-csv.md)、[ADR-0017](../docs/adr/0017-ui-api-path-separation.md)、[ADR-0029](../docs/adr/0029-device-api-uniform-response-envelope.md)
 
 新架构决策必须新增到 `docs/adr/` 并更新 ADR 索引；本文件只同步当前架构摘要和链接。`gotchas.md` 记录实现踩坑，`api_notes.md` 记录接口行为，`task_progress.md` 记录任务进度。
+
+## 测试报告幂等键（当前口径）
+- 上传防重键 `test_records.test_no = barcode|devicecode|testexecutetime`，不含耗时/工位/程序字段；旧数据不回填。详见 [ADR-0036](docs/adr/0036-test-record-idempotency-key.md)（替代 ADR-0005）。

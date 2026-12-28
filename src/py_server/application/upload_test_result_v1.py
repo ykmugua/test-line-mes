@@ -83,7 +83,7 @@ def execute(
     headers: dict,
     report_one,
 ) -> dict:
-    """整单入库（主子表）+ 汇总维护；同一 request_id 重复提交幂等。"""
+    """整单入库（主子表）+ 汇总维护；同一幂等键（test_no）重复提交幂等。"""
     barcode = payload["barcode"].strip()
     devicecode = payload["devicecode"].strip()
     raw_station = payload.get("stationunit")
@@ -106,12 +106,13 @@ def execute(
             raise UploadValidationError(f"fixtureunit 不合法：{fixtureunit_raw}") from exc
         if fixtureunit < 0:
             raise UploadValidationError(f"fixtureunit 必须为非负整数或 /：{fixtureunit_raw}")
-    request_id = "|".join([
+    # 幂等键（ADR-0036）：barcode|devicecode|testexecutetime，不含 testlongtime/stationunit/程序字段。
+    idempotency_key = "|".join([
         barcode,
-        payload["testexecutetime"].strip(),
         devicecode,
-        payload["testlongtime"].strip(),
+        payload["testexecutetime"].strip(),
     ])
+    request_id = idempotency_key
     result = payload["result"]
     if result not in (TEST_RESULT_PASS, TEST_RESULT_FAIL):
         raise UploadValidationError("result 只能是 1（PASS）或 0（FAIL）")

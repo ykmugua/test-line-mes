@@ -21,7 +21,7 @@ Accepted
 - 设备端接口按工位传递参数：V1.4 测试报告上传使用 `stationunit`、`fixtureunit`；进站校验使用 `devicecode`、`stationunit`、`fixturecode`；测试开始使用 `device_id`、`stationunit`。
 - 测试报告主表增加 `station_no`，原 `unit_no` 更名为 `fixture_unit_no`；查询、CSV 导出和测试履历均以这两个字段表达工位和治具单元。
 - 页面和领域术语统一使用“治具”；数据库表 `needle_beds` 与协议字段 `fixturecode` 作为既有存储和兼容命名保留。
-- V1.4 上传业务幂等键保持 `barcode + testexecutetime + devicecode + testlongtime`，不加入 `stationunit`。
+- V1.4 上传业务幂等键保持不加入 `stationunit`（幂等键组成由 [ADR-0036](./0036-test-record-idempotency-key.md) 更新）。
 - 旧版工序资源的 `device_models_json` 迁移为该设备型号工位 `1` 的映射，治具型号留空；旧 `needle_bed_models_json` 不自动配对，需要按工位重新配置。
 
 ## 后果

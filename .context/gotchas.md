@@ -94,3 +94,8 @@
 ## 53. 2026-12-28 旧工序资源宽表物理删除
 - `process_step_resources` 已从模型和新库建表流程中移除；`db.init_db()` 在早期调用 `drop_legacy_process_step_resources()` 对已有库执行 `DROP TABLE`。
 - 旧表数据不迁移、不回填；需要历史查询必须在升级前手工备份 `data/mes.db`。当前库已确认表中不再存在。
+
+## 2026-12-28 test_no 幂等键改造（ADR-0036）
+- `test_no` 新格式为 `barcode|devicecode|testexecutetime`；不要再把 `testlongtime` 加进防重键，旧 ADR-0005 的四字段口径已废弃。
+- 旧数据不回填：历史 `test_no` 保持旧格式，判重只看新格式键；同键重复上传响应语义不变（HTTP 200 + code="400"、message="测试报告重复"）。
+- 本机沙箱内跑 pytest 会卡死：FastAPI TestClient 需要 asyncio socketpair（127.0.0.1），必须在沙箱外/授权后运行 pytest。

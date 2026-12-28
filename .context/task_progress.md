@@ -278,3 +278,10 @@
 - 新增 `drop_legacy_process_step_resources()` 并在 `db.init_db()` 启动迁移早期执行 `DROP TABLE`；旧数据不迁移、不回填。
 - 更新测试、数据库约定、代码指南、ADR-0035 和 `.context`；当前 `data/mes.db` 已确认不再存在 `process_step_resources`。
 - 全量 pytest `250 passed`；node/compile 检查通过。
+
+## 2026-12-28 测试报告幂等键改为 barcode|devicecode|testexecutetime
+- `upload_test_result_v1.py` 幂等键去掉 `testlongtime`，改为 `barcode|devicecode|testexecutetime`；落库仍是 `test_no`，响应语义不变。
+- 新增 ADR-0036；ADR-0005 标记被替代；ADR-0020 仅注明幂等键由 0036 更新。
+- 同步数据库约定、MES 上传协议、设备端 API、README 与 `.context`。
+- tests/test_upload_v1.py 新增 6 个幂等键测试（新格式、testlongtime 不同判重、明细/程序不同判重、barcode/device/time 不同可成功、stationunit 不同判重、旧 test_no 不回填）。
+- 验证：test_upload_v1 + test_acceptance 41 passed；全量 pytest 待本条记录后执行。

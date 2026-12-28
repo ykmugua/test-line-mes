@@ -7,7 +7,7 @@ import pytest
 from py_server import services
 from py_server import db, engine as eg, master_seed, seed
 from py_server.repositories.base import Conn, with_conn, with_conn
-from py_server.repositories import master_data_repo
+from py_server.repositories import master_data_repo, process_resource_repo
 from py_server.repositories import active_product_repo
 
 
@@ -15,11 +15,12 @@ from py_server.repositories import active_product_repo
 def no_tray_product(client, isolated):
     seed.seed(reset=True, with_demo=False)
     with with_conn() as conn:
-        rows = master_data_repo.list_process_step_resources(conn)
-        for row in rows:
-            if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
-                row["tray_models_json"] = "[]"
-        master_data_repo.replace_process_step_resources(conn, rows)
+        rows = process_resource_repo.list_process_step_tray_models(conn)
+        kept = [
+            row for row in rows
+            if not (row["process_code"] == "PROC-001" and str(row["step_no"]) == "1")
+        ]
+        process_resource_repo.replace_process_step_tray_models(conn, kept)
     return "P-1001"
 
 

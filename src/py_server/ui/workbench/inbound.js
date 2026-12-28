@@ -226,7 +226,7 @@ export class InboundView {
     if (!this.eligibleProducts.length) {
       this.available = false;
       this.selectedProduct = "";
-      this.alert = "没有已启用且绑定工艺的产品型号，请先维护组件与工艺配置。";
+      this.alert = "没有已启用且满足全部工序组件程序绑定的产品型号，请先维护工艺与组件程序绑定。";
       this.alertTone = "warning";
       this._populateProductSelect();
       this.render();
@@ -340,7 +340,7 @@ export class InboundView {
     this.error = "";
     this.message = "";
     this.alert = this.masterReady && !this.available
-      ? "没有已启用且绑定工艺的产品型号，请先维护组件与工艺配置。"
+      ? "没有已启用且满足全部工序组件程序绑定的产品型号，请先维护工艺与组件程序绑定。"
       : "";
     this.alertTone = this.masterReady && !this.available ? "warning" : "info";
   }
@@ -349,7 +349,8 @@ export class InboundView {
     const enabledProcessComponents = new Set(
       this.master.processes
         .filter((process) => toBool(process.enabled, true))
-        .map((process) => cleanText(process.component_no))
+        .flatMap((process) => Array.isArray(process.available_component_codes) ? process.available_component_codes : [])
+        .map(cleanText)
         .filter(Boolean),
     );
     return this.master.components
@@ -1000,7 +1001,7 @@ export class InboundView {
       select.innerHTML = '<option value="">读取工艺中...</option>';
       select.disabled = true;
     } else if (!this.processOptions.length) {
-      select.innerHTML = '<option value="">当前产品未绑定启用工艺</option>';
+      select.innerHTML = '<option value="">当前产品没有可用启用工艺</option>';
       select.disabled = true;
     } else {
       select.innerHTML = [

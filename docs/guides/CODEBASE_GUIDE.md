@@ -179,7 +179,8 @@ src/py_server/
 ### 5.6 数据访问层 `repositories/`
 
 - `base.py`：事务上下文、结果适配和通用连接工具。
-- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数和工位启停状态快照）、治具、载具、程序、版本、组件、工艺、路线、工序资源（按设备型号 + 工位配置治具）和前道规则。
+- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数和工位启停状态快照）、治具、载具、程序、版本、程序计划、组件、工艺、路线和前道规则；旧 `process_step_resources` 仅保留表与历史迁移，不参与快照和业务读写。
+- `process_resource_repo.py`：工艺资源新模型的读写与校验，覆盖工序设备型号、工位治具、组件程序绑定、允许载具型号、软件删除恢复、组件可用工艺反推和程序计划引用检查。
 - `flow_store.py`：统一库中当前在制、流转总览、流转事件和锁定事件的读写辅助。
 - `active_product_repo.py` / `product_flow_store.py`：在制与流程兼容适配层，不改变统一库数据语义。
 - `workpiece_repo.py`：工件档案、状态和锁定字段。
@@ -203,17 +204,17 @@ src/py_server/
 - `dashboard/`：看板 KPI、工位状态卡片、条码槽位、实时连接、统计页、工序汇总、监控设置和监控设备管理。槽位测试时间由 `started_at_ms / ended_at_ms / last_ended_at_ms` 计算并每秒刷新；页面加载和手动刷新重建空闲基准，WebSocket 推送只校准服务端时钟。
 - `workbench/`：工件入站扫描、配置进度折叠、载具仓位、在制与载具、工件释放与解锁。
 - `product-query/`：工件流转明细、测试履历、测试报告查询与模板 CSV 下载。
-- `process-resources/`：工艺、工序、程序（含版本发布与每版本的程序计划设置弹窗）、组件、设备（含工位数、工位设置、汇总有效状态和启用工位数）、治具（含测试单元数、测试单元启停、汇总有效状态、启用单元数、最高使用率和次数上限设置）、载具及工艺路线/工序资源。设备/治具列表的汇总状态由父级总开关与子项原始状态实时计算，不回写父级字段。
+- `process-resources/`：工艺、工序、程序（含版本发布与每版本的程序计划设置弹窗）、组件、设备（含工位数、工位设置、汇总有效状态和启用工位数）、治具（含测试单元数、测试单元启停、汇总有效状态、启用单元数、最高使用率和次数上限设置）、载具；工艺详情按工序维护路线备注、允许载具型号、设备型号配置、工位治具和组件程序绑定，并展示组件在各工序的绑定完整性与可用性。设备/治具列表的汇总状态由父级总开关与子项原始状态实时计算，不回写父级字段。
 - `variables/`：开放性变量列表、JSON 编辑、层级视图与接口示例。
 - `assets/echarts/`：本地 ECharts 资源，离线可用。
 
 ## 6. 数据库设计
 
-统一库为 `data/mes.db`，当前 Schema 共 27 张表，按逻辑划分为：
+统一库为 `data/mes.db`，当前 Schema 共 31 张表，按逻辑划分为：
 
 | 逻辑域 | 表 |
 | --- | --- |
-| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_resources`、`devices`、`fixtures`、`trays`、`programs`、`program_versions`、`program_plans`、`upstream_devices` |
+| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_device_models`、`process_step_station_fixtures`、`process_step_program_bindings`、`process_step_tray_models`、`process_step_resources`（废弃保留）、`devices`、`fixtures`、`trays`、`programs`、`program_versions`、`program_plans`、`upstream_devices` |
 | 运行配置与支持 | `dashboard_devices`、`dashboard_settings`、`dashboard_device_heartbeats`、`device_station_states`、`fixture_testunit_states`、`station_test_states`、`users`、`variables` |
 | 工件流转 | `flow_workpieces`、`flow_active_components`、`flow_product_overview`、`flow_product_route_logs`、`flow_product_lock_logs` |
 | 测试记录 | `test_records`、`test_record_details` |
@@ -285,7 +286,8 @@ POST /api/device/test-end
 POST /api/ui/workbench/inbound
   -> services.workbench.manual_inbound()
   -> application.station_workbench.manual_inbound()
-     -> 校验产品型号、工艺、工序、设备工位/治具/载具型号
+     -> 按组件程序绑定反推组件可用工艺（每个工序至少一条有效绑定）
+     -> 校验产品型号、工艺、工序、设备型号/工位治具/载具型号
      -> 校验载具载荷和仓位占用
      -> 写 flow_workpieces（如不存在）
      -> 写 flow_active_components

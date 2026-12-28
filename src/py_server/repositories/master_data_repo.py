@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from .. import engine as eg
 from .. import db
-from . import device_station_repo, fixture_testunit_repo
+from . import device_station_repo, fixture_testunit_repo, process_resource_repo
 from .base import Conn, rows_to_dicts, with_conn, with_read_conn
 
 
@@ -24,51 +23,6 @@ def _dict(row) -> dict:
     if callable(keys):
         return {key: row[key] for key in keys()}
     return dict(row)
-
-
-def _json_list_to_csv(value: Any) -> str:
-    """把新版 JSON 数组转成 UI 使用的逗号分隔文本。"""
-    if not value:
-        return ""
-    try:
-        parsed = json.loads(value) if isinstance(value, str) else value
-    except (TypeError, ValueError):
-        parsed = value
-    if isinstance(parsed, list):
-        return ",".join(str(item) for item in parsed if str(item).strip())
-    if isinstance(parsed, str) and parsed.strip() in {"[]", ""}:
-        return ""
-    return str(parsed)
-
-
-def _normalize_json_list(value: Any) -> str:
-    """把 JSON 数组或逗号文本统一存成新版表的 JSON 数组。"""
-    if value is None:
-        return "[]"
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return "[]"
-        try:
-            parsed = json.loads(text)
-            if isinstance(parsed, list):
-                return json.dumps([str(item) for item in parsed if str(item).strip() and str(item).strip() != "[]"], ensure_ascii=False)
-        except (TypeError, ValueError):
-            pass
-        values = [part.strip() for part in text.split(",") if part.strip()]
-    elif isinstance(value, (list, tuple, set)):
-        values = [str(item).strip() for item in value if str(item).strip()]
-    else:
-        values = [str(value)]
-    return json.dumps(values, ensure_ascii=False)
-
-
-def _first_present(row: dict, *keys: str, default: Any = "") -> Any:
-    for key in keys:
-        if key in row:
-            value = row.get(key)
-            return default if value is None else value
-    return default
 
 
 def _rows(conn: Conn, table, order_by=None) -> list[dict[str, Any]]:
@@ -143,92 +97,6 @@ def update_master_enabled(conn: Conn, key: str, record_id: str, enabled: bool) -
         .values(enabled=1 if enabled else 0)
     )
     return bool(enabled)
-
-
-def _parse_station_fixtures(value: Any, *, allow_blank: bool = False) -> list[dict]:
-    """解析设备型号 + 工位 -> 唯一治具型号配置。"""
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            parsed = []
-        else:
-            try:
-                parsed = json.loads(text)
-            except (TypeError, ValueError) as exc:
-                raise ValueError("工位治具配置必须是 JSON 数组") from exc
-    elif isinstance(value, list):
-        parsed = value
-    elif value is None:
-        parsed = []
-    else:
-        raise ValueError("工位治具配置必须是数组")
-    if not isinstance(parsed, list):
-        raise ValueError("工位治具配置必须是数组")
-    result: list[dict] = []
-    seen: set[tuple[str, int]] = set()
-    for item in parsed:
-        if not isinstance(item, dict):
-            raise ValueError("工位治具项格式不合法")
-        device_model = str(item.get("device_model") or "").strip()
-        fixture_model = str(item.get("fixture_model") or "").strip()
-        raw_station = item.get("station_no")
-        try:
-            station_no = int(raw_station)
-        except (TypeError, ValueError):
-            station_no = None
-        if not device_model and not fixture_model and raw_station in (None, ""):
-            continue
-        if not device_model:
-            raise ValueError("工位治具配置缺少设备型号")
-        if station_no is None or station_no < 0:
-            raise ValueError("工位号必须是非负整数")
-        if not fixture_model and not allow_blank:
-            raise ValueError(f"设备型号 {device_model} 工位 {station_no + 1} 尚未配置治具型号")
-        key = (device_model, station_no)
-        if key in seen:
-            raise ValueError(f"设备型号 {device_model} 工位 {station_no + 1} 重复")
-        seen.add(key)
-        result.append({
-            "device_model": device_model,
-            "station_no": station_no,
-            "fixture_model": fixture_model,
-        })
-    return sorted(result, key=lambda item: (item["device_model"], item["station_no"]))
-
-
-def device_station_counts(conn: Conn) -> dict[str, int]:
-    """按设备型号汇总可配置的最大工位数；同型号多设备取最大值。"""
-    result: dict[str, int] = {}
-    for row in _rows(conn, eg.devices, eg.devices.c.id):
-        model = str(row.get("device_model") or "").strip()
-        if not model:
-            continue
-        try:
-            count = int(row.get("station_count") or 1)
-        except (TypeError, ValueError):
-            count = 1
-        result[model] = max(result.get(model, 0), max(1, count))
-    return result
-
-
-def validate_station_fixtures(
-    value: Any,
-    *,
-    station_counts: dict[str, int] | None = None,
-) -> list[dict]:
-    """校验工位治具配置，并校验设备型号对应的工位上限。"""
-    rows = _parse_station_fixtures(value, allow_blank=True)
-    if station_counts is not None:
-        for item in rows:
-            model = item["device_model"]
-            if model not in station_counts:
-                raise ValueError(f"设备型号 {model} 未在设备主数据中配置")
-            limit = int(station_counts[model])
-            if item["station_no"] >= limit:
-                raise ValueError(
-                    f"设备型号 {model} 工位 {item['station_no'] + 1} 超出该型号最大工位数 {limit}"
-                )
-    return rows
 
 
 # --- steps ---
@@ -660,6 +528,15 @@ def delete_program_version_by_version_id(conn: Conn, version_id: int) -> dict | 
     ).fetchone()
     if row is None:
         return None
+    references = process_resource_repo.program_version_references(conn, version_id)
+    if references:
+        labels = "；".join(
+            f"工艺 {item['process_code']} 工序 {item['step_no']} 设备型号 {item['device_model']} 组件 {item['component_code']}"
+            for item in references
+        )
+        raise ValueError(
+            f"程序版本 {str(row['program_version'] or '')} 下的程序计划正被 {labels} 引用，不能删除"
+        )
     data = _dict(row)
     if _version_is_referenced(conn, version_id):
         conn.execute(
@@ -719,7 +596,7 @@ def update_program_version(
 
 
 def _version_is_referenced(conn: Conn, version_id: int) -> bool:
-    # 测试报告仍通过代理键引用程序版本；工艺资源配置改为业务编号组合，不按代理键判断。
+    # 测试报告仍通过代理键引用程序版本；程序计划绑定由 delete_program_plan 单独检查。
     return conn.execute(
         select(eg.test_records.c.id).where(eg.test_records.c.program_version_id == version_id).limit(1)
     ).fetchone() is not None
@@ -776,6 +653,50 @@ def list_program_plans(conn: Conn | None = None) -> list[dict]:
         }
         for row in conn.execute(stmt).fetchall()
     ]
+
+
+def replace_program_plans(conn: Conn, rows: list[dict]) -> None:
+    """整表写入程序计划，主要用于初始化/演示主数据；同名软删除记录会恢复。"""
+    versions = {
+        (str(item.get("program_code") or ""), str(item.get("program_version") or "")): item
+        for item in list_program_versions(conn)
+    }
+    existing = {}
+    all_plans = conn.execute(select(eg.program_plans)).fetchall()
+    for item in all_plans:
+        data = _dict(item)
+        existing[(int(data["program_version_id"]), str(data["program_plan_name"] or ""))] = data
+    kept: set[tuple[int, str]] = set()
+    for row in rows:
+        program_code = str(row.get("program_code") or "")
+        version = str(row.get("program_version") or "")
+        name = str(row.get("program_plan_name") or "").strip()
+        version_row = versions.get((program_code, version))
+        if version_row is None or not name:
+            continue
+        key = (int(version_row["id"]), name)
+        kept.add(key)
+        if key in existing:
+            conn.execute(
+                eg.program_plans.update()
+                .where(eg.program_plans.c.id == int(existing[key]["id"]))
+                .values(deleted=0)
+            )
+        else:
+            conn.execute(
+                eg.program_plans.insert().values(
+                    program_version_id=int(version_row["id"]),
+                    program_plan_name=name,
+                    deleted=0,
+                )
+            )
+    for key, item in existing.items():
+        if key not in kept and int(item.get("deleted") or 0) == 0:
+            conn.execute(
+                eg.program_plans.update()
+                .where(eg.program_plans.c.id == int(item["id"]))
+                .values(deleted=1)
+            )
 
 
 def add_program_plan(conn: Conn, version_id: int, program_plan_name: str) -> dict | None:
@@ -844,7 +765,7 @@ def add_program_plan(conn: Conn, version_id: int, program_plan_name: str) -> dic
 
 
 def delete_program_plan(conn: Conn, version_id: int, plan_id: int) -> dict | None:
-    """软删除程序计划；不存在或不属于该版本返回 None。"""
+    """软删除程序计划；被有效组件程序绑定引用时拒绝，不存在返回 None。"""
     row = conn.execute(
         select(eg.program_plans).where(
             eg.program_plans.c.id == int(plan_id),
@@ -854,6 +775,15 @@ def delete_program_plan(conn: Conn, version_id: int, plan_id: int) -> dict | Non
     ).fetchone()
     if row is None:
         return None
+    references = process_resource_repo.program_plan_references(conn, int(plan_id))
+    if references:
+        labels = "；".join(
+            f"工艺 {item['process_code']} 工序 {item['step_no']} 设备型号 {item['device_model']} 组件 {item['component_code']}"
+            for item in references
+        )
+        raise ValueError(
+            f"程序计划 {str(row['program_plan_name'] or '')} 正被 {labels} 引用，不能删除"
+        )
     conn.execute(
         eg.program_plans.update()
         .where(eg.program_plans.c.id == int(plan_id))
@@ -914,152 +844,177 @@ def list_processes(conn: Conn | None = None) -> list[dict]:
     if conn is None:
         with with_read_conn() as c:
             return list_processes(c)
+    availability = process_resource_repo.process_available_component_codes(conn)
     rows = _rows(conn, eg.processes, eg.processes.c.id)
     for row in rows:
-        row["component_no"] = str(row.get("component_no") or "")
+        row.pop("component_no", None)
+        row["available_component_codes"] = availability.get(str(row.get("process_code") or ""), [])
     return _bool_rows(rows)
 
 
 def replace_processes(conn: Conn, rows: list[dict]) -> None:
-    keep = {str(row.get("process_code") or "") for row in rows}
+    existing = {
+        int(row["id"]): row
+        for row in rows_to_dicts(conn.execute(select(eg.processes)).fetchall())
+    }
+    kept_ids: set[int] = set()
     for row in rows:
-        values = {
-            "process_name": row.get("process_name") or row.get("process_code") or "",
-            "component_no": row.get("component_no"),
-            "enabled": int(bool(row.get("enabled", True))),
-            "remark": row.get("remark") or "",
-            "created_at": row.get("created_at") or db.utc_now_iso(),
-            "updated_at": row.get("updated_at") or "",
-            "deleted": 0,
-        }
-        exists = conn.execute(select(eg.processes.c.id)
-                              .where(eg.processes.c.process_code == row.get("process_code"))
-                              ).fetchone()
-        if exists is None:
-            conn.execute(eg.processes.insert().values(process_code=row.get("process_code"), **values))
-        else:
-            conn.execute(eg.processes.update()
-                         .where(eg.processes.c.process_code == row.get("process_code"))
-                         .values(**values))
-    conn.execute(
-        eg.processes.update()
-        .where(eg.processes.c.process_code.notin_(keep))
-        .values(deleted=1)
-    )
-
+        row_id = row.get("id")
+        existing_by_id = existing.get(int(row_id)) if row_id not in (None, "") else None
+        code = str(row.get("process_code") or "").strip()
+        existing_by_code = next(
+            (item for item in existing.values() if str(item.get("process_code") or "") == code),
+            None,
+        )
+        current = existing_by_id or existing_by_code
+        if current is None:
+            if not code:
+                continue
+            conn.execute(eg.processes.insert().values(
+                process_code=code,
+                process_name=row.get("process_name") or code,
+                enabled=int(bool(row.get("enabled", True))),
+                remark=row.get("remark") or "",
+                created_at=row.get("created_at") or db.utc_now_iso(),
+                updated_at=row.get("updated_at") or "",
+                deleted=0,
+            ))
+            inserted = conn.execute(
+                select(eg.processes.c.id).where(eg.processes.c.process_code == code)
+            ).fetchone()
+            if inserted is not None:
+                kept_ids.add(int(inserted[0]))
+            continue
+        current_id = int(current["id"])
+        kept_ids.add(current_id)
+        resolved_code = code or str(current.get("process_code") or "")
+        conn.execute(
+            eg.processes.update()
+            .where(eg.processes.c.id == current_id)
+            .values(
+                process_code=resolved_code,
+                process_name=row.get("process_name") or resolved_code,
+                enabled=int(bool(row.get("enabled", True))),
+                remark=row.get("remark") or "",
+                updated_at=row.get("updated_at") or current.get("updated_at") or db.utc_now_iso(),
+                deleted=0,
+            )
+        )
+        if resolved_code != str(current.get("process_code") or ""):
+            conn.execute(
+                eg.process_routes.update()
+                .where(eg.process_routes.c.process_id == current_id)
+                .values(process_code=resolved_code)
+            )
+    for current_id, current in existing.items():
+        if current_id in kept_ids:
+            continue
+        route_ids = [
+            int(item["id"])
+            for item in conn.execute(
+                select(eg.process_routes.c.id).where(eg.process_routes.c.process_id == current_id)
+            ).fetchall()
+        ]
+        process_resource_repo.soft_delete_route_resources(conn, route_ids)
+        conn.execute(
+            eg.process_routes.update()
+            .where(eg.process_routes.c.process_id == current_id)
+            .values(deleted=1)
+        )
+        conn.execute(
+            eg.processes.update().where(eg.processes.c.id == current_id).values(deleted=1)
+        )
 
 def list_process_routes(conn: Conn | None = None) -> list[dict]:
     if conn is None:
         with with_read_conn() as c:
             return list_process_routes(c)
     routes = _rows(conn, eg.process_routes, eg.process_routes.c.id)
-    rows = []
-    for route in routes:
-        rows.append({
+    return [
+        {
             "id": route["id"],
             "process_code": route["process_code"],
             "sequence_no": route["sequence_no"],
             "step_no": route["step_no"],
+            "remark": route.get("remark") or "",
             "created_at": route.get("created_at") or db.utc_now_iso(),
-        })
-    return rows
+        }
+        for route in routes
+    ]
 
 
 def replace_process_routes(conn: Conn, rows: list[dict]) -> None:
-    keep: set[tuple[str, str]] = set()
+    existing = {
+        int(row["id"]): row
+        for row in rows_to_dicts(conn.execute(select(eg.process_routes)).fetchall())
+    }
+    kept_ids: set[int] = set()
     for row in rows:
+        process_code = str(row.get("process_code") or "").strip()
+        step_no = str(row.get("step_no") or "").strip()
+        if not process_code or not step_no:
+            continue
         sequence_no = int(row.get("sequence_no") or 0)
-        if not sequence_no and str(row.get("step_no") or "").isdigit():
-            sequence_no = int(row["step_no"])
-        process_code = str(row.get("process_code") or "")
-        step_no = str(row.get("step_no") or "")
-        keep.add((process_code, step_no))
-        existing = conn.execute(
-            select(eg.process_routes.c.id).where(
-                eg.process_routes.c.process_code == process_code,
-                eg.process_routes.c.step_no == step_no,
+        if not sequence_no and step_no.isdigit():
+            sequence_no = int(step_no)
+        process_id = _id_by_code(conn, eg.processes, "process_code", process_code)
+        step_id = _id_by_code(conn, eg.steps, "step_no", step_no)
+        if process_id is None:
+            raise ValueError(f"工艺 {process_code} 不存在")
+        if step_id is None:
+            raise ValueError(f"工序 {step_no} 不存在")
+        row_id = row.get("id")
+        current = existing.get(int(row_id)) if row_id not in (None, "") else None
+        if current is None:
+            current = next(
+                (
+                    item for item in existing.values()
+                    if str(item.get("process_code") or "") == process_code
+                    and str(item.get("step_no") or "") == step_no
+                ),
+                None,
             )
-        ).fetchone()
         values = {
-            "process_id": _id_by_code(conn, eg.processes, "process_code", process_code),
+            "process_id": process_id,
+            "process_code": process_code,
             "sequence_no": sequence_no,
-            "step_id": _id_by_code(conn, eg.steps, "step_no", step_no),
-            "created_at": row.get("created_at") or db.utc_now_iso(),
+            "step_id": step_id,
+            "step_no": step_no,
+            "remark": str(row.get("remark") or ""),
             "deleted": 0,
         }
-        if existing is None:
+        if current is None:
             conn.execute(eg.process_routes.insert().values(
-                process_code=process_code, step_no=step_no, **values
+                **values,
+                created_at=row.get("created_at") or db.utc_now_iso(),
             ))
+            inserted = conn.execute(
+                select(eg.process_routes.c.id).where(
+                    eg.process_routes.c.process_code == process_code,
+                    eg.process_routes.c.step_no == step_no,
+                )
+            ).fetchone()
+            if inserted is not None:
+                kept_ids.add(int(inserted[0]))
         else:
-            conn.execute(eg.process_routes.update().where(eg.process_routes.c.id == existing["id"]).values(**values))
-    for route in _rows(conn, eg.process_routes, eg.process_routes.c.id):
-        key = (str(route.get("process_code") or ""), str(route.get("step_no") or ""))
-        if key not in keep:
-            conn.execute(eg.process_routes.update().where(eg.process_routes.c.id == route["id"]).values(deleted=1))
-
-
-def list_process_step_resources(conn: Conn | None = None) -> list[dict]:
-    if conn is None:
-        with with_read_conn() as c:
-            return list_process_step_resources(c)
-    resources = _rows(conn, eg.process_step_resources, eg.process_step_resources.c.id)
-    routes = {row["id"]: row for row in _rows(conn, eg.process_routes)}
-    rows = []
-    for resource in resources:
-        route = routes.get(resource.get("route_step_id"), {})
-        rows.append({
-            "id": resource["id"],
-            "route_step_id": resource["route_step_id"],
-            "process_code": route.get("process_code", ""),
-            "step_no": route.get("step_no", ""),
-            "program_code": resource.get("program_code") or "",
-            "program_version": resource.get("program_version") or "",
-            "program_plan_name": resource.get("program_plan_name") or "",
-            "station_fixtures": _parse_station_fixtures(resource.get("station_fixtures_json"), allow_blank=True),
-            "station_fixtures_json": resource.get("station_fixtures_json") or "[]",
-            "tray_models": _json_list_to_csv(resource.get("tray_models_json")),
-            "tray_models_json": resource.get("tray_models_json") or "",
-            "remark": resource.get("remark") or "",
-        })
-    return rows
-
-
-def replace_process_step_resources(conn: Conn, rows: list[dict]) -> None:
-    keep: set[int] = set()
-    routes = {(row["process_code"], str(row["step_no"])): row["id"] for row in _rows(conn, eg.process_routes)}
-    station_counts = device_station_counts(conn)
-    for row in rows:
-        route_id = row.get("route_step_id") or routes.get((row.get("process_code"), str(row.get("step_no"))))
-        if not route_id:
-            continue
-        keep.add(int(route_id))
-        values = dict(
-            route_step_id=int(route_id),
-            program_code=str(row.get("program_code") or ""),
-            program_version=str(row.get("program_version") or ""),
-            program_plan_name=str(row.get("program_plan_name") or ""),
-            station_fixtures_json=json.dumps(
-                validate_station_fixtures(
-                    _first_present(row, "station_fixtures", "station_fixtures_json", default=[]),
-                    station_counts=station_counts,
-                ),
-                ensure_ascii=False,
-            ),
-            tray_models_json=_normalize_json_list(_first_present(row, "tray_models_json", "tray_models")),
-            remark=row.get("remark") or "",
+            current_id = int(current["id"])
+            kept_ids.add(current_id)
+            conn.execute(
+                eg.process_routes.update()
+                .where(eg.process_routes.c.id == current_id)
+                .values(
+                    **values,
+                    created_at=row.get("created_at") or current.get("created_at") or db.utc_now_iso(),
+                )
+            )
+    removed_ids = [current_id for current_id in existing if current_id not in kept_ids]
+    if removed_ids:
+        conn.execute(
+            eg.process_routes.update()
+            .where(eg.process_routes.c.id.in_(removed_ids))
+            .values(deleted=1)
         )
-        existing = conn.execute(
-            select(eg.process_step_resources.c.id)
-            .where(eg.process_step_resources.c.route_step_id == int(route_id))
-        ).fetchone()
-        if existing is None:
-            conn.execute(eg.process_step_resources.insert().values(**values, deleted=0))
-        else:
-            conn.execute(eg.process_step_resources.update().where(eg.process_step_resources.c.id == existing["id"]).values(**values, deleted=0))
-    for resource in _rows(conn, eg.process_step_resources, eg.process_step_resources.c.id):
-        if int(resource["route_step_id"]) not in keep:
-            conn.execute(eg.process_step_resources.update().where(eg.process_step_resources.c.id == resource["id"]).values(deleted=1))
+        process_resource_repo.soft_delete_route_resources(conn, removed_ids)
 
 def snapshot(conn: Conn | None = None) -> dict:
     if conn is None:
@@ -1076,5 +1031,8 @@ def snapshot(conn: Conn | None = None) -> dict:
         "components": list_products(conn),
         "processes": list_processes(conn),
         "process_routes": list_process_routes(conn),
-        "process_step_resources": list_process_step_resources(conn),
+        "process_step_device_models": process_resource_repo.list_process_step_device_models(conn),
+        "process_step_station_fixtures": process_resource_repo.list_process_step_station_fixtures(conn),
+        "process_step_program_bindings": process_resource_repo.list_process_step_program_bindings(conn),
+        "process_step_tray_models": process_resource_repo.list_process_step_tray_models(conn),
     }

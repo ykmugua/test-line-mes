@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
-
 from sqlalchemy import select
 
 from .. import constants, engine as eg
+from . import process_resource_repo
 from .base import Conn
 
 
@@ -56,19 +55,20 @@ def find_component_code(conn: Conn, barcode: str) -> str:
 
 
 def find_process_for_product(conn: Conn, componentcode: str) -> dict | None:
-    row = conn.execute(
-        select(eg.processes)
-        .where(eg.processes.c.component_no == componentcode, eg.processes.c.enabled == 1)
-        .order_by(eg.processes.c.id, eg.processes.c.process_code)
-        .limit(1)
-    ).fetchone()
-    return _row_dict(row) if row is not None else None
+    """按新组件程序绑定反推第一个可用工艺。"""
+    rows = process_resource_repo.usable_processes_for_component(conn, componentcode)
+    rows.sort(key=lambda item: (int(item.get("id") or 0), str(item.get("process_code") or "")))
+    return rows[0] if rows else None
 
 
 def find_process_route(conn: Conn, process_code: str, step_no: str) -> dict | None:
     row = conn.execute(
         select(eg.process_routes)
-        .where(eg.process_routes.c.process_code == process_code, eg.process_routes.c.step_no == step_no)
+        .where(
+            eg.process_routes.c.process_code == process_code,
+            eg.process_routes.c.step_no == step_no,
+            eg.process_routes.c.deleted == 0,
+        )
     ).fetchone()
     if row is None:
         return None
@@ -78,6 +78,7 @@ def find_process_route(conn: Conn, process_code: str, step_no: str) -> dict | No
         select(eg.process_routes.c.step_no).where(
             eg.process_routes.c.process_code == process_code,
             eg.process_routes.c.sequence_no == next_sequence,
+            eg.process_routes.c.deleted == 0,
         )
     ).fetchone()
     data["success_next_step"] = str(next_row[0]) if next_row is not None else constants.NEXT_END
@@ -91,87 +92,27 @@ def find_step_for_station(
     device_model: str,
     station_no: int,
 ) -> str:
-    """按设备型号和工位在工艺路线中查找对应工序（无在制上下文时使用）。"""
-    rows = conn.execute(
-        select(eg.process_routes.c.step_no, eg.process_step_resources.c.station_fixtures_json)
-        .select_from(eg.process_routes)
-        .join(
-            eg.process_step_resources,
-            eg.process_step_resources.c.route_step_id == eg.process_routes.c.id,
-        )
-        .where(eg.process_routes.c.process_code == process_code)
-        .order_by(eg.process_routes.c.sequence_no, eg.process_routes.c.id)
-    ).fetchall()
-    for row in rows:
-        for item in _station_fixtures(row[1]):
-            if item["device_model"] == device_model and item["station_no"] == int(station_no):
-                return str(row[0] or "")
-    return ""
+    """按工序设备型号层与工位治具表匹配工序。"""
+    return process_resource_repo.find_step_for_station(conn, process_code, device_model, station_no)
 
 
 def find_first_step(conn: Conn, process_code: str) -> str:
     """按 sequence_no 返回串行工艺路线的第一道工序。"""
     row = conn.execute(
         select(eg.process_routes.c.step_no)
-        .where(eg.process_routes.c.process_code == process_code)
+        .where(
+            eg.process_routes.c.process_code == process_code,
+            eg.process_routes.c.deleted == 0,
+        )
         .order_by(eg.process_routes.c.sequence_no, eg.process_routes.c.id)
         .limit(1)
     ).fetchone()
     return str(row[0]) if row is not None and row[0] is not None else ""
 
 
-def _model_list(value: object) -> tuple[str, ...]:
-    try:
-        parsed = json.loads(value) if isinstance(value, str) else value
-        return tuple(str(item) for item in parsed) if isinstance(parsed, list) else ()
-    except (TypeError, ValueError):
-        return ()
-
-
-def _station_fixtures(value: object) -> tuple[dict, ...]:
-    try:
-        parsed = json.loads(value) if isinstance(value, str) else value
-    except (TypeError, ValueError):
-        return ()
-    if not isinstance(parsed, list):
-        return ()
-    rows = []
-    for item in parsed:
-        if not isinstance(item, dict):
-            continue
-        device_model = str(item.get("device_model") or "").strip()
-        try:
-            station_no = int(item.get("station_no"))
-        except (TypeError, ValueError):
-            continue
-        if device_model and station_no >= 0:
-            rows.append({
-                "device_model": device_model,
-                "station_no": station_no,
-                "fixture_model": str(item.get("fixture_model") or "").strip(),
-            })
-    return tuple(rows)
-
-
-def find_step_resource(conn: Conn, process_code: str, step_no: str) -> dict | None:
-    route = conn.execute(
-        select(eg.process_routes.c.id).where(
-            eg.process_routes.c.process_code == process_code,
-            eg.process_routes.c.step_no == step_no,
-        )
-    ).fetchone()
-    if route is None:
-        return None
-    resource = conn.execute(
-        select(eg.process_step_resources).where(eg.process_step_resources.c.route_step_id == int(route[0]))
-    ).fetchone()
-    if resource is None:
-        return None
-    data = _row_dict(resource)
-    return {
-        "station_fixtures": _station_fixtures(data.get("station_fixtures_json")),
-        "tray_model_set": _model_list(data.get("tray_models_json")),
-    }
+def find_step_configuration(conn: Conn, process_code: str, step_no: str) -> dict | None:
+    """读取工序当前有效的载具型号和设备工位治具配置。"""
+    return process_resource_repo.find_step_configuration(conn, process_code, step_no)
 
 
 def find_device(conn: Conn, station: str) -> dict | None:

@@ -184,6 +184,23 @@
       "program_id": 3
     }
   ],
+  "program_plans": [
+    {
+      "program_code": 1,
+      "program_version": "v1.2.0",
+      "program_plan_name": "MAIN-PLAN"
+    },
+    {
+      "program_code": 2,
+      "program_version": "v2.0.1",
+      "program_plan_name": "FUNC-PLAN"
+    },
+    {
+      "program_code": 3,
+      "program_version": "v1.0.0",
+      "program_plan_name": "FINAL-PLAN"
+    }
+  ],
   "fixtures": [
     {
       "fixture_code": "F-NBA-1",
@@ -258,156 +275,233 @@
       "process_code": "PROC-001",
       "process_name": "标准电源板工艺",
       "enabled": true,
-      "remark": "P-1001 默认工艺",
-      "component_no": "P-1001"
+      "remark": "P-1001 默认工艺"
     },
     {
       "process_code": "PROC-002",
       "process_name": "控制板工艺",
       "enabled": true,
-      "remark": "由 PROC-001 派生",
-      "component_no": "P-1002"
+      "remark": "由 PROC-001 派生"
     }
   ],
   "process_routes": [
     {
       "process_code": "PROC-001",
+      "sequence_no": 1,
       "step_no": "1",
-      "success_next_step": "2",
-      "fail_next_step": "LOCK"
+      "remark": ""
     },
     {
       "process_code": "PROC-001",
+      "sequence_no": 2,
       "step_no": "2",
-      "success_next_step": "3",
-      "fail_next_step": "LOCK"
+      "remark": ""
     },
     {
       "process_code": "PROC-001",
+      "sequence_no": 3,
       "step_no": "3",
-      "success_next_step": "END",
-      "fail_next_step": "LOCK"
+      "remark": ""
     },
     {
       "process_code": "PROC-002",
+      "sequence_no": 1,
       "step_no": "1",
-      "success_next_step": "2",
-      "fail_next_step": "LOCK"
+      "remark": ""
     },
     {
       "process_code": "PROC-002",
+      "sequence_no": 2,
       "step_no": "2",
-      "success_next_step": "3",
-      "fail_next_step": "LOCK"
+      "remark": ""
     },
     {
       "process_code": "PROC-002",
+      "sequence_no": 3,
       "step_no": "3",
-      "success_next_step": "END",
-      "fail_next_step": "LOCK"
+      "remark": ""
     }
   ],
-  "process_step_resources": [
+  "process_step_configurations": [
     {
       "process_code": "PROC-001",
       "step_no": "1",
-      "program_name": "TEST_MAIN",
-      "tray_models": "TM-A",
-      "station_fixtures": [
+      "tray_models": [
+        "TM-A"
+      ],
+      "device_models": [
         {
           "device_model": "DM-T01",
-          "station_no": 0,
-          "fixture_model": "NB-A"
-        },
-        {
-          "device_model": "DM-T01",
-          "station_no": 1,
-          "fixture_model": "NB-B"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-A"
+            },
+            {
+              "station_no": 1,
+              "fixture_model": "NB-B"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "P-1001",
+              "program_code": 1,
+              "program_version": "v1.2.0",
+              "program_plan_name": "MAIN-PLAN"
+            }
+          ]
         },
         {
           "device_model": "DM-01B",
-          "station_no": 0,
-          "fixture_model": "NB-A"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-A"
+            }
+          ],
+          "program_bindings": []
         }
       ]
     },
     {
       "process_code": "PROC-001",
       "step_no": "2",
-      "program_name": "FUNC_TEST",
-      "tray_models": "TM-A",
-      "station_fixtures": [
+      "tray_models": [
+        "TM-A"
+      ],
+      "device_models": [
         {
           "device_model": "DM-T02",
-          "station_no": 0,
-          "fixture_model": "NB-B"
-        },
-        {
-          "device_model": "DM-T02",
-          "station_no": 1,
-          "fixture_model": "NB-C"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-B"
+            },
+            {
+              "station_no": 1,
+              "fixture_model": "NB-C"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "P-1001",
+              "program_code": 2,
+              "program_version": "v2.0.1",
+              "program_plan_name": "FUNC-PLAN"
+            }
+          ]
         }
       ]
     },
     {
       "process_code": "PROC-001",
       "step_no": "3",
-      "program_name": "FINAL_CHECK",
-      "tray_models": "TM-B",
-      "station_fixtures": [
+      "tray_models": [
+        "TM-B"
+      ],
+      "device_models": [
         {
           "device_model": "DM-T03",
-          "station_no": 0,
-          "fixture_model": "NB-C"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-C"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "P-1001",
+              "program_code": 3,
+              "program_version": "v1.0.0",
+              "program_plan_name": "FINAL-PLAN"
+            }
+          ]
         }
       ]
     },
     {
       "process_code": "PROC-002",
       "step_no": "1",
-      "program_name": "TEST_MAIN",
-      "tray_models": "TM-A",
-      "station_fixtures": [
+      "tray_models": [
+        "TM-A"
+      ],
+      "device_models": [
         {
           "device_model": "DM-T01",
-          "station_no": 0,
-          "fixture_model": "NB-A"
-        },
-        {
-          "device_model": "DM-T01",
-          "station_no": 1,
-          "fixture_model": "NB-B"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-A"
+            },
+            {
+              "station_no": 1,
+              "fixture_model": "NB-B"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "P-1002",
+              "program_code": 1,
+              "program_version": "v1.2.0",
+              "program_plan_name": "MAIN-PLAN"
+            }
+          ]
         }
       ]
     },
     {
       "process_code": "PROC-002",
       "step_no": "2",
-      "program_name": "FUNC_TEST",
-      "tray_models": "TM-B",
-      "station_fixtures": [
+      "tray_models": [
+        "TM-B"
+      ],
+      "device_models": [
         {
           "device_model": "DM-T02",
-          "station_no": 0,
-          "fixture_model": "NB-B"
-        },
-        {
-          "device_model": "DM-T02",
-          "station_no": 1,
-          "fixture_model": "NB-C"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-B"
+            },
+            {
+              "station_no": 1,
+              "fixture_model": "NB-C"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "P-1002",
+              "program_code": 2,
+              "program_version": "v2.0.1",
+              "program_plan_name": "FUNC-PLAN"
+            }
+          ]
         }
       ]
     },
     {
       "process_code": "PROC-002",
       "step_no": "3",
-      "program_name": "FINAL_CHECK",
-      "tray_models": "TM-B",
-      "station_fixtures": [
+      "tray_models": [
+        "TM-B"
+      ],
+      "device_models": [
         {
           "device_model": "DM-T03",
-          "station_no": 0,
-          "fixture_model": "NB-C"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-C"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "P-1002",
+              "program_code": 3,
+              "program_version": "v1.0.0",
+              "program_plan_name": "FINAL-PLAN"
+            }
+          ]
         }
       ]
     }

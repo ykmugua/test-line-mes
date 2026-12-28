@@ -39,63 +39,6 @@ export function uniqueSorted(values) {
   return [...new Set((values || []).map(cleanText).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 }
 
-export function parseModelList(csvValue, jsonValue) {
-  if (Array.isArray(csvValue)) return csvValue.map(cleanText).filter(Boolean);
-  if (typeof csvValue === "string" && csvValue.trim()) {
-    const text = csvValue.trim();
-    if (text.startsWith("[")) {
-      try {
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed)) return parsed.map(cleanText).filter(Boolean);
-      } catch {
-        // 继续按逗号文本解析
-      }
-    }
-    return text.split(",").map(cleanText).filter(Boolean);
-  }
-  if (typeof jsonValue === "string" && jsonValue.trim()) {
-    try {
-      const parsed = JSON.parse(jsonValue);
-      if (Array.isArray(parsed)) return parsed.map(cleanText).filter(Boolean);
-    } catch {
-      // 忽略无效 JSON
-    }
-  }
-  return [];
-}
-
-export function parseStationFixtures(value, jsonValue) {
-  let rows = value;
-  if (typeof rows === "string" && rows.trim()) {
-    try { rows = JSON.parse(rows); } catch { rows = []; }
-  }
-  if ((!Array.isArray(rows) || !rows.length) && typeof jsonValue === "string" && jsonValue.trim()) {
-    try { rows = JSON.parse(jsonValue); } catch { rows = []; }
-  }
-  if (!Array.isArray(rows)) return [];
-  return rows.map((item) => {
-    const station = Number(cleanText(item?.station_no));
-    return {
-      device_model: cleanText(item?.device_model),
-      station_no: Number.isInteger(station) && station >= 0 ? station : 0,
-      fixture_model: cleanText(item?.fixture_model),
-    };
-  }).filter((item) => item.device_model);
-}
-
-export function normalizeResourceRow(row) {
-  return {
-    process_code: cleanText(row?.process_code),
-    step_no: cleanText(row?.step_no),
-    program_code: cleanText(row?.program_code),
-    program_version: cleanText(row?.program_version),
-    program_plan_name: cleanText(row?.program_plan_name),
-    station_fixtures: parseStationFixtures(row?.station_fixtures, row?.station_fixtures_json),
-    tray_models: parseModelList(row?.tray_models, row?.tray_models_json),
-    remark: cleanText(row?.remark),
-  };
-}
-
 export function cloneRows(rows) {
   return JSON.parse(JSON.stringify(rows || []));
 }

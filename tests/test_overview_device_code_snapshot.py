@@ -26,7 +26,7 @@ def test_backfill_overview_device_code(client, isolated):
     with with_conn() as conn:
         conn.execute("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D-BACKFILL','D-BACKFILL',1)")
         conn.execute("INSERT INTO components (component_code, component_name, enabled) VALUES ('C-BACKFILL','C-BACKFILL',1)")
-        conn.execute("INSERT INTO processes (process_code, process_name, component_no, enabled) VALUES ('P-BACKFILL','P-BACKFILL',1,1)")
+        conn.execute("INSERT INTO processes (process_code, process_name, enabled) VALUES ('P-BACKFILL','P-BACKFILL',1)")
         conn.execute("INSERT INTO flow_workpieces (barcode, component_id, component_code, workpiece_status, is_locked) VALUES ('BF-0001',1,'C-BACKFILL','PENDING',0)")
         conn.execute("INSERT INTO flow_product_overview (workpiece_id, process_id, process_code, flow_status, last_test_device_id, last_test_device_code) VALUES (1,1,'P-BACKFILL','IN_PROCESS',1,NULL)")
     assert flow_store.backfill_overview_device_code() == 1

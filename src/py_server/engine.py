@@ -116,6 +116,7 @@ process_routes = Table(
     Column("sequence_no", Integer, nullable=False),
     Column("step_id", Integer, nullable=False),
     Column("step_no", Text, nullable=False),
+    Column("remark", Text, nullable=False, default="", server_default=""),
     Column("created_at", Text, nullable=False, default="", server_default=""),
     Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     UniqueConstraint("process_id", "sequence_no"),
@@ -222,6 +223,55 @@ program_plans = Table(
     UniqueConstraint("program_version_id", "program_plan_name"),
     ForeignKeyConstraint(["program_version_id"], ["program_versions.id"], **_fk()),
 )
+
+process_step_device_models = Table(
+    "process_step_device_models", metadata,
+    _pk(),
+    Column("route_step_id", Integer, nullable=False),
+    Column("device_model", Text, nullable=False),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
+    UniqueConstraint("route_step_id", "device_model"),
+    ForeignKeyConstraint(["route_step_id"], ["process_routes.id"], **_fk()),
+)
+
+
+process_step_station_fixtures = Table(
+    "process_step_station_fixtures", metadata,
+    _pk(),
+    Column("step_device_model_id", Integer, nullable=False),
+    Column("station_no", Integer, nullable=False),
+    Column("fixture_model", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
+    UniqueConstraint("step_device_model_id", "station_no"),
+    CheckConstraint("station_no >= 0"),
+    ForeignKeyConstraint(["step_device_model_id"], ["process_step_device_models.id"], **_fk()),
+)
+
+
+process_step_program_bindings = Table(
+    "process_step_program_bindings", metadata,
+    _pk(),
+    Column("step_device_model_id", Integer, nullable=False),
+    Column("component_id", Integer, nullable=False),
+    Column("program_plan_id", Integer, nullable=False),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
+    UniqueConstraint("step_device_model_id", "component_id"),
+    ForeignKeyConstraint(["step_device_model_id"], ["process_step_device_models.id"], **_fk()),
+    ForeignKeyConstraint(["component_id"], ["components.id"], **_fk()),
+    ForeignKeyConstraint(["program_plan_id"], ["program_plans.id"], **_fk()),
+)
+
+
+process_step_tray_models = Table(
+    "process_step_tray_models", metadata,
+    _pk(),
+    Column("route_step_id", Integer, nullable=False),
+    Column("tray_model", Text, nullable=False),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
+    UniqueConstraint("route_step_id", "tray_model"),
+    ForeignKeyConstraint(["route_step_id"], ["process_routes.id"], **_fk()),
+)
+
 
 process_step_resources = Table(
     "process_step_resources", metadata,

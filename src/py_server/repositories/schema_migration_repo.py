@@ -15,7 +15,9 @@ from .base import Conn, with_conn, with_read_conn
 SOFT_DELETE_TABLES = (
     "components", "processes", "steps", "process_routes",
     "devices", "trays", "fixtures", "programs", "program_versions",
-    "program_plans", "process_step_resources", "upstream_devices",
+    "program_plans", "process_step_resources", "process_step_device_models",
+    "process_step_station_fixtures", "process_step_program_bindings",
+    "process_step_tray_models", "upstream_devices",
 )
 
 
@@ -181,6 +183,26 @@ def ensure_deleted_columns(*, conn: Conn | None = None) -> int:
                 active.execute(text(f"ALTER TABLE {table} ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0"))
                 added += 1
         return added
+
+    if conn is not None:
+        return _run(conn)
+    with with_conn() as own:
+        return _run(own)
+
+
+def ensure_process_resource_schema(*, conn: Conn | None = None) -> bool:
+    """为旧库补齐新工艺资源结构所需的列；新表由 create_all 自动创建。"""
+    def _run(active: Conn) -> bool:
+        if not _table_exists(active, "process_routes"):
+            return False
+        columns = set(_table_columns(active, "process_routes"))
+        if "remark" not in columns:
+            _execute_sql(
+                active,
+                "ALTER TABLE process_routes ADD COLUMN remark TEXT NOT NULL DEFAULT ''",
+            )
+            return True
+        return False
 
     if conn is not None:
         return _run(conn)

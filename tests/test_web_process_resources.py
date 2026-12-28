@@ -171,54 +171,100 @@ def test_process_resources_master_roundtrip(client):
     ).status_code == 200
     assert client.post(
         "/api/ui/master/processes",
-        json={"rows": [{"process_code": "P1", "process_name": "测试工艺", "component_no": "C1", "enabled": True, "remark": ""}]},
+        json={"rows": [{"process_code": "P1", "process_name": "测试工艺", "enabled": True, "remark": ""}]},
     ).status_code == 200
     assert client.post(
         "/api/ui/master/process_routes",
-        json={"rows": [{"process_code": "P1", "sequence_no": 1, "step_no": "S1"}]},
+        json={"rows": [{"process_code": "P1", "sequence_no": 1, "step_no": "S1", "remark": "首站"}]},
     ).status_code == 200
+
     assert client.post(
-        "/api/ui/master/process_step_resources",
+        "/api/ui/programs",
+        data={"program_code": "PRG1", "program_name": "测试程序", "enabled": "true", "remark": ""},
+    ).status_code == 200
+    published = client.post(
+        "/api/ui/program-versions",
+        data={
+            "program_code": "PRG1",
+            "program_version": "v1.0.0",
+            "manifest_hash": "ABC",
+            "version_description": "首版",
+            "enabled": "true",
+        },
+        files={"file": ("fw.zip", b"payload", "application/zip")},
+    )
+    assert published.status_code == 200, published.text
+    master = client.get("/api/ui/master").json()
+    version_id = next(item["id"] for item in master["program_versions"] if item["program_code"] == "PRG1")
+    plan = client.post(
+        f"/api/ui/program-versions/{version_id}/plans",
+        json={"program_plan_name": "PLAN-A"},
+    )
+    assert plan.status_code == 200, plan.text
+    plan_id = int(plan.json()["id"])
+    component_id = int(next(item["id"] for item in master["components"] if item["component_code"] == "C1"))
+
+    saved = client.post(
+        "/api/ui/master/process_step_configuration",
         json={"rows": [{
             "process_code": "P1",
             "step_no": "S1",
-            "program_code": "",
-            "program_version": "",
-            "program_plan_name": "方案A",
-            "station_fixtures": [
-                {"device_model": "DM-1", "station_no": 0, "fixture_model": "NB-1"},
-                {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-2"},
-            ],
             "tray_models": ["TM-1"],
-            "remark": "",
+            "device_models": [{
+                "device_model": "DM-1",
+                "station_fixtures": [
+                    {"station_no": 0, "fixture_model": "NB-1"},
+                    {"station_no": 1, "fixture_model": "NB-2"},
+                ],
+                "program_bindings": [{
+                    "component_id": component_id,
+                    "program_plan_id": plan_id,
+                }],
+            }],
         }]},
-    ).status_code == 200
+    )
+    assert saved.status_code == 200, saved.text
 
     master = client.get("/api/ui/master").json()
-    assert any(item["step_no"] == "S1" for item in master["steps"])
-    assert any(item["component_code"] == "C1" for item in master["components"])
-    assert any(item["process_code"] == "P1" for item in master["processes"])
-    assert any(item["process_code"] == "P1" and item["step_no"] == "S1" for item in master["process_routes"])
-    resource = next(item for item in master["process_step_resources"] if item["process_code"] == "P1")
-    assert resource["program_plan_name"] == "方案A"
-    assert resource["station_fixtures"] == [
-        {"device_model": "DM-1", "station_no": 0, "fixture_model": "NB-1"},
-        {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-2"},
-    ]
-    assert "device_models" not in resource
-    assert "fixture_models" not in resource
-    assert resource["tray_models"] == "TM-1"
+    assert "process_step_resources" not in master
+    process = next(item for item in master["processes"] if item["process_code"] == "P1")
+    assert "component_no" not in process
+    assert process["available_component_codes"] == ["C1"]
+    route = next(item for item in master["process_routes"] if item["process_code"] == "P1")
+    assert route["remark"] == "首站"
+    assert master["process_step_tray_models"] == [{
+        "id": master["process_step_tray_models"][0]["id"],
+        "route_step_id": route["id"],
+        "tray_model": "TM-1",
+        "process_code": "P1",
+        "step_no": "S1",
+        "sequence_no": 1,
+    }]
+    model = master["process_step_device_models"][0]
+    assert model["process_code"] == "P1"
+    assert model["step_no"] == "S1"
+    assert model["device_model"] == "DM-1"
+    stations = [(row["station_no"], row["fixture_model"]) for row in master["process_step_station_fixtures"]]
+    assert stations == [(0, "NB-1"), (1, "NB-2")]
+    binding = master["process_step_program_bindings"][0]
+    assert binding["component_id"] == component_id
+    assert binding["component_code"] == "C1"
+    assert binding["program_plan_id"] == plan_id
+    assert binding["program_code"] == "PRG1"
+    assert binding["program_version"] == "v1.0.0"
+    assert binding["program_plan_name"] == "PLAN-A"
 
     invalid = client.post(
-        "/api/ui/master/process_step_resources",
+        "/api/ui/master/process_step_configuration",
         json={"rows": [{
             "process_code": "P1",
             "step_no": "S1",
-            "station_fixtures": [
-                {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-1"},
-            ],
             "tray_models": ["TM-1"],
-            "remark": "",
+            "device_models": [{
+                "device_model": "DM-1",
+                "station_fixtures": [{"station_no": 2, "fixture_model": "NB-1"}],
+                "program_bindings": [],
+            }],
         }]},
     )
     assert invalid.status_code == 400
@@ -486,7 +532,7 @@ def test_master_enabled_patch_updates_all_resource_types(client):
         ),
         "processes": (
             "process_code",
-            {"process_code": "PR-TOGGLE", "process_name": "切换工艺", "component_no": "C-TOGGLE", "enabled": True, "remark": ""},
+            {"process_code": "PR-TOGGLE", "process_name": "切换工艺", "enabled": True, "remark": ""},
         ),
     }
     for key, (id_field, row) in resources.items():
@@ -516,6 +562,7 @@ def test_process_resources_ui_uses_status_toggles_and_defaults_new_rows_enabled(
     processes_js = client.get("/ui/process-resources/processes-view.js").text
     programs_js = client.get("/ui/process-resources/programs-view.js").text
     shared_js = client.get("/ui/process-resources/shared.js").text
+    store_js = client.get("/ui/process-resources/resource-store.js").text
 
     assert 'data-create-field="enabled"' not in simple_js
     assert 'data-process-create-field="enabled"' not in processes_js
@@ -525,6 +572,28 @@ def test_process_resources_ui_uses_status_toggles_and_defaults_new_rows_enabled(
     assert 'label: "载具载荷"' in simple_js
     assert "renderStatusToggle" in processes_js
     assert "renderStatusToggle" in programs_js
+    for key in (
+        "process_step_device_models",
+        "process_step_station_fixtures",
+        "process_step_program_bindings",
+        "process_step_tray_models",
+    ):
+        assert f'"{key}"' in store_js
+    assert "process_step_resources" not in store_js
+    assert "component_no" not in processes_js
+    assert "process_step_resources" not in processes_js
+    assert "station_fixtures_json" not in processes_js
+    assert "tray_models_json" not in processes_js
+    assert "data-binding-availability" in processes_js
+    assert "data-component-binding-status" in processes_js
+    assert "data-step-binding-status" in processes_js
+    assert "data-device-model-card" in processes_js
+    assert "data-add-device-model" in processes_js
+    assert "data-add-program-binding" in processes_js
+    assert "data-binding-field" in processes_js
+    assert "program_plan_id" in processes_js
+    assert "component_id" in processes_js
+    assert "process_step_configuration" in processes_js
     assert "data-status-toggle" in shared_js
     assert "data-process-select" not in processes_js
     assert "data-program-select" not in programs_js
@@ -579,18 +648,21 @@ def test_process_resources_ui_configures_station_fixtures_and_device_station_cou
     assert "data-add-station-fixture" in processes_js
     assert "data-station-field" in processes_js
     assert "station_fixtures" in processes_js
-    assert "nextStationFixture" in processes_js
+    assert "stationCountsByModel" in processes_js
     assert "deviceOptions[0]" not in processes_js
     assert "datalist" not in processes_js
     assert 'max="${limit}"' in processes_js
-    assert "validateStationFixtures(draft.station_fixtures, stationCounts)" in processes_js
+    assert "validateStepDraft(this.store, draft, stationCounts)" in processes_js
     assert "stationNo >= limit" in processes_js
-    assert "超出最大工位数" in processes_js
+    assert "超出该型号最大工位数" in processes_js
     assert 'fixture_model: ""' in processes_js
-    assert "validateStationFixtures" in processes_js
-    assert "parseStationFixtures" in shared_js
+    assert "parseStationFixtures" not in shared_js
+    assert "normalizeResourceRow" not in shared_js
     assert ".station-fixture-editor" in css
     assert ".station-fixture-row" in css
+    assert ".device-model-card" in css
+    assert ".program-binding-row" in css
+    assert ".binding-step-chip" in css
 
 
 def test_process_resources_device_list_opens_station_manager_modal(client):

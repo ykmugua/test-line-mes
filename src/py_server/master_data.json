@@ -77,32 +77,6 @@
       "station_count": 1
     }
   ],
-  "trays": [
-    {
-      "traycode": "T02001",
-      "tray_name": "01号载具",
-      "tray_model": "16-Tray",
-      "capacity": 2,
-      "enabled": true,
-      "remark": "16线DIP托盘"
-    },
-    {
-      "traycode": "T02002",
-      "tray_name": "02号载具",
-      "tray_model": "16-Tray",
-      "capacity": 2,
-      "enabled": true,
-      "remark": "16线DIP托盘"
-    },
-    {
-      "traycode": "T02003",
-      "tray_name": "03号载具",
-      "tray_model": "20-Tray",
-      "capacity": 4,
-      "enabled": true,
-      "remark": "20线DIP托盘"
-    }
-  ],
   "programs": [
     {
       "program_code": "FCT_Program",
@@ -162,6 +136,18 @@
       "program_id": "ICT_Program"
     }
   ],
+  "program_plans": [
+    {
+      "program_code": "ICT_Program",
+      "program_version": "v1.0.0",
+      "program_plan_name": "ICT-PLAN"
+    },
+    {
+      "program_code": "FCT_Program",
+      "program_version": "v2.0.1",
+      "program_plan_name": "FCT-PLAN"
+    }
+  ],
   "fixtures": [
     {
       "fixture_code": "F-FCT-1",
@@ -196,13 +182,38 @@
       "enabled": 1
     }
   ],
+  "trays": [
+    {
+      "traycode": "T02001",
+      "tray_name": "01号载具",
+      "tray_model": "16-Tray",
+      "capacity": 2,
+      "enabled": true,
+      "remark": "16线DIP托盘"
+    },
+    {
+      "traycode": "T02002",
+      "tray_name": "02号载具",
+      "tray_model": "16-Tray",
+      "capacity": 2,
+      "enabled": true,
+      "remark": "16线DIP托盘"
+    },
+    {
+      "traycode": "T02003",
+      "tray_name": "03号载具",
+      "tray_model": "20-Tray",
+      "capacity": 4,
+      "enabled": true,
+      "remark": "20线DIP托盘"
+    }
+  ],
   "processes": [
     {
       "process_code": "MAX-TEST",
       "process_name": "MAX测试",
       "enabled": true,
-      "remark": "MAX的测试工艺",
-      "component_no": "MAX"
+      "remark": "MAX的测试工艺"
     }
   ],
   "process_routes": [
@@ -210,50 +221,69 @@
       "process_code": "MAX-TEST",
       "sequence_no": 1,
       "step_no": "1",
-      "success_next_step": "2",
-      "fail_next_step": "LOCK"
+      "remark": ""
     },
     {
       "process_code": "MAX-TEST",
       "sequence_no": 2,
       "step_no": "2",
-      "success_next_step": "END",
-      "fail_next_step": "LOCK"
+      "remark": ""
     }
   ],
-  "process_step_resources": [
+  "process_step_configurations": [
     {
       "process_code": "MAX-TEST",
       "step_no": "1",
-      "program_name": "ICT_Program",
-      "tray_models_json": [
+      "tray_models": [
         "16-Tray"
       ],
-      "station_fixtures": [
+      "device_models": [
         {
           "device_model": "ICT",
-          "station_no": 0,
-          "fixture_model": "NB-ICT"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-ICT"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "MAX",
+              "program_code": "ICT_Program",
+              "program_version": "v1.0.0",
+              "program_plan_name": "ICT-PLAN"
+            }
+          ]
         }
       ]
     },
     {
       "process_code": "MAX-TEST",
       "step_no": "2",
-      "program_name": "FCT_Program",
-      "tray_models_json": [
+      "tray_models": [
         "16-Tray"
       ],
-      "station_fixtures": [
+      "device_models": [
         {
           "device_model": "FCT",
-          "station_no": 0,
-          "fixture_model": "NB-FCT"
-        },
-        {
-          "device_model": "FCT",
-          "station_no": 1,
-          "fixture_model": "NB-FCT"
+          "station_fixtures": [
+            {
+              "station_no": 0,
+              "fixture_model": "NB-FCT"
+            },
+            {
+              "station_no": 1,
+              "fixture_model": "NB-FCT"
+            }
+          ],
+          "program_bindings": [
+            {
+              "component_code": "MAX",
+              "program_code": "FCT_Program",
+              "program_version": "v2.0.1",
+              "program_plan_name": "FCT-PLAN"
+            }
+          ]
         }
       ]
     }

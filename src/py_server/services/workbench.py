@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from .. import constants, db
 from ..application import station_workbench as _station_workbench_uc
-from ..repositories import active_product_repo, master_data_repo
+from ..repositories import active_product_repo, master_data_repo, process_resource_repo
 from ..repositories.base import Conn
-from typing import Any, Iterable
+from typing import Iterable
 from .common import ConflictError, NotFoundError, ValidationError, _clean_text, _read
-
-
-def _split_csv(value: Any) -> list[str]:
-    """执行 split_csv。"""
-    return [item.strip() for item in str(value or "").split(",") if item.strip()]
 
 
 def _route_sort_key(route: dict) -> tuple[int, int | str]:
@@ -57,14 +52,11 @@ def _workbench_recipe(
     if not bool(product.get("enabled")):
         raise ValidationError(f"产品型号 {component_code} 已停用")
 
-    processes = [
-        item
-        for item in master_data_repo.list_processes(conn)
-        if str(item.get("component_no") or "") == component_code
-        and bool(item.get("enabled"))
-    ]
+    processes = process_resource_repo.usable_processes_for_component(conn, component_code)
     if not processes:
-        raise ValidationError(f"产品型号 {component_code} 未绑定启用工艺")
+        raise ValidationError(
+            f"产品型号 {component_code} 没有满足全部工序组件程序绑定的启用工艺"
+        )
     process = None
     if process_code:
         process = next(
@@ -77,14 +69,14 @@ def _workbench_recipe(
         )
         if process is None:
             raise ValidationError(
-                f"工艺 {process_code} 不属于产品型号 {component_code} 或未启用"
+                f"工艺 {process_code} 对产品型号 {component_code} 不可用或未启用"
             )
     elif len(processes) == 1:
         process = processes[0]
     else:
         codes = "、".join(str(item["process_code"]) for item in processes)
         raise ValidationError(
-            f"产品型号 {component_code} 绑定多个启用工艺，请选择工艺：{codes}"
+            f"产品型号 {component_code} 可用多个启用工艺，请选择工艺：{codes}"
         )
 
     selected_process_code = str(process["process_code"])
@@ -99,23 +91,23 @@ def _workbench_recipe(
     if not routes:
         raise ValidationError(f"工艺 {selected_process_code} 未配置工序路线")
 
-    resources = [
+    tray_rows = [
         row
-        for row in master_data_repo.list_process_step_resources(conn)
+        for row in process_resource_repo.list_process_step_tray_models(conn)
         if str(row.get("process_code")) == selected_process_code
     ]
     tray_models_by_step: dict[str, list[str]] = {}
-    for resource in resources:
-        step_no = str(resource.get("step_no") or "")
-        for model in _split_csv(resource.get("tray_models")):
-            tray_models_by_step.setdefault(step_no, [])
-            if model not in tray_models_by_step[step_no]:
-                tray_models_by_step[step_no].append(model)
     tray_models: list[str] = []
-    for resource in resources:
-        for model in _split_csv(resource.get("tray_models")):
-            if model not in tray_models:
-                tray_models.append(model)
+    for row in tray_rows:
+        step_no = str(row.get("step_no") or "")
+        model = str(row.get("tray_model") or "").strip()
+        if not model:
+            continue
+        tray_models_by_step.setdefault(step_no, [])
+        if model not in tray_models_by_step[step_no]:
+            tray_models_by_step[step_no].append(model)
+        if model not in tray_models:
+            tray_models.append(model)
     step_names = {
         str(step["step_no"]): str(step.get("step_name") or "")
         for step in master_data_repo.list_steps(conn)
@@ -168,9 +160,7 @@ def workbench_processes(component_code: str) -> list[dict]:
                 "process_code": str(item.get("process_code") or ""),
                 "process_name": str(item.get("process_name") or ""),
             }
-            for item in master_data_repo.list_processes(conn)
-            if str(item.get("component_no") or "") == component_code
-            and bool(item.get("enabled"))
+            for item in process_resource_repo.usable_processes_for_component(conn, component_code)
         ]
 
 

@@ -12,7 +12,10 @@ export const MASTER_KEYS = [
   "components",
   "processes",
   "process_routes",
-  "process_step_resources",
+  "process_step_device_models",
+  "process_step_station_fixtures",
+  "process_step_program_bindings",
+  "process_step_tray_models",
 ];
 
 function emptyData() {

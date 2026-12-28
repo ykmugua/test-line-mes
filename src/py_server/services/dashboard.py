@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 from .. import config, constants, db
 from ..application import device_status as _device_status_uc
 from ..repositories import (
@@ -15,53 +13,13 @@ from ..repositories import (
     device_heartbeat_repo,
     device_station_repo,
     master_data_repo,
+    process_resource_repo,
     station_repo,
     station_test_state_repo,
     upstream_repo,
 )
 from datetime import date, datetime
 from .common import NotFoundError, ValidationError, _clean_text
-
-
-def _model_values(value) -> list[str]:
-    """把工序资源中的设备型号字段解析为去重列表。"""
-    if isinstance(value, list):
-        return [str(item).strip() for item in value if str(item).strip()]
-    text = str(value or "").strip()
-    if not text:
-        return []
-    if text.startswith("["):
-        try:
-            parsed = json.loads(text)
-            if isinstance(parsed, list):
-                return [str(item).strip() for item in parsed if str(item).strip()]
-        except ValueError:
-            pass
-    return [item.strip() for item in text.split(",") if item.strip()]
-
-
-def _resource_station_fixtures(resource: dict) -> list[dict]:
-    """读取工序资源的设备型号 + 工位 -> 治具型号配置。"""
-    rows = resource.get("station_fixtures")
-    if not isinstance(rows, list):
-        rows = _model_values(resource.get("station_fixtures_json"))
-    result = []
-    for item in rows:
-        if not isinstance(item, dict):
-            continue
-        device_model = str(item.get("device_model") or "").strip()
-        try:
-            station_no = int(item.get("station_no"))
-        except (TypeError, ValueError):
-            continue
-        if not device_model or station_no < 0:
-            continue
-        result.append({
-            "device_model": device_model,
-            "station_no": station_no,
-            "fixture_model": str(item.get("fixture_model") or "").strip(),
-        })
-    return result
 
 
 def _dashboard_device_catalog() -> dict[tuple[str, int], dict]:
@@ -97,15 +55,20 @@ def _dashboard_device_catalog() -> dict[tuple[str, int], dict]:
         fixture_unit_counts[model] = max(fixture_unit_counts.get(model, 1), unit_count)
 
     links_by_station: dict[tuple[str, int], dict[tuple[str, str], dict]] = {}
-    for resource in master_data_repo.list_process_step_resources():
-        process_code = str(resource.get("process_code") or "")
-        step_no = str(resource.get("step_no") or "")
+    stations_by_model_id: dict[int, list[dict]] = {}
+    for fixture_row in process_resource_repo.list_process_step_station_fixtures():
+        model_id = int(fixture_row.get("step_device_model_id") or 0)
+        stations_by_model_id.setdefault(model_id, []).append(fixture_row)
+    for model_row in process_resource_repo.list_process_step_device_models():
+        process_code = str(model_row.get("process_code") or "")
+        step_no = str(model_row.get("step_no") or "")
+        model = str(model_row.get("device_model") or "").strip()
         process = process_by_code.get(process_code)
-        if not process_code or not step_no or step_no in {"END", "LOCK"} or process is None:
+        if not process_code or not step_no or step_no in {"END", "LOCK"} or process is None or not model:
             continue
-        for assignment in _resource_station_fixtures(resource):
-            model = assignment["device_model"]
-            station_no = assignment["station_no"]
+        for assignment in stations_by_model_id.get(int(model_row["id"]), []):
+            station_no = int(assignment.get("station_no") or 0)
+            fixture_model = str(assignment.get("fixture_model") or "").strip()
             for device in devices_by_model.get(model, []):
                 if station_no < 0 or station_no >= max(1, int(device.get("station_count") or 1)):
                     continue
@@ -118,8 +81,8 @@ def _dashboard_device_catalog() -> dict[tuple[str, int], dict]:
                     "step_no": step_no,
                     "step_name": step_names.get(step_no, step_no),
                     "sequence_no": route_sequence.get((process_code, step_no), 10**9),
-                    "fixture_model": assignment["fixture_model"],
-                    "fixture_unit_count": fixture_unit_counts.get(assignment["fixture_model"], 1),
+                    "fixture_model": fixture_model,
+                    "fixture_unit_count": fixture_unit_counts.get(fixture_model, 1),
                 }
 
     devices_by_id = {str(device.get("device_id") or ""): device for device in devices}

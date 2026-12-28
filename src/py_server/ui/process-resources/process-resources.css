@@ -777,3 +777,79 @@
   .resource-mode-tabs { width: 100%; }
   .resource-mode-tab { flex: 1; }
 }
+
+/* 工艺 → 工序 → 设备型号 → 组件程序绑定 */
+.resource-binding-availability { display: grid; gap: 8px; }
+.resource-availability-note { color: var(--muted); font-size: 12px; }
+.binding-status-table { min-width: 860px; }
+.binding-step-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.binding-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.binding-step-chip.is-bound { color: #166534; border-color: #bbf7d0; background: #f0fdf4; }
+.binding-step-chip.is-missing { color: #991b1b; border-color: #fecaca; background: #fef2f2; }
+.device-model-editor { display: grid; gap: 10px; margin-top: 10px; }
+.device-model-list { display: grid; gap: 12px; }
+.device-model-card {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--resource-line, #dbe4f0);
+  border-radius: 12px;
+  background: #fff;
+}
+.device-model-card__head {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(140px, auto) auto;
+  gap: 10px;
+  align-items: end;
+}
+.device-model-card__sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.device-model-card__section {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.device-model-card__section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.device-model-card__section-head > div { display: grid; gap: 2px; }
+.device-model-card__section-head span { color: var(--muted); font-size: 11px; }
+.device-model-card .station-fixture-row { grid-template-columns: 120px minmax(140px, 1fr) auto; }
+.program-binding-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.1fr) minmax(120px, 1fr) minmax(100px, .8fr) minmax(120px, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.program-binding-row > * { min-width: 0; }
+@media (max-width: 1100px) {
+  .device-model-card__sections { grid-template-columns: minmax(0, 1fr); }
+  .program-binding-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .program-binding-row > button { justify-self: start; }
+}
+@media (max-width: 760px) {
+  .device-model-card__head,
+  .device-model-card .station-fixture-row,
+  .program-binding-row { grid-template-columns: minmax(0, 1fr); }
+}

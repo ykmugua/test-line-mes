@@ -240,9 +240,9 @@ def execute(
     with with_conn() as conn:
         resolved_process_id = _lookup_required(conn, eg.processes, "process_code", process_code, "process_code")
         resolved_step_id = _lookup_required(conn, eg.steps, "step_no", step_no, "step_no")
-        resource = workpiece_checkin_repo.find_step_resource(conn, process_code, step_no)
+        resource = workpiece_checkin_repo.find_step_configuration(conn, process_code, step_no)
         if resource is None:
-            raise UploadValidationError(f"工艺 {process_code} 工序 {step_no} 的工序资源配置不存在")
+            raise UploadValidationError(f"工艺 {process_code} 工序 {step_no} 的工序配置不存在")
         assignment = next(
             (
                 item for item in resource.get("station_fixtures") or []

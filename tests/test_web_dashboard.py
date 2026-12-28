@@ -222,17 +222,18 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
     assert ("PROC-002", 1, True) in test01_rows
 
     master = client.get("/api/ui/master").json()
-    resources = []
-    for row in master["process_step_resources"]:
-        resource = {**row}
-        if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
-            resource["station_fixtures"] = [
-                item for item in row["station_fixtures"]
-                if item.get("device_model") != "DM-T01"
-            ]
-        resource.pop("station_fixtures_json", None)
-        resources.append(resource)
-    changed = client.post("/api/ui/master/process_step_resources", json={"rows": resources})
+    station_fixtures = [
+        row for row in master["process_step_station_fixtures"]
+        if not (
+            row["process_code"] == "PROC-001"
+            and str(row["step_no"]) == "1"
+            and row["device_model"] == "DM-T01"
+        )
+    ]
+    changed = client.post(
+        "/api/ui/master/process_step_station_fixtures",
+        json={"rows": station_fixtures},
+    )
     assert changed.status_code == 200, changed.text
 
     detached = client.get("/api/ui/dashboard/devices", params={"process_code": "PROC-001"}).json()
@@ -261,17 +262,26 @@ def test_dashboard_process_sync_visibility_and_rebind(client, seeded_master):
     )
 
     master = client.get("/api/ui/master").json()
-    resources = []
-    for row in master["process_step_resources"]:
-        resource = {**row}
-        if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
-            resource["station_fixtures"] = list(row["station_fixtures"]) + [
-                {"device_model": "DM-T01", "station_no": 0, "fixture_model": "NB-A"},
-                {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-B"},
-            ]
-        resource.pop("station_fixtures_json", None)
-        resources.append(resource)
-    changed = client.post("/api/ui/master/process_step_resources", json={"rows": resources})
+    station_fixtures = list(master["process_step_station_fixtures"]) + [
+        {
+            "process_code": "PROC-001",
+            "step_no": "1",
+            "device_model": "DM-T01",
+            "station_no": 0,
+            "fixture_model": "NB-A",
+        },
+        {
+            "process_code": "PROC-001",
+            "step_no": "1",
+            "device_model": "DM-T01",
+            "station_no": 1,
+            "fixture_model": "NB-B",
+        },
+    ]
+    changed = client.post(
+        "/api/ui/master/process_step_station_fixtures",
+        json={"rows": station_fixtures},
+    )
     assert changed.status_code == 200, changed.text
 
     rebound = client.post(

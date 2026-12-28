@@ -14,7 +14,7 @@ def _seed_resources(client):
     """写入进站校验所需主数据。"""
     seed.seed(reset=True, with_demo=False)
     with with_conn() as conn:
-        from py_server.repositories import master_data_repo
+        from py_server.repositories import master_data_repo, process_resource_repo
 
         devices = master_data_repo.list_devices(conn)
         for device in devices:
@@ -42,22 +42,32 @@ def _seed_resources(client):
             },
         ]
         master_data_repo.replace_fixtures(conn, fixtures)
-        resources = master_data_repo.list_process_step_resources(conn)
-        for row in resources:
-            if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
-                mappings = [
-                    item for item in row.get("station_fixtures", [])
-                    if item.get("device_model") != "DM-T01"
-                ]
-                mappings.extend([
-                    {"device_model": "DM-T01", "station_no": 0, "fixture_model": "NB-T01"},
-                    {"device_model": "DM-T01", "station_no": 1, "fixture_model": "NB-OTHER"},
-                ])
-                row["station_fixtures"] = mappings
-                row["tray_models"] = ["TM-A"]
-                row.pop("station_fixtures_json", None)
-                row.pop("tray_models_json", None)
-        master_data_repo.replace_process_step_resources(conn, resources)
+        fixtures_rows = process_resource_repo.list_process_step_station_fixtures(conn)
+        kept = [
+            row for row in fixtures_rows
+            if not (
+                row["process_code"] == "PROC-001"
+                and str(row["step_no"]) == "1"
+                and row["device_model"] == "DM-T01"
+            )
+        ]
+        kept.extend([
+            {
+                "process_code": "PROC-001",
+                "step_no": "1",
+                "device_model": "DM-T01",
+                "station_no": 0,
+                "fixture_model": "NB-T01",
+            },
+            {
+                "process_code": "PROC-001",
+                "step_no": "1",
+                "device_model": "DM-T01",
+                "station_no": 1,
+                "fixture_model": "NB-OTHER",
+            },
+        ])
+        process_resource_repo.replace_process_step_station_fixtures(conn, kept)
 
 
 def _inbound(client, barcode="CHECK-001", traycode="T02001"):
@@ -202,11 +212,11 @@ def test_check_in_rejects_missing_resource(client, isolated):
     _seed_resources(client)
     _inbound(client)
     with with_conn() as conn:
-        conn.execute(text("DELETE FROM process_step_resources"))
+        conn.execute(text("DELETE FROM process_step_program_bindings"))
     response = _check(client)
     assert response.status_code == 200
     assert response.json()["success"] is False
-    assert "工序资源配置不存在" in response.json()["message"]
+    assert "工序配置不存在" in response.json()["message"] or "不可用" in response.json()["message"]
 
 
 def test_check_in_rejects_missing_required_field(client, isolated):

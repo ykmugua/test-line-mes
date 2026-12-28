@@ -17,7 +17,8 @@ def _data_file() -> Path:
     return Path(__file__).with_name("master_data.json")
 _KEYS = (
     "steps", "devices", "trays", "fixtures", "programs", "program_versions",
-    "components", "processes", "process_routes", "process_step_resources",
+    "program_plans", "components", "processes", "process_routes",
+    "process_step_configurations",
 )
 
 
@@ -33,5 +34,8 @@ def seed_master_data() -> None:
         master_data_repo.replace_fixtures(conn, data.get("fixtures", []))
         master_data_repo.replace_programs(conn, data["programs"])
         master_data_repo.replace_program_versions(conn, data["program_versions"])
+        master_data_repo.replace_program_plans(conn, data.get("program_plans", []))
         master_data_repo.replace_process_routes(conn, data["process_routes"])
-        master_data_repo.replace_process_step_resources(conn, data["process_step_resources"])
+        from .repositories import process_resource_repo
+
+        process_resource_repo.save_process_step_configurations(conn, data.get("process_step_configurations", []))

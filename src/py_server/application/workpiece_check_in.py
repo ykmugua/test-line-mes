@@ -9,7 +9,7 @@ from ..constants import is_missing_traycode
 from ..domain.interlock.policy import InterlockPolicy, InterlockReason
 from ..domain.trust.verdict import TrustVerdict
 from ..domain.workpiece.model import Workpiece
-from ..repositories import device_station_repo, fixture_testunit_repo, workpiece_checkin_repo
+from ..repositories import device_station_repo, fixture_testunit_repo, process_resource_repo, workpiece_checkin_repo
 from ..repositories.base import Conn, with_read_conn, with_read_conn
 
 
@@ -119,9 +119,19 @@ def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckI
         componentcode = workpiece_checkin_repo.find_component_code(flow_conn, request.barcode)
     if not active and not componentcode:
         return _reject("产品不存在")
-    process = workpiece_checkin_repo.find_process_for_product(mes_conn, componentcode)
+    usable_processes = process_resource_repo.usable_processes_for_component(mes_conn, componentcode)
+    active_process_code = str((active or {}).get("process_code") or "")
+    if active_process_code:
+        process = next(
+            (item for item in usable_processes if str(item.get("process_code") or "") == active_process_code),
+            None,
+        )
+        if process is None:
+            return _reject(f"工艺 {active_process_code} 对产品型号 {componentcode} 不可用或未启用")
+    else:
+        process = usable_processes[0] if usable_processes else None
     if process is None:
-        return _reject("未找到产品对应的工艺配置")
+        return _reject("未找到产品对应的可用工艺配置")
     processcode = str(process["process_code"])
 
     stepon = str((active or {}).get("current_step") or "")
@@ -130,9 +140,9 @@ def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckI
     if workpiece_checkin_repo.find_process_route(mes_conn, processcode, stepon) is None:
         return _reject(f"工艺 {processcode} 未配置工序 {stepon}")
 
-    resource = workpiece_checkin_repo.find_step_resource(mes_conn, processcode, stepon)
+    resource = workpiece_checkin_repo.find_step_configuration(mes_conn, processcode, stepon)
     if resource is None:
-        return _reject(f"工艺 {processcode} 工序 {stepon} 的工序资源配置不存在")
+        return _reject(f"工艺 {processcode} 工序 {stepon} 的工序配置不存在")
 
     try:
         station_no = int(str(request.stationunit).strip())

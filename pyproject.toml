@@ -31,6 +31,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 addopts = "-ra -n 6"
 filterwarnings = [
     "ignore::DeprecationWarning",

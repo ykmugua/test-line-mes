@@ -681,3 +681,26 @@ def test_process_resources_device_and_fixture_create_forms_omit_enabled_counts_a
     assert "@media (min-width: 1366px)" in css
     assert ".resource-create-form--devices {" in css
     assert ".resource-create-form--fixtures {" in css
+
+
+def test_process_resources_program_versions_maintain_program_plans_via_modal(client):
+    programs_js = client.get("/ui/process-resources/programs-view.js").text
+    store_js = client.get("/ui/process-resources/resource-store.js").text
+    css = client.get("/ui/process-resources/process-resources.css").text
+
+    assert '"program_plans"' in store_js
+    assert "addProgramPlan" in store_js
+    assert "deleteProgramPlan" in store_js
+    assert "/api/ui/program-versions/${encodeURIComponent(versionId)}/plans" in store_js
+    assert "程序计划设置（${planCount}）" in programs_js
+    assert "程序计划设置 · " in programs_js
+    assert "data-program-plan-manager" in programs_js
+    assert "data-program-plan-new-input" in programs_js
+    assert "data-program-plan-add" in programs_js
+    assert "data-program-plan-delete" in programs_js
+    assert "data-program-plan-modal-done" in programs_js
+    assert "新增程序计划" in programs_js
+    assert "data-program-plan-error" in programs_js
+    assert ".program-plan-modal" in css
+    assert ".program-plan-list" in css
+    assert ".program-plan-add" in css

@@ -38,6 +38,7 @@
 | [0028](./0028-zero-based-resource-ordinals.md) | 资源位置编号内部与协议采用 0 基，界面文本序号保持 1 基 | 已接受 |
 | [0029](./0029-device-api-uniform-response-envelope.md) | 设备端 API 统一业务响应信封 | 已接受 |
 | [0030](./0030-test-result-integer-encoding.md) | 测试结果字段统一采用 0/1 INTEGER 编码 | 已接受 |
+| [0031](./0031-program-plan-master-and-settings.md) | 程序计划主数据与程序页维护 | 已接受 |
 
 ## 维护约定
 

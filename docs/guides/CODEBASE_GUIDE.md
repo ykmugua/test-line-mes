@@ -203,17 +203,17 @@ src/py_server/
 - `dashboard/`：看板 KPI、工位状态卡片、条码槽位、实时连接、统计页、工序汇总、监控设置和监控设备管理。槽位测试时间由 `started_at_ms / ended_at_ms / last_ended_at_ms` 计算并每秒刷新；页面加载和手动刷新重建空闲基准，WebSocket 推送只校准服务端时钟。
 - `workbench/`：工件入站扫描、配置进度折叠、载具仓位、在制与载具、工件释放与解锁。
 - `product-query/`：工件流转明细、测试履历、测试报告查询与模板 CSV 下载。
-- `process-resources/`：工艺、工序、程序、组件、设备（含工位数、工位设置、汇总有效状态和启用工位数）、治具（含测试单元数、测试单元启停、汇总有效状态、启用单元数、最高使用率和次数上限设置）、载具及工艺路线/工序资源。设备/治具列表的汇总状态由父级总开关与子项原始状态实时计算，不回写父级字段。
+- `process-resources/`：工艺、工序、程序（含版本发布与每版本的程序计划设置弹窗）、组件、设备（含工位数、工位设置、汇总有效状态和启用工位数）、治具（含测试单元数、测试单元启停、汇总有效状态、启用单元数、最高使用率和次数上限设置）、载具及工艺路线/工序资源。设备/治具列表的汇总状态由父级总开关与子项原始状态实时计算，不回写父级字段。
 - `variables/`：开放性变量列表、JSON 编辑、层级视图与接口示例。
 - `assets/echarts/`：本地 ECharts 资源，离线可用。
 
 ## 6. 数据库设计
 
-统一库为 `data/mes.db`，当前 Schema 共 26 张表，按逻辑划分为：
+统一库为 `data/mes.db`，当前 Schema 共 27 张表，按逻辑划分为：
 
 | 逻辑域 | 表 |
 | --- | --- |
-| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_resources`、`devices`、`fixtures`、`trays`、`programs`、`program_versions`、`upstream_devices` |
+| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_resources`、`devices`、`fixtures`、`trays`、`programs`、`program_versions`、`program_plans`、`upstream_devices` |
 | 运行配置与支持 | `dashboard_devices`、`dashboard_settings`、`dashboard_device_heartbeats`、`device_station_states`、`fixture_testunit_states`、`station_test_states`、`users`、`variables` |
 | 工件流转 | `flow_workpieces`、`flow_active_components`、`flow_product_overview`、`flow_product_route_logs`、`flow_product_lock_logs` |
 | 测试记录 | `test_records`、`test_record_details` |

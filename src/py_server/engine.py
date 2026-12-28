@@ -213,6 +213,16 @@ program_versions = Table(
     ForeignKeyConstraint(["program_id"], ["programs.id"], **_fk()),
 )
 
+program_plans = Table(
+    "program_plans", metadata,
+    _pk(),
+    Column("program_version_id", Integer, nullable=False),
+    Column("program_plan_name", Text, nullable=False),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
+    UniqueConstraint("program_version_id", "program_plan_name"),
+    ForeignKeyConstraint(["program_version_id"], ["program_versions.id"], **_fk()),
+)
+
 process_step_resources = Table(
     "process_step_resources", metadata,
     _pk(),

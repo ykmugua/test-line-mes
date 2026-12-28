@@ -40,6 +40,11 @@ class ProgramVersionPatch(BaseModel):
     enabled: bool | None = None
 
 
+class ProgramPlanIn(BaseModel):
+    """新增程序计划请求。"""
+    program_plan_name: str = Field(min_length=1)
+
+
 class DeviceHeartbeatIn(BaseModel):
     """设备工位心跳上报。"""
     device_id: str = Field(min_length=1)

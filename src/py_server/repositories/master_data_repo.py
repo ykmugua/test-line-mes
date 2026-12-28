@@ -1,4 +1,4 @@
-"""主数据仓储：按新版 25 表结构读写并向 UI 返回旧字段名。"""
+"""主数据仓储：按统一库表结构读写并向 UI 返回旧字段名。"""
 
 from __future__ import annotations
 
@@ -739,6 +739,134 @@ def _disable_or_delete_program(conn: Conn, program_id: int) -> dict:
     return {"program_id": program_id, "disabled": False, "deleted": True}
 
 
+# --- program plans ---
+
+def list_program_plans(conn: Conn | None = None) -> list[dict]:
+    """列出未删除的程序计划（所属程序与版本也必须未删除）。"""
+    if conn is None:
+        with with_read_conn() as c:
+            return list_program_plans(c)
+    stmt = (
+        select(
+            eg.program_plans.c.id,
+            eg.program_plans.c.program_version_id,
+            eg.program_plans.c.program_plan_name,
+            eg.program_versions.c.program_version,
+            eg.programs.c.program_code,
+            eg.programs.c.program_name,
+        )
+        .select_from(eg.program_plans)
+        .join(eg.program_versions, eg.program_versions.c.id == eg.program_plans.c.program_version_id)
+        .join(eg.programs, eg.programs.c.id == eg.program_versions.c.program_id)
+        .where(
+            eg.program_plans.c.deleted == 0,
+            eg.program_versions.c.deleted == 0,
+            eg.programs.c.deleted == 0,
+        )
+        .order_by(eg.program_plans.c.program_version_id, eg.program_plans.c.id)
+    )
+    return [
+        {
+            "id": int(row["id"]),
+            "program_version_id": int(row["program_version_id"]),
+            "program_code": str(row["program_code"] or ""),
+            "program_version": str(row["program_version"] or ""),
+            "program_name": str(row["program_name"] or ""),
+            "program_plan_name": str(row["program_plan_name"] or ""),
+        }
+        for row in conn.execute(stmt).fetchall()
+    ]
+
+
+def add_program_plan(conn: Conn, version_id: int, program_plan_name: str) -> dict | None:
+    """新增程序计划；同名已删除记录会被恢复，重名或名称为空抛 ValueError。"""
+    name = str(program_plan_name or "").strip()
+    if not name:
+        raise ValueError("程序计划名称不能为空")
+    version = conn.execute(
+        select(
+            eg.program_versions.c.id,
+            eg.program_versions.c.program_version,
+            eg.programs.c.program_code,
+            eg.programs.c.program_name,
+        )
+        .select_from(eg.program_versions)
+        .join(eg.programs, eg.programs.c.id == eg.program_versions.c.program_id)
+        .where(
+            eg.program_versions.c.id == int(version_id),
+            eg.program_versions.c.deleted == 0,
+            eg.programs.c.deleted == 0,
+        )
+    ).fetchone()
+    if version is None:
+        return None
+    existing = conn.execute(
+        select(eg.program_plans).where(
+            eg.program_plans.c.program_version_id == int(version_id),
+            eg.program_plans.c.program_plan_name == name,
+        )
+    ).fetchone()
+    if existing is not None:
+        if int(existing.get("deleted") or 0) == 0:
+            raise ValueError(f"程序计划 {name} 已存在")
+        conn.execute(
+            eg.program_plans.update()
+            .where(eg.program_plans.c.id == existing["id"])
+            .values(deleted=0)
+        )
+        plan_id = int(existing["id"])
+    else:
+        conn.execute(
+            eg.program_plans.insert().values(
+                program_version_id=int(version_id),
+                program_plan_name=name,
+                deleted=0,
+            )
+        )
+        plan_id = conn.lastrowid
+        if plan_id is None:
+            inserted = conn.execute(
+                select(eg.program_plans.c.id).where(
+                    eg.program_plans.c.program_version_id == int(version_id),
+                    eg.program_plans.c.program_plan_name == name,
+                )
+            ).fetchone()
+            plan_id = int(inserted["id"])
+    return {
+        "id": int(plan_id),
+        "program_version_id": int(version_id),
+        "program_code": str(version["program_code"] or ""),
+        "program_version": str(version["program_version"] or ""),
+        "program_name": str(version["program_name"] or ""),
+        "program_plan_name": name,
+        "deleted": 0,
+    }
+
+
+def delete_program_plan(conn: Conn, version_id: int, plan_id: int) -> dict | None:
+    """软删除程序计划；不存在或不属于该版本返回 None。"""
+    row = conn.execute(
+        select(eg.program_plans).where(
+            eg.program_plans.c.id == int(plan_id),
+            eg.program_plans.c.program_version_id == int(version_id),
+            eg.program_plans.c.deleted == 0,
+        )
+    ).fetchone()
+    if row is None:
+        return None
+    conn.execute(
+        eg.program_plans.update()
+        .where(eg.program_plans.c.id == int(plan_id))
+        .values(deleted=1)
+    )
+    return {
+        "id": int(row["id"]),
+        "program_version_id": int(row["program_version_id"]),
+        "program_plan_name": str(row["program_plan_name"] or ""),
+        "deleted": 1,
+    }
+
+
 # --- processes/routes/resources/products ---
 
 def _id_by_code(conn: Conn, table, code_col: str, code: str) -> int | None:
@@ -944,6 +1072,7 @@ def snapshot(conn: Conn | None = None) -> dict:
         "fixtures": list_fixtures(conn),
         "programs": list_program_masters(conn),
         "program_versions": list_program_versions(conn),
+        "program_plans": list_program_plans(conn),
         "components": list_products(conn),
         "processes": list_processes(conn),
         "process_routes": list_process_routes(conn),

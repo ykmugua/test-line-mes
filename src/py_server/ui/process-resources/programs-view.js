@@ -1,5 +1,6 @@
 /** 程序视图：新增程序、发布版本、程序列表与版本历史。 */
 import { api } from "../shared/api.js";
+import { openModal } from "../shared/modal.js";
 import {
   cleanText,
   cloneRows,
@@ -601,8 +602,12 @@ export class ProgramsView {
       const downloadCell = href
         ? `<a class="btn small" href="${escapeHtml(href)}" target="_blank" rel="noreferrer">下载</a>`
         : '<span class="resource-muted">—</span>';
+      const planCount = this._plansForVersion(version.id).length;
       const actionCell = editable
-        ? `<button class="btn small danger" type="button" data-version-delete="${escapeHtml(id)}">删除</button>`
+        ? `<div class="resource-actions resource-version-actions">
+            <button class="btn small" type="button" data-program-plan-manager="${escapeHtml(id)}">程序计划设置（${planCount}）</button>
+            <button class="btn small danger" type="button" data-version-delete="${escapeHtml(id)}">删除</button>
+          </div>`
         : "";
       return `<tr data-version-row="${escapeHtml(id)}">
         <td><strong>${escapeHtml(version.program_version || "")}</strong></td>
@@ -667,6 +672,9 @@ export class ProgramsView {
     });
     this.container.querySelectorAll("[data-version-delete]").forEach((button) => {
       button.addEventListener("click", () => this._deleteVersion(program, versionById.get(button.dataset.versionDelete)));
+    });
+    this.container.querySelectorAll("[data-program-plan-manager]").forEach((button) => {
+      button.addEventListener("click", () => this._openProgramPlanManager(button.dataset.programPlanManager));
     });
   }
 
@@ -734,6 +742,132 @@ export class ProgramsView {
     } catch (error) {
       this.app.notify(`删除程序版本失败：${error.message || error}`, "error");
     }
+  }
+
+  _plansForVersion(versionId) {
+    return (this.store.data.program_plans || [])
+      .filter((item) => String(item.program_version_id) === String(versionId))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+  }
+
+  _openProgramPlanManager(versionId) {
+    if (!this.app.isEditable()) return;
+    const version = this.store.data.program_versions.find((item) => String(item.id) === String(versionId));
+    if (!version) return;
+    const program = this.store.data.programs.find(
+      (item) => String(item.program_code) === String(version.program_code),
+    ) || { program_code: version.program_code || "", program_name: "" };
+    const modal = openModal({
+      title: `程序计划设置 · ${program.program_code || ""} ${version.program_version || ""}`.trim(),
+      className: "unit-manager-modal program-plan-modal",
+      content: "",
+    });
+    this._renderProgramPlanModal(modal, version, program);
+  }
+
+  _renderProgramPlanModal(modal, version, program) {
+    const plans = this._plansForVersion(version.id);
+    const items = plans.length
+      ? plans.map((plan) => `
+          <div class="unit-manager-item program-plan-item" data-program-plan-modal-item="${escapeHtml(String(plan.id))}">
+            <span class="unit-manager-item__name">${escapeHtml(plan.program_plan_name || "")}</span>
+            <button class="btn small danger" type="button" data-program-plan-delete="${escapeHtml(String(plan.id))}">删除</button>
+          </div>`).join("")
+      : '<div class="empty-state compact">当前版本还没有程序计划</div>';
+    modal.body.innerHTML = `
+      <div class="unit-manager program-plan-manager">
+        <div class="unit-manager-summary">
+          <div class="unit-manager-device">
+            <strong>${escapeHtml(program.program_code || "")} · ${escapeHtml(version.program_version || "")}</strong>
+            <span>${escapeHtml(program.program_name || "")}</span>
+          </div>
+          <span class="unit-manager-count${plans.length ? "" : " is-empty"}" data-program-plan-modal-count>共 ${plans.length} 个</span>
+        </div>
+        <div class="program-plan-list">${items}</div>
+        <div class="program-plan-add">
+          <input class="program-plan-add__input" type="text" data-program-plan-new-input placeholder="输入程序计划名称" aria-label="程序计划名称" autocomplete="off">
+          <button class="btn primary" type="button" data-program-plan-add>新增程序计划</button>
+        </div>
+        <div class="form-error" data-program-plan-error role="alert"></div>
+        <div class="unit-manager-footer">
+          <span class="unit-manager-hint">新增、删除后立即生效</span>
+          <button class="btn primary" type="button" data-program-plan-modal-done>完成</button>
+        </div>
+      </div>`;
+    this._bindProgramPlanModal(modal, version, program);
+    modal.body.querySelector("[data-program-plan-new-input]")?.focus();
+  }
+
+  _bindProgramPlanModal(modal, version, program) {
+    const errorEl = modal.body.querySelector("[data-program-plan-error]");
+    const input = modal.body.querySelector("[data-program-plan-new-input]");
+    const addButton = modal.body.querySelector("[data-program-plan-add]");
+    const setError = (message) => {
+      if (errorEl) errorEl.textContent = message || "";
+    };
+
+    const addPlan = async () => {
+      if (!this.app.isEditable()) return;
+      const name = cleanText(input?.value);
+      setError("");
+      if (!name) {
+        setError("程序计划名称不能为空");
+        input?.focus();
+        return;
+      }
+      if (this._plansForVersion(version.id).some((plan) => String(plan.program_plan_name || "") === name)) {
+        setError(`程序计划 ${name} 已存在`);
+        input?.focus();
+        return;
+      }
+      if (addButton) addButton.disabled = true;
+      try {
+        await this.store.addProgramPlan(version.id, name);
+        await this.app.reload();
+        this._renderProgramPlanModal(modal, version, program);
+        this.app.notify(`程序计划 ${name} 已新增`, "success");
+      } catch (error) {
+        const message = error.message || String(error);
+        setError(`新增程序计划失败：${message}`);
+        this.app.notify(`新增程序计划失败：${message}`, "error");
+        if (addButton) addButton.disabled = false;
+      }
+    };
+
+    addButton?.addEventListener("click", addPlan);
+    input?.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      addPlan();
+    });
+    modal.body.querySelector("[data-program-plan-modal-done]")?.addEventListener("click", () => modal.close());
+    modal.body.querySelectorAll("[data-program-plan-delete]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const planId = button.dataset.programPlanDelete;
+        const plan = this._plansForVersion(version.id).find((item) => String(item.id) === String(planId));
+        if (!plan) return;
+        const confirmed = await this.app.confirm({
+          title: "确认删除程序计划",
+          message: `确定删除程序计划 ${plan.program_plan_name} 吗？`,
+          confirmLabel: "确认删除",
+          danger: true,
+        });
+        if (!confirmed) return;
+        button.disabled = true;
+        setError("");
+        try {
+          await this.store.deleteProgramPlan(version.id, planId);
+          await this.app.reload();
+          this._renderProgramPlanModal(modal, version, program);
+          this.app.notify(`程序计划 ${plan.program_plan_name} 已删除`, "success");
+        } catch (error) {
+          const message = error.message || String(error);
+          setError(`删除程序计划失败：${message}`);
+          this.app.notify(`删除程序计划失败：${message}`, "error");
+          button.disabled = false;
+        }
+      });
+    });
   }
 
   _matches(row) {

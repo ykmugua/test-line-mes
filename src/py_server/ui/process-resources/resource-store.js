@@ -8,6 +8,7 @@ export const MASTER_KEYS = [
   "fixtures",
   "programs",
   "program_versions",
+  "program_plans",
   "components",
   "processes",
   "process_routes",
@@ -69,6 +70,19 @@ export const store = {
   async resetFixtureTestunitUsage(fixtureCode, fixtureUnitNo) {
     return api.post(
       `/api/ui/fixtures/${encodeURIComponent(fixtureCode)}/testunits/${encodeURIComponent(fixtureUnitNo)}/usage/reset`,
+    );
+  },
+
+  async addProgramPlan(versionId, programPlanName) {
+    return api.post(
+      `/api/ui/program-versions/${encodeURIComponent(versionId)}/plans`,
+      { program_plan_name: programPlanName },
+    );
+  },
+
+  async deleteProgramPlan(versionId, planId) {
+    return api.delete(
+      `/api/ui/program-versions/${encodeURIComponent(versionId)}/plans/${encodeURIComponent(planId)}`,
     );
   },
 };

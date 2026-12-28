@@ -15,7 +15,7 @@ from .base import Conn, with_conn, with_read_conn
 SOFT_DELETE_TABLES = (
     "components", "processes", "steps", "process_routes",
     "devices", "trays", "fixtures", "programs", "program_versions",
-    "process_step_resources", "upstream_devices",
+    "program_plans", "process_step_resources", "upstream_devices",
 )
 
 

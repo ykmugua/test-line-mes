@@ -14,6 +14,7 @@ from ...schemas import (
     FixtureTestUnitUsageLimitIn,
     MasterDataIn,
     MasterEnabledPatch,
+    ProgramPlanIn,
     ProgramVersionPatch,
 )
 
@@ -60,6 +61,35 @@ def update_program_version(version_id: int, payload: ProgramVersionPatch) -> dic
         from ....services.common import NotFoundError
 
         raise NotFoundError(f"程序版本 {version_id} 不存在")
+    return result
+
+
+@router.post("/api/ui/program-versions/{version_id}/plans")
+def create_program_plan(version_id: int, payload: ProgramPlanIn) -> dict:
+    """为程序版本新增程序计划；同名软删除记录会被恢复。"""
+    try:
+        with with_conn() as conn:
+            result = master_data_repo.add_program_plan(conn, version_id, payload.program_plan_name)
+    except ValueError as exc:
+        from ....services.common import ValidationError
+
+        raise ValidationError(str(exc)) from exc
+    if result is None:
+        from ....services.common import NotFoundError
+
+        raise NotFoundError(f"程序版本 {version_id} 不存在")
+    return result
+
+
+@router.delete("/api/ui/program-versions/{version_id}/plans/{plan_id}")
+def delete_program_plan(version_id: int, plan_id: int) -> dict:
+    """软删除程序版本下的程序计划。"""
+    with with_conn() as conn:
+        result = master_data_repo.delete_program_plan(conn, version_id, plan_id)
+    if result is None:
+        from ....services.common import NotFoundError
+
+        raise NotFoundError(f"程序计划 {plan_id} 不存在")
     return result
 
 
@@ -163,6 +193,7 @@ def get_master_key(key: str) -> list[dict]:
         "fixtures": master_data_repo.list_fixtures,
         "programs": master_data_repo.list_program_masters,
         "program_versions": master_data_repo.list_program_versions,
+        "program_plans": master_data_repo.list_program_plans,
         "components": master_data_repo.list_products,
         "processes": master_data_repo.list_processes,
         "process_routes": master_data_repo.list_process_routes,

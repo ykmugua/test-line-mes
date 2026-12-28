@@ -78,6 +78,7 @@ def _clear_all() -> None:
             engine.upstream_devices,
             engine.process_step_resources,
             engine.process_routes,
+            engine.program_plans,
             engine.program_versions,
             engine.programs,
             engine.devices,

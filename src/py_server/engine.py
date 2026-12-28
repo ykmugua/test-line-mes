@@ -274,20 +274,6 @@ process_step_tray_models = Table(
 )
 
 
-process_step_resources = Table(
-    "process_step_resources", metadata,
-    _pk(),
-    Column("route_step_id", Integer, nullable=False, unique=True),
-    Column("program_code", Text, nullable=False, default="", server_default=""),
-    Column("program_version", Text, nullable=False, default="", server_default=""),
-    Column("program_plan_name", Text, nullable=False, default="", server_default=""),
-    Column("station_fixtures_json", Text),
-    Column("tray_models_json", Text),
-    Column("remark", Text, nullable=False, default="", server_default=""),
-    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
-    ForeignKeyConstraint(["route_step_id"], ["process_routes.id"], **_fk()),
-)
-
 upstream_devices = Table(
     "upstream_devices", metadata,
     _pk(),

@@ -272,3 +272,9 @@
 - 上传协议 V1.4：删除 `programname`，新增 `programcode`/`programplanname`，保留 `programversion`；schema `extra="forbid"`；`/` 组合规则按文档执行；服务端反查写内部 ID + 业务快照，不校验工序绑定。
 - 产品查询/CSV/文档同步：模板改 `program_code`/`program_version`/`program_plan_name`，两个模板一致；页面显示程序号/程序版本/程序计划，旧数据按 `/` 显示。
 - 验证：全量 pytest 251 passed（6 worker）；`node --check` 通过；合并到 main 后由父会话复核。
+
+## 2026-12-28 物理删除旧工序资源宽表
+- 移除 `engine.py` 中的 `process_step_resources` 模型定义、相关旧迁移和种子清理引用。
+- 新增 `drop_legacy_process_step_resources()` 并在 `db.init_db()` 启动迁移早期执行 `DROP TABLE`；旧数据不迁移、不回填。
+- 更新测试、数据库约定、代码指南、ADR-0035 和 `.context`；当前 `data/mes.db` 已确认不再存在 `process_step_resources`。
+- 全量 pytest `250 passed`；node/compile 检查通过。

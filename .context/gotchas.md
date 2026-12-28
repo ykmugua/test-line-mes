@@ -40,7 +40,7 @@
 ## 4. 工艺资源四层模型
 
 - 当前模型是 `processes -> process_routes(remark) -> process_step_device_models -> process_step_station_fixtures / process_step_program_bindings`，另有 `process_step_tray_models`。
-- `processes.component_no` 与 `process_step_resources`（含 `station_fixtures_json`、`tray_models_json`、`program_code/version/plan_name` 文本字段）只为兼容旧库保留，当前 API、UI、仓储、迁移之外不得读写，也不能当作回退数据源。
+- `processes.component_no` 只为兼容旧库保留，当前 API、UI、仓储、迁移之外不得读写；旧 `process_step_resources` 已物理删除，不能当作回退数据源。
 - 新关系表的唯一约束覆盖软删除行：保存整表/工序配置时必须先按自然键查找包含 `deleted=1` 的行并恢复原记录，直接 INSERT 会撞唯一约束。删除路线、设备型号或计划时要同步处理下层软删除和引用边界。
 - 组件/工艺改名要保持代理键绑定：保存时保留既有 `id`；工艺改名同步 `process_routes.process_code`，组件改名迁移 `process_step_program_bindings.component_id`，不能先删后建。
 - 组件可用某工艺必须同时满足：组件/工艺启用，工艺至少一条有效路线，每个有效工序下至少一条有效组件程序绑定，计划所属程序/版本启用且未删除。模型配置存在但缺少工位治具时仍可算可用工艺，运行到具体设备工位时再由进站/上传校验拦截设备型号与工位治具。
@@ -88,5 +88,9 @@
 ## 9. 历史废弃项（仅迁移背景）
 
 - 旧 V1.3 自定义请求头、旧 `/api/test-result`、旧 40001 等业务码、旧按工序数据库和非统一响应格式均已废弃；当前以 V1.4 `POST /api/v1/test-results` 与统一业务信封为准。
-- 旧 `processes.component_no` 直接绑定组件、`process_step_resources` 宽表、`station_fixtures_json` / `tray_models_json` 运行时解析、设备-产品程序绑定和“程序不可信自动锁定工件”均已被当前四层工艺模型与兼容程序接口取代。
+- 旧 `processes.component_no` 直接绑定组件、`process_step_resources` 宽表（启动迁移物理删除）、`station_fixtures_json` / `tray_models_json` 运行时解析、设备-产品程序绑定和“程序不可信自动锁定工件”均已被当前四层工艺模型与兼容程序接口取代。
 - 旧产品流转双库适配器、`ProductFlow.db` 和动态按产品明细表不再存在；当前所有事实统一落在 `data/mes.db`。
+
+## 53. 2026-12-28 旧工序资源宽表物理删除
+- `process_step_resources` 已从模型和新库建表流程中移除；`db.init_db()` 在早期调用 `drop_legacy_process_step_resources()` 对已有库执行 `DROP TABLE`。
+- 旧表数据不迁移、不回填；需要历史查询必须在升级前手工备份 `data/mes.db`。当前库已确认表中不再存在。

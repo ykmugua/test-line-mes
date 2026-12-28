@@ -404,57 +404,14 @@ def test_dashboard_device_matching_uses_device_model_and_station_fixture_tables(
     assert dev_a_1["active"] is True
 
 
-def test_legacy_process_step_resources_and_component_no_are_not_used_or_backfilled(client, process_resource_data):
-    with with_conn() as conn:
-        component_id = process_resource_data["components"]["C1"]
-        conn.execute(eg.processes.insert().values(
-            process_code="P-LEGACY",
-            process_name="旧工艺",
-            component_no=component_id,
-            enabled=1,
-            remark="",
-            deleted=0,
-        ))
-        process_id = int(conn.execute(
-            select(eg.processes.c.id).where(eg.processes.c.process_code == "P-LEGACY")
-        ).fetchone()["id"])
-        step_id = int(conn.execute(
-            select(eg.steps.c.id).where(eg.steps.c.step_no == "S1")
-        ).fetchone()["id"])
-        conn.execute(eg.process_routes.insert().values(
-            process_id=process_id,
-            process_code="P-LEGACY",
-            sequence_no=1,
-            step_id=step_id,
-            step_no="S1",
-            remark="",
-            deleted=0,
-        ))
-        route_id = int(conn.execute(
-            select(eg.process_routes.c.id).where(eg.process_routes.c.process_code == "P-LEGACY")
-        ).fetchone()["id"])
-        conn.execute(eg.process_step_resources.insert().values(
-            route_step_id=route_id,
-            program_code="PRG1",
-            program_version="v1.0.0",
-            program_plan_name="PLAN-A",
-            station_fixtures_json='[{"device_model":"DM-C","station_no":0,"fixture_model":"NB-A"}]',
-            tray_models_json='["TM-A"]',
-            remark="",
-            deleted=0,
-        ))
-
+def test_legacy_process_step_resources_are_dropped(client, process_resource_data):
+    with with_read_conn() as conn:
+        row = conn.execute(text(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='process_step_resources'"
+        )).fetchone()
+    assert row is None
     master = client.get("/api/ui/master").json()
     assert "process_step_resources" not in master
-    legacy_process = next(item for item in master["processes"] if item["process_code"] == "P-LEGACY")
-    assert legacy_process["available_component_codes"] == []
-    assert all(row["process_code"] != "P-LEGACY" for row in master["process_step_device_models"])
-    assert all(row["process_code"] != "P-LEGACY" for row in master["process_step_program_bindings"])
-    assert "P-LEGACY" not in [
-        item["process_code"] for item in client.get("/api/ui/workbench/processes", params={"product": "C1"}).json()
-    ]
-    devices = client.get("/api/ui/dashboard/devices", params={"process_code": "P-LEGACY"}).json()
-    assert devices == []
 
 
 def test_init_db_recreates_new_process_resource_tables(client):

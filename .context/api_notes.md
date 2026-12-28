@@ -30,7 +30,7 @@
 - `POST /api/device/heartbeat` 记录 `(device_id, station_no)` 最后心跳；不传 `stationunit` 时兼容刷新该设备全部工位。响应返回工位启用、在线、状态、阈值和最后心跳。
 - `POST /api/device/test-start` 请求 `{device_id, stationunit, fixtureunit, barcode}`，校验工位存在与当前工位配置的最大测试单元范围，不检查禁用或使用上限；`POST /api/device/test-end` 只接受 `{device_id, stationunit, fixtureunit, barcode, result}`，结束时间取服务端时间，额外字段返回 422。
 - `PATCH /api/ui/stations/{device_id}/{station_no}/enabled` 修改物理工位全局启停；`PATCH /api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/enabled` 修改治具测试单元全局启停；上限和重置分别走 `usage-limit` 与 `usage/reset`。
-- `GET /api/ui/master` 返回四张新工艺关系表 `process_step_device_models`、`process_step_station_fixtures`、`process_step_program_bindings`、`process_step_tray_models`，不再返回 `process_step_resources` 和 `processes[].component_no`；`processes[].available_component_codes` 是按绑定即时计算的只读派生字段。
+- `GET /api/ui/master` 返回四张新工艺关系表 `process_step_device_models`、`process_step_station_fixtures`、`process_step_program_bindings`、`process_step_tray_models`，旧 `process_step_resources` 已删除，也不再返回 `processes[].component_no`；`processes[].available_component_codes` 是按绑定即时计算的只读派生字段。
 - `POST /api/ui/master/process_step_configuration` 接收工序级 `rows`，原子替换传入工序的 `tray_models`、`device_models`、`station_fixtures` 与 `program_bindings`，允许保存未完成配置；无法确认的服务端校验失败返回 400。
 - 看板设备的 `active` 来自当前启用的设备实例与四层配置的实时匹配，只有存在 `process_step_station_fixtures` 工位映射时才活跃；`visible` 只控制当前工艺下的卡片显示，不影响进站、测试、统计或四层配置匹配。停用设备会退出实时匹配，停用单个工位仍保留卡片并显示禁用。
 - `GET /api/ui/dashboard/live` 包含 `generated_at_ms`、设备工位的 `status/enabled/online/last_seen_at/heartbeat_timeout_seconds` 与按测试单元生成的 `barcode_slots`；槽位时间戳字段为 `started_at_ms`、`ended_at_ms`、`last_ended_at_ms`。
@@ -45,6 +45,6 @@
 
 ## 6. 已废弃或历史方案（不得作为当前行为）
 
-- `processes.component_no` 和 `process_step_resources`（含 `station_fixtures_json`、`tray_models_json`、`program_plan_name`）仅因兼容旧库保留，当前 API、UI 和运行时均不读写。
+- `processes.component_no` 仅因兼容旧库保留，当前 API、UI 和运行时均不读写；旧 `process_step_resources` 已物理删除。
 - 旧 `/api/test-result`、自定义 `x-device-sn` / `x-timestamp` / `x-request-id` 请求头、V1.3 多数据库和按工序分库说明均为历史方案，已被后续统一库、统一信封和 V1.4 整数协议替代。
 - 旧设备-产品程序绑定、程序漂移判定和按程序不可信锁定工件不再属于当前运行链路。

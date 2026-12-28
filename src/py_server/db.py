@@ -27,11 +27,11 @@ def init_db() -> None:
     from .repositories import user_repo
 
     hard_delete_migration_repo.rebuild_without_deleted()
+    schema_migration_repo.drop_legacy_process_step_resources()
     schema_migration_repo.ensure_deleted_columns()
     schema_migration_repo.ensure_program_fields()
     schema_migration_repo.repair_dangling_program_version_refs()
     schema_migration_repo.ensure_device_station_count()
-    schema_migration_repo.ensure_process_step_resource_fields()
     schema_migration_repo.ensure_process_resource_schema()
     schema_migration_repo.ensure_fixture_schema()
     schema_migration_repo.ensure_fixture_testunit_usage_fields()

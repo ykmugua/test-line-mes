@@ -180,7 +180,7 @@ src/py_server/
 ### 5.6 数据访问层 `repositories/`
 
 - `base.py`：事务上下文、结果适配和通用连接工具。
-- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数和工位启停状态快照）、治具、载具、程序、版本、程序计划、组件、工艺、路线和前道规则；旧 `process_step_resources` 仅保留表与历史迁移，不参与快照和业务读写。
+- `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数和工位启停状态快照）、治具、载具、程序、版本、程序计划、组件、工艺、路线和前道规则；旧 `process_step_resources` 已删除，不再参与快照和业务读写。
 - `process_resource_repo.py`：工艺资源新模型的读写与校验，覆盖工序设备型号、工位治具、组件程序绑定、允许载具型号、软件删除恢复、组件可用工艺反推和程序计划引用检查。
 - `flow_store.py`：统一库中当前在制、流转总览、流转事件和锁定事件的读写辅助。
 - `active_product_repo.py` / `product_flow_store.py`：在制与流程兼容适配层，不改变统一库数据语义。
@@ -215,7 +215,7 @@ src/py_server/
 
 | 逻辑域 | 表 |
 | --- | --- |
-| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_device_models`、`process_step_station_fixtures`、`process_step_program_bindings`、`process_step_tray_models`、`process_step_resources`（废弃保留）、`devices`、`fixtures`、`trays`、`programs`、`program_versions`、`program_plans`、`upstream_devices` |
+| 主数据与工艺配置 | `components`、`processes`、`steps`、`process_routes`、`process_step_device_models`、`process_step_station_fixtures`、`process_step_program_bindings`、`process_step_tray_models`、`devices`、`fixtures`、`trays`、`programs`、`program_versions`、`program_plans`、`upstream_devices` |
 | 运行配置与支持 | `dashboard_devices`、`dashboard_settings`、`dashboard_device_heartbeats`、`device_station_states`、`fixture_testunit_states`、`station_test_states`、`users`、`variables` |
 | 工件流转 | `flow_workpieces`、`flow_active_components`、`flow_product_overview`、`flow_product_route_logs`、`flow_product_lock_logs` |
 | 测试记录 | `test_records`、`test_record_details` |

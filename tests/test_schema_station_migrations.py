@@ -116,48 +116,6 @@ def test_device_station_rows_migration_materializes_and_prunes_legacy_rows():
         assert schema_migration_repo.ensure_device_station_rows(conn=Conn(raw)) is False
 
 
-def test_process_step_resource_migration_maps_old_device_models_to_station_zero():
-    engine = create_engine("sqlite:///:memory:", future=True)
-    with engine.begin() as raw:
-        raw.execute(text("""
-            CREATE TABLE process_step_resources (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                route_step_id INTEGER NOT NULL UNIQUE,
-                program_code TEXT NOT NULL DEFAULT '',
-                program_version TEXT NOT NULL DEFAULT '',
-                program_plan_name TEXT NOT NULL DEFAULT '',
-                device_models_json TEXT,
-                tray_models_json TEXT,
-                needle_bed_models_json TEXT,
-                remark TEXT NOT NULL DEFAULT '',
-                deleted INTEGER NOT NULL DEFAULT 0
-            )
-        """))
-        raw.execute(text("""
-            INSERT INTO process_step_resources (
-                route_step_id, program_code, device_models_json,
-                tray_models_json, needle_bed_models_json, remark
-            ) VALUES (7, 'P1', '["DM-OLD","DM-2"]', '["TM-1"]', '["NB-1","NB-2"]', 'old')
-        """))
-        changed = schema_migration_repo.ensure_process_step_resource_fields(conn=Conn(raw))
-        columns = _columns(raw, "process_step_resources")
-        row = raw.execute(text(
-            "SELECT station_fixtures_json, tray_models_json, remark FROM process_step_resources WHERE route_step_id=7"
-        )).fetchone()
-    assert changed is True
-    assert columns == [
-        "id", "route_step_id", "program_code", "program_version",
-        "program_plan_name", "station_fixtures_json", "tray_models_json",
-        "remark", "deleted",
-    ]
-    assert json.loads(row[0]) == [
-        {"device_model": "DM-OLD", "station_no": 0, "fixture_model": ""},
-        {"device_model": "DM-2", "station_no": 0, "fixture_model": ""},
-    ]
-    assert row[1] == '["TM-1"]'
-    assert row[2] == "old"
-
-
 def test_dashboard_devices_id_scoped_migration_adds_station_zero():
     engine = create_engine("sqlite:///:memory:", future=True)
     with engine.begin() as raw:
@@ -387,16 +345,6 @@ def test_fixture_schema_migration_renames_table_columns_and_json():
                 (id, test_no, workpiece_id, barcode, needle_bed_id, fixture_code, result)
             VALUES (3, 'T-1', 10, 'W-1', 7, 'F100-1', 'PASS')
         """))
-        raw.execute(text("""
-            CREATE TABLE process_step_resources (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                station_fixtures_json TEXT
-            )
-        """))
-        raw.execute(
-            text("INSERT INTO process_step_resources (id, station_fixtures_json) VALUES (5, :payload)"),
-            {"payload": '[{"device_model":"DM-1","station_no":1,"needle_bed_model":"F100"}]'},
-        )
         changed = schema_migration_repo.ensure_fixture_schema(conn=Conn(raw))
         fixture_columns = _columns(raw, "fixtures")
         fixture_row = raw.execute(text(
@@ -407,9 +355,6 @@ def test_fixture_schema_migration_renames_table_columns_and_json():
             "SELECT fixture_id, fixture_code FROM test_records WHERE id=3"
         )).fetchone()
         fk_rows = raw.execute(text("PRAGMA foreign_key_list(test_records)")).fetchall()
-        resource_json = raw.execute(text(
-            "SELECT station_fixtures_json FROM process_step_resources WHERE id=5"
-        )).fetchone()[0]
         legacy_fixture_table = raw.execute(text(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='needle_beds'"
         )).fetchone()
@@ -421,9 +366,6 @@ def test_fixture_schema_migration_renames_table_columns_and_json():
     assert int(record_row[0]) == 7
     assert record_row[1] == "F100-1"
     assert any(row[2] == "fixtures" and row[3] == "fixture_id" for row in fk_rows)
-    assert json.loads(resource_json) == [
-        {"device_model": "DM-1", "station_no": 1, "fixture_model": "F100"}
-    ]
     assert legacy_fixture_table is None
     assert second_changed is False
 
@@ -535,11 +477,6 @@ def test_zero_based_numbering_migration_shifts_legacy_ordinals_once(isolated):
         conn.execute(insert(eg.process_routes).values(
             id=1, process_id=1, process_code="P-ZERO", sequence_no=1, step_id=1, step_no="S1"
         ))
-        conn.execute(insert(eg.process_step_resources).values(
-            route_step_id=1, program_code="", station_fixtures_json=json.dumps([
-            {"device_model": "DM-1", "station_no": 1, "fixture_model": "NB-1"},
-            {"device_model": "DM-1", "station_no": 2, "fixture_model": "NB-2"},
-        ])))
         conn.execute(text("PRAGMA user_version = 0"))
 
     assert schema_migration_repo.ensure_zero_based_numbering() is True
@@ -569,10 +506,6 @@ def test_zero_based_numbering_migration_shifts_legacy_ordinals_once(isolated):
         assert conn.execute(text("SELECT station_count FROM devices WHERE id=1")).fetchone()[0] == 2
         assert conn.execute(text("SELECT unit_count FROM fixtures WHERE id=1")).fetchone()[0] == 2
         assert conn.execute(text("SELECT capacity FROM trays WHERE id=1")).fetchone()[0] == 2
-        resource_json = conn.execute(text(
-            "SELECT station_fixtures_json FROM process_step_resources WHERE route_step_id=1"
-        )).fetchone()[0]
-        assert [item["station_no"] for item in json.loads(resource_json)] == [0, 1]
         indexes = conn.execute(text("PRAGMA index_list(flow_active_components)")).fetchall()
         assert any(str(row[1]) == "uq_active_tray_slot" for row in indexes)
         assert conn.execute(text("PRAGMA foreign_key_check")).fetchall() == []

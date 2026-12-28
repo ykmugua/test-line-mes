@@ -12,7 +12,7 @@ from tests.helpers import make_7z
 EXPECTED_TABLES = {
     "users",
     "dashboard_devices",
-    "components", "processes", "steps", "process_routes", "process_step_resources",
+    "components", "processes", "steps", "process_routes",
     "process_step_device_models", "process_step_station_fixtures",
     "process_step_program_bindings", "process_step_tray_models",
     "devices", "trays", "fixtures", "programs", "program_versions", "program_plans",

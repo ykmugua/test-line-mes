@@ -15,7 +15,7 @@ from .base import Conn, with_conn, with_read_conn
 SOFT_DELETE_TABLES = (
     "components", "processes", "steps", "process_routes",
     "devices", "trays", "fixtures", "programs", "program_versions",
-    "program_plans", "process_step_resources", "process_step_device_models",
+    "program_plans", "process_step_device_models",
     "process_step_station_fixtures", "process_step_program_bindings",
     "process_step_tray_models", "upstream_devices",
 )
@@ -454,95 +454,19 @@ def ensure_device_heartbeat_station_fields(*, conn: Conn | None = None) -> bool:
         return _run(active)
 
 
-def ensure_process_step_resource_fields(*, conn: Conn | None = None) -> bool:
-    """重建工序资源：设备型号+工位对应唯一治具型号，旧型号列表不自动配对。"""
-    desired = [
-        "id", "route_step_id", "program_code", "program_version",
-        "program_plan_name", "station_fixtures_json", "tray_models_json",
-        "remark", "deleted",
-    ]
-
-    def _run(active: Conn) -> bool:
-        exists = active.execute(
-            text("SELECT name FROM sqlite_master WHERE type='table' AND name='process_step_resources'")
-        ).fetchone()
-        if exists is None:
+def drop_legacy_process_step_resources(*, conn: Conn | None = None) -> bool:
+    """物理删除已废弃的旧工序资源宽表。"""
+    def _run(active) -> bool:
+        if not _table_exists(active, "process_step_resources"):
             return False
-        cols = [str(row[1]) for row in active.execute(text("PRAGMA table_info(process_step_resources)")).fetchall()]
-        if cols == desired:
-            return False
-        old_rows = [dict(row) for row in active.execute(text("SELECT * FROM process_step_resources")).fetchall()]
-        active.execute(text("PRAGMA foreign_keys=OFF"))
-        try:
-            active.execute(text("ALTER TABLE process_step_resources RENAME TO process_step_resources_old"))
-            active.execute(text("""
-                CREATE TABLE process_step_resources (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    route_step_id INTEGER NOT NULL UNIQUE,
-                    program_code TEXT NOT NULL DEFAULT '',
-                    program_version TEXT NOT NULL DEFAULT '',
-                    program_plan_name TEXT NOT NULL DEFAULT '',
-                    station_fixtures_json TEXT,
-                    tray_models_json TEXT,
-                    remark TEXT NOT NULL DEFAULT '',
-                    deleted INTEGER NOT NULL DEFAULT 0,
-                    FOREIGN KEY(route_step_id) REFERENCES process_routes(id)
-                )
-            """))
-            for row in old_rows:
-                mappings = []
-                if "station_fixtures_json" in row:
-                    raw = row.get("station_fixtures_json")
-                    try:
-                        parsed = json.loads(raw) if raw else []
-                    except (TypeError, ValueError):
-                        parsed = []
-                    if isinstance(parsed, list):
-                        mappings = parsed
-                elif "device_models_json" in row:
-                    raw = row.get("device_models_json")
-                    try:
-                        models = json.loads(raw) if raw else []
-                    except (TypeError, ValueError):
-                        models = []
-                    if isinstance(models, list):
-                        mappings = [
-                            {
-                                "device_model": str(model or "").strip(),
-                                "station_no": 0,
-                                "fixture_model": "",
-                            }
-                            for model in models
-                            if str(model or "").strip()
-                        ]
-                active.execute(text("""
-                    INSERT INTO process_step_resources (
-                        id, route_step_id, program_code, program_version, program_plan_name,
-                        station_fixtures_json, tray_models_json, remark, deleted
-                    ) VALUES (
-                        :id, :route_step_id, :program_code, :program_version, :program_plan_name,
-                        :station_fixtures_json, :tray_models_json, :remark, :deleted
-                    )
-                """), {
-                    "id": row.get("id"),
-                    "route_step_id": row.get("route_step_id"),
-                    "program_code": row.get("program_code") or "",
-                    "program_version": row.get("program_version") or "",
-                    "program_plan_name": row.get("program_plan_name") or "",
-                    "station_fixtures_json": json.dumps(mappings, ensure_ascii=False),
-                    "tray_models_json": row.get("tray_models_json"),
-                    "remark": row.get("remark") or "",
-                    "deleted": int(row.get("deleted") or 0),
-                })
-            active.execute(text("DROP TABLE process_step_resources_old"))
-        finally:
-            active.execute(text("PRAGMA foreign_keys=ON"))
+        _execute_sql(active, "DROP TABLE process_step_resources")
         return True
 
     if conn is not None:
         return _run(conn)
-    with with_conn() as own:
-        return _run(own)
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
 
 def ensure_fixture_schema(*, conn: Conn | None = None) -> bool:
     """迁移 needle_beds 到 fixtures，并同步测试记录与工序资源中的 fixture 命名。"""
@@ -551,16 +475,6 @@ def ensure_fixture_schema(*, conn: Conn | None = None) -> bool:
             return True
         if _table_exists(active, "test_records") and "needle_bed_id" in set(_table_columns(active, "test_records")):
             return True
-        if _table_exists(active, "process_step_resources") and "station_fixtures_json" in set(
-            _table_columns(active, "process_step_resources")
-        ):
-            row = _execute_sql(
-                active,
-                "SELECT station_fixtures_json FROM process_step_resources "
-                "WHERE station_fixtures_json LIKE '%needle_bed_model%' LIMIT 1",
-            ).fetchone()
-            if row is not None:
-                return True
         return False
 
     def _run(active) -> bool:
@@ -607,44 +521,6 @@ def ensure_fixture_schema(*, conn: Conn | None = None) -> bool:
             ):
                 changed = True
 
-        if _table_exists(active, "process_step_resources") and "station_fixtures_json" in set(
-            _table_columns(active, "process_step_resources")
-        ):
-            rows = _execute_sql(
-                active,
-                "SELECT id, station_fixtures_json FROM process_step_resources",
-            ).fetchall()
-            for row in rows:
-                raw = row[1]
-                if not raw:
-                    continue
-                try:
-                    parsed = json.loads(raw)
-                except (TypeError, ValueError):
-                    continue
-                if not isinstance(parsed, list):
-                    continue
-                converted = []
-                dirty = False
-                for item in parsed:
-                    if not isinstance(item, dict):
-                        converted.append(item)
-                        continue
-                    normalized = dict(item)
-                    if "needle_bed_model" in normalized:
-                        model = normalized.pop("needle_bed_model")
-                        normalized.setdefault("fixture_model", model)
-                        dirty = True
-                    converted.append(normalized)
-                if not dirty:
-                    continue
-                new_value = json.dumps(converted, ensure_ascii=False)
-                _execute_sql(
-                    active,
-                    "UPDATE process_step_resources SET station_fixtures_json = "
-                    f"{_sql_literal(new_value)} WHERE id = {int(row[0])}",
-                )
-                changed = True
         return changed
 
     if conn is not None:
@@ -1013,54 +889,6 @@ def _rebuild_table_shifted(active, table, shift_columns: tuple[str, ...]) -> boo
     return True
 
 
-def _shift_station_fixtures_json(active) -> bool:
-    """把 process_step_resources.station_fixtures_json 中的工位号从 1 基改为 0 基。"""
-    if not _table_exists(active, "process_step_resources"):
-        return False
-    if "station_fixtures_json" not in set(_table_columns(active, "process_step_resources")):
-        return False
-    rows = _execute_sql(
-        active,
-        "SELECT id, station_fixtures_json FROM process_step_resources",
-    ).fetchall()
-    changed = False
-    for row in rows:
-        raw = row[1]
-        if not raw:
-            continue
-        try:
-            parsed = json.loads(raw)
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(parsed, list):
-            continue
-        converted = []
-        dirty = False
-        for item in parsed:
-            if not isinstance(item, dict):
-                converted.append(item)
-                continue
-            normalized = dict(item)
-            try:
-                station_no = int(normalized.get("station_no"))
-            except (TypeError, ValueError):
-                station_no = None
-            if station_no is not None and station_no > 0:
-                normalized["station_no"] = station_no - 1
-                dirty = True
-            converted.append(normalized)
-        if not dirty:
-            continue
-        payload = json.dumps(converted, ensure_ascii=False)
-        _execute_sql(
-            active,
-            "UPDATE process_step_resources SET station_fixtures_json = "
-            f"{_sql_literal(payload)} WHERE id = {int(row[0])}",
-        )
-        changed = True
-    return changed
-
-
 def ensure_zero_based_numbering(*, conn: Conn | None = None) -> bool:
     """把旧库的工位号 / 治具测试单元号 / 载具仓位从 1 基平移为 0 基（只执行一次）。
 
@@ -1071,7 +899,6 @@ def ensure_zero_based_numbering(*, conn: Conn | None = None) -> bool:
             return False
         for table, columns in _ZERO_BASED_TABLES:
             _rebuild_table_shifted(active, table, columns)
-        _shift_station_fixtures_json(active)
         _execute_sql(active, f"PRAGMA user_version = {ZERO_BASED_NUMBERING_VERSION}")
         return True
 

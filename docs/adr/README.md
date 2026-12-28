@@ -42,6 +42,7 @@
 | [0032](./0032-server-calculated-program-manifest.md) | 服务端计算程序清单与统一 Python 算法 | 已接受 |
 | [0033](./0033-process-step-device-model-component-program-binding.md) | 工艺 → 工序 → 设备型号 → 组件程序绑定 | 已接受 |
 | [0034](./0034-program-plan-inline-rename.md) | 程序计划支持原地改名 | 已接受 |
+| [0035](./0035-drop-legacy-process-step-resources.md) | 物理删除旧工序资源宽表 | 已接受 |
 
 ## 维护约定
 

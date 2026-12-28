@@ -80,7 +80,6 @@ def _clear_all() -> None:
             engine.process_step_station_fixtures,
             engine.process_step_device_models,
             engine.process_step_tray_models,
-            engine.process_step_resources,
             engine.process_routes,
             engine.program_plans,
             engine.program_versions,

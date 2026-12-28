@@ -810,7 +810,6 @@
   grid-template-columns: minmax(150px, 1.35fr) minmax(100px, .65fr) minmax(150px, 1.2fr) auto;
   gap: 8px;
   align-items: end;
-  margin-top: 8px;
 }
 .station-fixture-row > * { min-width: 0; }
 .resource-info-item {

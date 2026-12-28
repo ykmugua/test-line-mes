@@ -684,6 +684,9 @@ def test_process_resources_ui_configures_station_fixtures_and_device_station_cou
     assert ".station-fixture-row > .btn," in css
     assert ".program-binding-row > .btn {" in css
     assert "height: 36px;" in css
+    normalized_css = css.replace("\r\n", "\n")
+    assert ".station-fixture-row {\n  display: grid;" in normalized_css
+    assert "align-items: end;\n}\n.station-fixture-row > * { min-width: 0; }" in normalized_css
     assert processes_js.index("${traySetting}") < processes_js.index('<div class="device-model-editor">')
 
 

@@ -140,3 +140,10 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - 查询/筛选 API：`/api/ui/product/report-query` 返回整数 `result`/`is_final_report`，只接受 `0/1` 筛选参数；`/api/ui/product/report-details` 与测试履历返回整数 `test_result`/`TestResult`；工件/流转状态枚举仍保持文本。
 - UI 展示层用 `formatResult`/`formatFinalReport` 把 `1/0` 映射为原有文字；CSV 模板继续用 `bool:` 把 `1/0` 显示为通过/失败、是/否。`workpiece_status`、`flow_status`、看板槽位状态不变。
 - 新增 ADR-0030，并同步数据库/协议/CSV/README/指南文档及迁移测试。
+
+## 2026-12-28 程序计划（program_plans）主数据与程序页维护
+- 新增 `program_plans` 表：`id` / `program_version_id`（FK → `program_versions.id`）/ `program_plan_name` / `deleted`，`UNIQUE(program_version_id, program_plan_name)`；不存 `program_id` 与组件号，旧数据不回填。
+- 新增 `POST /api/ui/program-versions/{version_id}/plans`（body `{program_plan_name: str}`）：去首尾空格后非空、同版本内唯一（区分大小写）；名称已存在且未删除返回 400，同名已软删除记录会被恢复并返回原 `id`；版本不存在/已删除返回 404。
+- 新增 `DELETE /api/ui/program-versions/{version_id}/plans/{plan_id}`：软删除返回 `{id, program_version_id, program_plan_name, deleted: 1}`；计划不属于该版本或不存在返回 404。
+- `GET /api/ui/master` 新增 `program_plans` 数组（含 `program_code`/`program_name`/`program_version` 联表字段），只返回计划、所属程序与程序版本均未删除的行；`GET /api/ui/master/program_plans` 可取同一列表。
+- 程序页版本行操作列提供 `程序计划设置（N）` 按钮，弹窗 `程序计划设置 · {程序号} {版本}` 内支持新增/删除（即时生效、删除有确认、无改名、无启停），只读角色不显示操作列。

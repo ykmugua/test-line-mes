@@ -92,3 +92,7 @@ src/py_server/
 - [ADR 索引](../docs/adr/README.md)
 - 新架构决策必须新增到 `docs/adr/` 并更新 ADR 索引；本文件只同步当前架构摘要和链接，不再新增内部 ADR 编号或复制 ADR 正文。
 - `gotchas.md` 只记录实现踩坑，`api_notes.md` 只记录接口行为，`task_progress.md` 只记录任务进度。
+
+## 8. 本轮补充：程序计划
+
+- 新增 `program_plans`（`id`、`program_version_id` FK、`program_plan_name`、`deleted`，同版本名称唯一）按程序版本保存程序计划；程序页每个版本行通过 `程序计划设置（N）` 弹窗手工增删，软删除后同名可恢复。`program_plans` 不存组件号，也不含 `program_id`；`process_step_resources`、上传协议与 `test_records` 本批不改。详见 [ADR-0031](../docs/adr/0031-program-plan-master-and-settings.md)。

@@ -425,3 +425,8 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 
 ### 2026-12-26 简单资源创建表单单行列数
 - 工艺与资源简单资源创建表单的实际控件数包含模板下拉与提交按钮：设备 7 个、治具 8 个；`enabled-count` 已从 `renderCreateField()` 排除但仍是列表派生列。编写桌面单行网格（≥1366px）时要按实际控件列数配置，否则设备会变成 6+1 换行。
+
+### 2026-12-28 程序计划软删除与唯一约束
+- `program_plans` 的 `UNIQUE(program_version_id, program_plan_name)` 覆盖已软删除行，因此“删除后重新添加同名”必须复用并恢复原记录（`deleted=0`），不能直接 INSERT，否则触发唯一约束。
+- `program_plans` 只挂 `program_version_id`；`programs`/`program_versions` 软删除后查询需联表过滤 `program_versions.deleted=0 AND programs.deleted=0`，否则已删版本的计划仍会出现在 `/api/ui/master`。
+- `programs-view.js` 程序计划弹窗打开后，增删操作会 `await this.app.reload()` 再重渲染弹窗 body；必须重新绑定事件（`_renderProgramPlanModal` → `_bindProgramPlanModal`），不要只在初次打开时绑一次。

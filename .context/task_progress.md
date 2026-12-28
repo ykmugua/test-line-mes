@@ -211,3 +211,11 @@
 - 创建表单增加 `resource-create-form--<key>` 修饰类；`@media (min-width: 1366px)` 下新增设备（7 个控件）与新增治具（8 个控件）单行展示，<1366px 回退自适应换行；创建提示文案保持不变。
 - 新建父级与全部工位/测试单元默认启用、模板新建不复制模板子项停用状态均沿用现有后端语义（`sync_device_stations` / `sync_fixture_testunits` 新增行 `enabled=1`）；补充页面源码断言测试。
 - 全量测试 `205 passed`；Edge 无头验证 1920/1440/1366 单行、1280 换行、760/390 无横向溢出；停用模板工位/测试单元后新建设备/治具子项仍全部启用。
+
+## 2026-12-28 程序计划主数据与程序页维护
+- 新增 `program_plans` 表（`program_version_id` 外键、`program_plan_name`、`deleted`、`UNIQUE(program_version_id, program_plan_name)`）；`engine.py` 建表、`SOFT_DELETE_TABLES` 与演示清库顺序同步；旧库由 `create_all` 自动补建，旧数据不回填。
+- 新增仓储及 UI 接口：`list_program_plans`、`add_program_plan`、`delete_program_plan`；`POST /api/ui/program-versions/{version_id}/plans`、`DELETE /api/ui/program-versions/{version_id}/plans/{plan_id}`；`/api/ui/master` 返回 `program_plans`。
+- 程序页每个程序版本行新增 `程序计划设置（N）` 按钮与弹窗（列表、逐行删除、新增输入框、即时保存、无改名/无启停、只读不显示）；名称去空格、非空、同版本唯一；删除为软删除，同名重新添加恢复原记录。
+- 术语采用“程序计划”（`docs/GLOSSARY.md` 已更新，`_Avoid_`：子程序、测试计划、测序计划、程序方案名、方案）；新增 ADR-0031 并更新 ADR 索引、工艺配置数据库约定、CODEBASE_GUIDE、README。
+- 新增 `tests/test_program_plans.py`（4 个测试）与程序页弹窗源码断言；全量 pytest `210 passed`。
+- 未做（留待后续）：上传协议改造（`programcode`/`programversion`/`programplanname` 严格必填）、`test_records` 程序六字段与去 `program_name`、CSV/查询适配、`processes.component_no` 类型修复、跨组件复用校验。

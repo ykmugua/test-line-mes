@@ -1,28 +1,27 @@
 # Database to CSV Conversion Protocol
 
-本文档定义“测试报告查询”页面中单条测试记录的 CSV 导出规则。模板只负责描述输出格式，实际数据来自查询接口已经返回的 `test_records` 主表字段和 `test_record_details` 明细字段，不在导出时直接访问数据库。
+本文档定义“测试报告查询”页面中单条测试记录的 CSV 导出规则。模板只负责描述输出格式；报告数据来自 `test_records`，明细数据来自 `test_record_details`，由查询仓储读取后传给 `report_csv_export`，模板渲染本身不直接访问数据库。
 
 ## 1. 基本结构
 
-支持两种区域混合使用：
+模板支持两种区域混合使用，并使用同一种分隔符（逗号或 Tab）：
 
 ### 1.1 报告头部（标签: 值 格式）
 
-```
-标签1:	<字段1>
-标签2:	<字段2>
-标签3:	<字段3>
+```csv
+标签1,<barcode>
+标签2,<fixture_code>
 ```
 
-- 每行一个「标签 + 制表符 + 占位符」
+- 每行一个“标签 + 分隔符 + 占位符”
 - 标签为固定文字，占位符按规则取值
 - 适合报告头部的键值对信息
 
 ### 1.2 明细表格（标准表格格式）
 
-```
-列名1	列名2	列名3
-<内容1>	<内容2>	<内容3>
+```csv
+列名1,列名2,列名3
+<test_item>,<test_step>,<measure_value>
 ```
 
 - 第一行为表头（固定文字）
@@ -34,39 +33,43 @@
 - 默认模板目录：`data/db_to_csv_template/`
 - 目录下每个 `*.csv` 文件都是一个可选模板，页面按文件名排序显示。
 - 可通过环境变量 `MES_TEST_REPORT_CSV_TEMPLATE_DIR` 指向其他模板目录。
-- 新增模板只需复制一个 CSV 文件到目录并修改表头、标签和占位符，不需要修改代码。仓库内可参考 [示例模板.csv](示例模板.csv)。
+- 新增模板只需复制一个 CSV 文件到目录并修改表头、标签和占位符，不需要修改代码。仓库内可参考 [示例模板.csv](示例模板.csv)，该文件与 `data/db_to_csv_template/测试报告格式.csv` 使用同一套字段口径。
 - 页面会识别模板使用逗号还是 Tab 分列；下载文件统一输出为 UTF-8 BOM 编码的标准逗号 CSV，便于 Excel 直接打开中文内容。
 
 ---
 
 ## 2. 占位符规则
 
-| 写法                               | 含义                   | 示例                                |
-| ---------------------------------- | ---------------------- | ----------------------------------- |
-| `<field>`                          | 取字段值，空值输出 `/` | `<name>`                            |
-| `<field\|默认值>`                  | 自定义空值             | `<status\|未知>`                    |
-| `<field\|默认值\|bool:yes/no>`     | 布尔映射 + 失败回退    | `<is_active\|/\|bool:yes/no>`       |
-| `<field\|默认值\|math:*0.8>`       | 单字段运算 + 失败回退  | `<price\|/\|math:*0.8>`             |
-| `<field\|默认值\|date:YYYY-MM-DD>` | 日期格式化 + 失败回退  | `<create_time\|/\|date:YYYY-MM-DD>` |
-| `<field\|默认值\|datetime:+8h>`    | 时间加减 + 失败回退    | `<create_time\|/\|datetime:-30m>`   |
-| `<a - b>`                          | 两字段运算             | `<price - discount>`                |
-| `<结束时间 - 开始时间>`            | 时间差                 | `<test_end_time - test_begin_time>` |
-| 任意混合                           | 同单元格拼接           | `ORD-<id>_<name>`                   |
+占位符使用尖括号包裹字段名，管道符用于追加默认值和转换：
 
-- **序号占位符显示规则**：数据库与接口内部的 `station_no`（工位）和 `fixture_unit_no`（治具测试单元）是 0 基值，但单独使用字段占位符 `<station_no>`、`<fixture_unit_no>`（含默认值/转换写法，如 `<fixture_unit_no|/>`）时会自动输出人类可读的 **1 基序号**（内部值 `+1`，空值仍按空值规则处理）；若写在 `<a - b>` 等表达式中，则按数据库原始 0 基数值参与计算。
-|                                    |                        |                                     |
+| 写法 | 含义 | 示例 |
+| --- | --- | --- |
+| 尖括号包裹字段名 | 取字段值，空值输出 `/` | `<barcode>` |
+| 字段名、默认值、转换三者组合 | 按管道符分隔 | 见下方示例 |
+
+- 自定义空值：`<fixture_code|/>`
+- 布尔映射：`<is_final_report|/|bool:是/否>`
+- 单字段运算：`<measure_value|/|math:*0.8>`
+- 日期格式化：`<test_execute_time|/|date:YYYY-MM-DD>`
+- 时间偏移：`<create_time|/|datetime:+8h>`
+- 双字段运算：`<upper_value - lower_value>`
+- 时间差：`<test_end_time - test_begin_time>`
+- 同单元格拼接：`ORD-<id>_<test_no>`
+
+- **序号占位符显示规则**：数据库与接口内部的 `station_no`（工位）和 `fixture_unit_no`（治具测试单元）是 0 基值，但单独使用字段占位符 `<station_no>`、`<fixture_unit_no>`（含默认值/转换写法，如 `<fixture_unit_no|/>`）时会自动输出人类可读的 **1 基序号**（内部值 `+1`，空值仍按空值规则处理）；若写在双字段表达式（如 `<upper_value - lower_value>`）中，则按数据库原始 0 基数值参与计算。
+- 每个占位符中的字段名必须是当前 `test_records` 或 `test_record_details` 中存在的列；不存在的字段即使写入模板也只会按空值处理。
 
 ---
 
 ## 3. 日期格式说明
 
-| 格式                  | 示例输出            |
-| --------------------- | ------------------- |
-| `YYYY-MM-DD`          | 2024-05-20          |
-| `YYYY/MM/DD`          | 2024/05/20          |
+| 格式 | 示例输出 |
+| --- | --- |
+| `YYYY-MM-DD` | 2024-05-20 |
+| `YYYY/MM/DD` | 2024/05/20 |
 | `YYYY-MM-DD HH:mm:ss` | 2024-05-20 14:30:00 |
-| `YYYYMMDD`            | 20240520            |
-| `DD-MM-YYYY`          | 20-05-2024          |
+| `YYYYMMDD` | 20240520 |
+| `DD-MM-YYYY` | 20-05-2024 |
 
 ### 3.1 时间加减
 
@@ -97,70 +100,77 @@
 2. **转换失败回退**：对字段进行 `bool`、`math`、`date` 转换时，如果失败，输出默认值
 3. **布尔映射**：`bool:true值/false值`，左边对应真值，右边对应假值；数据库整数 `1/0`、`true/false`、`pass/fail` 均可识别，本系统测试结果字段统一为 `1/0`
 4. **单字段运算**：`math:` 后支持 `+` `-` `*` `/`
-5. **双字段运算**：支持 `<a - b>`、`<a + b>`、`<a * b>`、`<a / b>`
+5. **双字段运算**：支持两个字段的加、减、乘、除，例如 `<upper_value - lower_value>`
 6. **同单元格拼接**：可任意混合占位符和普通字符
 7. **时间差**：两个完整时间或两个纯时间相减时输出时长，不支持两个完整时间相加
 8. **时间偏移**：`datetime:+N` / `datetime:-N` 按指定单位平移，失败时输出默认值
 
 ### 4.1 可用数据字段
 
-报告头字段来自 `test_records`：
+当前 `test_records` 的 CSV 报告上下文中可使用以下字段（字段名与数据库列一致）：
 
 ```text
-test_no barcode component_code process_code step_no device_code station_no
+id test_no barcode component_code process_code step_no device_code station_no
 fixture_code fixture_unit_no program_name program_version test_execute_time
 test_long_time result is_final_report fail_count fail_test_steps create_time
 ```
 
-明细字段来自 `test_record_details`：
+`test_record_details` 的明细上下文中可使用以下字段：
 
 ```text
 id record_id test_item test_step standard_value upper_value lower_value
 measure_value measure_unit test_result test_begin_time test_end_time
 ```
 
-包含明细字段的模板行会按每条测试明细展开；不含明细字段的行只输出一次。报告头字段和明细字段可同时用于明细行。
+说明：
+
+- `test_records` 当前的程序快照字段仍是 `program_name`、`program_version` 和内部的 `program_version_id`；`program_name`、`program_version` 可用于模板，`program_version_id` 不用于报告展示。
+- 当前没有 `program_id`、`program_code`、`program_plan_id`、`program_plan_name` 这些测试记录字段；不要在模板或协议中提前引用。
+- 包含明细字段的模板行会按每条测试明细展开；不含明细字段的行只输出一次。报告头字段和明细字段可同时用于明细行。
+- 明细行的 `id` 指明细主键；报告头行的 `id` 指测试记录主键。模板若同时需要二者，建议使用业务字段或 `test_no` 避免歧义。
 
 ---
 
-## 5. 完整示例（测试报告格式）
+## 5. 仓库示例模板（测试报告格式）
 
-```
-serial number:	<barcode>
-component number:	<component_code>
-process number:	<process_code>
-step number:	<step_no>
-device:	<device_code>
-station:	<station_no>
-fixture:	<fixture_code>
-fixture unit:	<fixture_unit_no>
-program:	<program_name>
-program version:	<program_version>
-test start time:	<test_execute_time|/|date:YYYY-MM-DD HH:mm:ss>
-test elapsed time:	<test_long_time>
-result:	<result|/|bool:pass/fail>
-is final:	<is_final_report|/|bool:yes/no>
-,,,,,,,,
-test group	test name	test status	standard	lower limit	upper limit	unit	start	end
-<test_item>	<test_step>	<test_result|/|bool:pass/fail>	<standard_value>	<lower_value>	<upper_value>	<measure_unit>	<test_begin_time|/>	<test_end_time|/>
+`docs/report-csv/示例模板.csv` 与 `data/db_to_csv_template/测试报告格式.csv` 均为以下结构：
+
+```csv
+产品条码:,<barcode>,,,,,,,,
+组件条码:,<component_code>,,,,,,,,
+工艺号:,<process_code>,,,,,,,,
+工序号:,<step_no>,,,,,,,,
+设备号:,<device_code>,,,,,,,,
+工位号:,<station_no>,,,,,,,,
+治具号:,<fixture_code>,,,,,,,,
+测试单元:,<fixture_unit_no>,,,,,,,,
+程序名:,<program_name>,,,,,,,,
+程序版本:,<program_version>,,,,,,,,
+测试开始时间:,<test_execute_time|/|date:YYYY-MM-DD HH:mm:ss>,,,,,,,,
+测试时长:,<test_long_time>,,,,,,,,
+测试结果:,<result|/|bool:通过/失败>,,,,,,,,
+是否为最终测试报告:,<is_final_report|/|bool:是/否>,,,,,,,,
+,,,,,,,,,
+测试项目,测试名,测试结果,测量值,标准值,下限值,上限值,单位,测试开始时间,测试结束时间
+<test_item>,<test_step>,<test_result|/|bool:pass/fail>,<measure_value>,<standard_value>,<lower_value>,<upper_value>,<measure_unit>,<test_begin_time|/>,<test_end_time|/>
 ```
 
 ---
 
 ## 6. 行为示例
 
-| 数据库情况                                | 输出结果              |
-| ----------------------------------------- | --------------------- |
-| `is_final_report = 1`                     | `yes`                 |
-| `is_final_report = 0`                     | `no`                  |
-| `is_final_report = NULL` 或无法识别       | `/`                   |
-| `test_result = 1`                         | `pass`                |
-| `test_result = 0`                         | `fail`                |
-| `result = 1` / `result = 0`               | `pass` / `fail`       |
+| 数据库情况 | 输出结果 |
+| --- | --- |
+| `is_final_report = 1` | `是` |
+| `is_final_report = 0` | `否` |
+| `is_final_report = NULL` 或无法识别 | `/` |
+| `test_result = 1` | `pass` |
+| `test_result = 0` | `fail` |
+| `result = 1` / `result = 0` | `通过` / `失败` |
 | `test_execute_time = 2024-05-20 14:30:00` | `2024-05-20 14:30:00` |
-| `test_end_time - test_begin_time` 为 6.3 秒 | `00:00:06.300`            |
-| `<create_time\|/\|datetime:+8h>`          | 原时间加 8 小时           |
-| 字段为空或转换失败                        | `/`                   |
+| `test_end_time - test_begin_time` 为 6.3 秒 | `00:00:06.300` |
+| `<create_time|/|datetime:+8h>` | 原时间加 8 小时 |
+| 字段为空或转换失败 | `/` |
 
 ## 7. 页面使用方式
 

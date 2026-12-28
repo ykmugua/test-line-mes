@@ -246,3 +246,8 @@
 - 修复 `ensure_program_fields()` 在事务内重命名 `program_versions` 导致 `test_records`/`program_plans` 外键指向 `program_versions_old_order` 的问题；改为在关闭外键且开启 `legacy_alter_table` 的 SQLite 重建会话中执行。
 - 新增 `repair_dangling_program_version_refs()` 并在 `db.init_db()` 中调用，自动修复已损坏的旧库；新增迁移与修复回归测试。
 - 已对当前 `data/mes.db` 执行迁移，`PRAGMA foreign_key_check` 为空；`scripts/start.ps1` 启动成功，API/UI 均 ready；全量 pytest `233 passed`。
+
+## 2026-12-28 文档全量对齐与 CSV 模板一致性
+- 以当前 `engine.py`、统一库与现有运行时为准，审计并修正项目入口、数据库约定、设备协议、代码指南、术语表和 `.context` 记录；明确 `processes.component_no` 与 `process_step_resources` 为兼容废弃结构，补齐四层工艺、程序计划、程序清单、工作台可用工艺反推及看板启停/显示边界。
+- 两个报告 CSV 模板改为同一口径：补齐 `station_no`，将无效 `<unit_no>` 改为 `<fixture_unit_no>`，保留 `program_name` / `program_version`，不引入尚未落库的程序六字段；转换协议示例、可用字段与模板保持一致。
+- 验证：两个模板字节一致且占位符全部映射到当前字段，`report_csv_export.render_csv` 成功展开明细；相关测试 24 passed；全量默认 6 worker 测试 233 passed。

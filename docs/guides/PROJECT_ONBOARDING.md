@@ -14,7 +14,7 @@
 - 数据库只有一个：`data/mes.db`。
 - 主数据与工艺配置、Flow 流转、Test 测试记录是同一个库内的三个逻辑区域。
 - 页面位于 `src/py_server/ui/`，由 FastAPI 同源托管。
-- 当前 Schema 共 25 张表，表清单见 [代码详解](CODEBASE_GUIDE.md#6-数据库设计)。
+- 当前 Schema 共 31 张表，表清单见 [代码详解](CODEBASE_GUIDE.md#6-数据库设计)。
 
 最重要的边界：
 
@@ -90,7 +90,7 @@ uv sync
 - `domain/interlock/policy.py`
 - `domain/workpiece/model.py`
 
-目标：理解程序可信、程序内容指纹、放行顺序和工件状态模型。
+目标：理解程序清单/内容指纹算法、现有联锁放行和工件状态模型；当前运行期已移除设备-产品程序绑定，程序可信兼容判定固定放行。
 
 ### 第 4 步：看多步骤用例 `application/`
 
@@ -107,7 +107,7 @@ uv sync
 目标：
 
 - V1.4 上报如何完成幂等、测试入库与流转更新；
-- 手动入站如何校验组件可用工艺、设备型号/工位治具配置、允许载具型号、载具载荷和仓位；
+- 手动入站如何校验组件可用工艺、工序路线、允许载具型号、载具载荷和仓位；
 - 载具解绑、工件释放和无载具下线如何只清理当前态；
 - 解锁如何保留原因和事件历史。
 
@@ -118,8 +118,8 @@ uv sync
 | 模块 | 主要职责 |
 | --- | --- |
 | `common.py` | 输入清洗、服务异常 |
-| `programs.py` | 程序主数据、版本、绑定与状态 |
-| `operations.py` | 测试上报、可信性、联锁、解锁 |
+| `programs.py` | 程序主数据、`.7z` 版本发布与服务端清单、兼容程序查询/状态 |
+| `operations.py` | 测试上报、兼容可信判定、联锁与解锁 |
 | `workbench.py` | 工位配方、入站与仓位校验 |
 | `flows.py` | 解绑、释放、下线和当前态清理 |
 | `workpieces.py` | 产品查询与追溯 |
@@ -179,11 +179,11 @@ uv sync
 POST /api/v1/test-results
   -> api/routers/device/test_result.py
   -> application/upload_test_result_v1.py: execute()
-      -> services.operations / domain.trust：可信性判定
+      -> services.operations：逐项调用当前兼容可信判定（恒为可信）并更新工件状态
       -> repositories/report_details_store.py：写 test_records、test_record_details
       -> repositories/flow_store.py：更新 flow_product_overview、flow_active_components
       -> repositories/flow_store.py：追加 flow_product_route_logs、flow_product_lock_logs
-      -> 刷新报告查询、KPI 和统计（不修改工位/条码监控状态）
+      -> 驱动报告查询和统计（不修改工位/条码监控状态）
 ```
 
 ### 链路 B：手动入站与当前态释放
@@ -192,7 +192,7 @@ POST /api/v1/test-results
 POST /api/ui/workbench/inbound
   -> services.workbench.manual_inbound()
   -> application.station_workbench.manual_inbound()
-      -> 校验产品型号、工艺、工序、设备工位/治具/载具型号
+      -> 校验产品型号、可用工艺、工序与该工序允许的载具型号
       -> 校验载具载荷和仓位占用
       -> 写 flow_workpieces
       -> 写 flow_active_components

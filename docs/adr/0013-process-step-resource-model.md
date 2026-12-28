@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted
+Superseded by [ADR-0033](./0033-process-step-device-model-component-program-binding.md)
 
 ## 背景
 

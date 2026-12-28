@@ -13,7 +13,7 @@
 | 连通性 | GET | `/api/health` | 检查 API 服务是否在线 |
 | 程序下发 | GET | `/api/program` | 获取程序元数据和下载地址 |
 | 程序下发 | GET | `/programs/{filename}` | 下载程序文件 |
-| 程序状态 | POST | `/api/program/status` | 上报设备当前程序版本、SHA256、自检结果 |
+| 程序状态 | POST | `/api/program/status` | 兼容上报程序版本、清单指纹与自检结果（当前固定可信） |
 | 治具查询 | GET | `/api/fixture/code` | 按治具识别编号查询治具码与完整治具信息 |
 | 测试上报 | POST | `/api/v1/test-results` | 上传 V1.4 整单测试报告（不修改看板监控状态） |
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
@@ -100,12 +100,12 @@
 
 ### 4.1 GET `/api/program`
 
-按设备号拉取程序元数据。若设备绑定多个产品，必须传 `product`。
+读取当前启用的程序版本及其程序清单。当前代码已移除设备-产品程序绑定表，`device_id` 仍为必填但只用于请求校验和回显，不再决定设备绑定；`product` 是兼容筛选项，按 `programs.program_name` 精确过滤。
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `device_id` | query | 是 | 设备号 |
-| `product` | query | 否 | 产品型号；设备绑定多个产品时必填 |
+| `device_id` | query | 是 | 设备号；当前只用于响应回显，不参与绑定或权限判断 |
+| `product` | query | 否 | 按 `programs.program_name` 精确过滤的兼容参数；不传时返回最新启用的程序版本 |
 
 响应示例：
 
@@ -139,16 +139,18 @@
 
 说明：
 
-- 程序版本压缩包只接受 `.7z`；压缩包根目录就是程序根目录，不剥离唯一的顶层文件夹。
+- 当前只查询未删除且启用的程序和程序版本，按 `program_versions.id` 倒序取第一条；没有设备-产品绑定过滤。
+- 程序版本上传只接受 `.7z`；压缩包根目录就是程序根目录，不剥离唯一的顶层文件夹。
 - `manifest` 由服务端从 `.7z` 解压后的全部文件计算：忽略根目录 `manifest-sha256.json`，路径使用相对路径和 `/`，按 Python 默认 `sorted()` 排序，文件摘要使用大写 SHA-256，拼接 `path:sha256` 后用 `\n` 连接（末尾无换行），再对 UTF-8 字节计算 SHA-256 并大写得到 `manifestHash`。
-- 旧版本或没有程序清单的版本返回 `manifest: null`，同时保留 `manifest_hash`。
+- 旧版本或没有程序清单的版本返回 `manifest: null`，同时保留可能已有的 `manifest_hash`；当前启动迁移不回填旧版本清单。
 - `sha256` 是上传压缩包本身的 SHA-256，仅用于下载完整性校验；`manifestHash` 用于判断程序内容是否变化。
+- 当前没有匹配结果时仍返回 `success=true`、`code="200"`，`data` 中 `program_version`、`download_url`、`sha256`、`manifest_hash` 为空字符串，`manifest` 为 `null`。
 
 主要错误：
 
 - 参数缺失或格式错误：HTTP 422
-- 业务校验失败：HTTP 200 + `success=false`，`code="400"`，`message` 返回原因
-- 未找到匹配程序时返回 `success=true`、`code="200"`，`data` 中各程序字段为空字符串，且 `manifest` 为 `null`（兼容空响应）
+- MES 内部异常：HTTP 500 + `success=false`、`code="500"`
+- 业务校验失败按统一业务信封返回 HTTP 200 + `success=false`
 
 设备端更新判断：
 
@@ -168,7 +170,7 @@
 
 ### 4.3 POST `/api/program/status`
 
-设备下载/加载程序后上报当前程序状态。可信性判定依赖此接口；V1.4 测试报告本身没有 SHA256 字段。
+设备下载/加载程序后可继续上报当前程序状态，以兼容既有设备客户端。当前代码已移除设备-产品程序绑定表，评估函数固定返回可信，不比较 `program_version`、`manifest_hash` 或 `sha256_ok`，也不写绑定状态日志。
 
 请求体：
 
@@ -187,11 +189,11 @@
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `device_id` | string | 是 | 设备号 |
-| `product` | string | 否 | 产品型号 |
+| `product` | string | 否 | 产品型号兼容字段，会回显到响应 |
 | `program_version` | string | 否 | 当前加载版本；兼容 `version` / `reported_version` |
 | `manifest_hash` | string | 否 | 当前程序 manifestHash；兼容 `manifestHash` / `reported_manifest_hash` |
-| `sha256_ok` | bool | 否 | 自检结果；兼容 `checksum_ok` / `verified` |
-| `reported_at` | datetime | 否 | 上报时间；兼容 `timestamp` / `loaded_at` |
+| `sha256_ok` | bool | 否 | 自检结果兼容字段；当前不参与判定，兼容 `checksum_ok` / `verified` |
+| `reported_at` | datetime | 否 | 上报时间兼容字段；当前不参与判定，兼容 `timestamp` / `loaded_at` |
 
 响应示例：
 
@@ -206,14 +208,16 @@
     "trusted": true,
     "can_produce": true,
     "reason": "",
-    "binding_version": "v1.2.0",
-    "binding_manifest_hash": "manifestHash",
+    "binding_version": null,
+    "binding_manifest_hash": null,
     "reported_version": "v1.2.0",
-    "reported_manifest_hash": "manifestHash",
+    "reported_manifest_hash": "MANIFESTHASH",
     "checked_at": "2026/11/27 09:00:02.000"
   }
 }
 ```
+
+> 当前 `POST /api/v1/test-results` 和联锁放行不会依据该接口的历史可信结论拒绝；工件仍会因测试 FAIL 被锁定，前道/人工解锁规则仍按现有联锁执行。
 
 ---
 
@@ -718,7 +722,7 @@ GET /api/fixture/code?fixture_number=NB-NO-001
 2. POST /api/device/heartbeat           启动后及周期上报在线
 3. GET  /api/program                   获取程序元数据
 4. GET  /programs/{filename}           下载 `.7z` 程序压缩包
-5. POST /api/program/status             上报当前程序版本/manifestHash/自检结果
+5. POST /api/program/status             兼容上报程序版本/manifestHash/自检结果
 6. GET  /api/fixture/code              按治具识别编号获取治具码与治具信息
 7. POST /api/device/test-start          按治具测试单元开始测试
 8. GET  /api/open-variables/query       按路径查询开放变量
@@ -727,7 +731,7 @@ GET /api/fixture/code?fixture_number=NB-NO-001
 11. POST /api/v1/test-results            上传整单完整测试报告
 ```
 
-终端测试结果（`LOCK` / `END`）会自动清除当前在制状态；测试报告和流转历史不会被删除。
+测试结果的状态推进（包括 `LOCK` / `END`）只更新工件状态和流转快照，不等同物理下线；当前在制清理由工位操作台的工件释放、载具解绑或无载具下线完成，测试报告和流转历史始终保留。
 
 ---
 

@@ -148,7 +148,7 @@ src/py_server/
 | --- | --- |
 | `common.py` | 服务异常、输入清洗、事务上下文 |
 | `programs.py` | 程序主数据、`.7z` 版本发布与服务端清单计算、设备程序查询、程序状态 |
-| `operations.py` | 测试上报、可信性判定、联锁放行、工件解锁 |
+| `operations.py` | 测试上报、兼容程序可信判定、联锁放行、工件解锁 |
 | `workbench.py` | 工位配方、入站校验、载具载荷与仓位规则 |
 | `flows.py` | 载具解绑、工件释放、无载具工件下线、结束当前在制 |
 | `workpieces.py` | 工件查询、流转查询与产品追溯 |
@@ -159,20 +159,20 @@ src/py_server/
 
 ### 5.4 应用层 `application/`
 
-- `upload_test_result_v1.py`：V1.4 整单上报编排：解析时间、幂等、测项上报、测试主子表写入、治具测试单元使用次数累计和流转更新。
+- `upload_test_result_v1.py`：V1.4 整单上报编排：解析时间、幂等、测项上报、测试主子表写入、治具测试单元使用次数累计和流转更新；逐项上报调用当前兼容可信层。
 - `station_workbench.py`：手动入站、整盘解绑、单个工件释放、无载具工件下线和当前在制清理。
 - `unlock_workpiece.py`：人工解锁、原因确认、锁定日志和流转日志。
-- `report_program_status.py`：设备程序状态上报和可信判定。
-- `report_test_result.py`：单条测试结果的领域判定与入库协调。
+- `report_program_status.py`：设备程序状态兼容上报；当前没有设备-产品程序绑定表，可信判定固定通过且不写绑定日志。
+- `report_test_result.py`：单条测试结果状态协调；复用兼容可信判定，并处理 PASS/FAIL、工件锁定和状态更新。
 - `workpiece_check_in.py`：扫描工件后的工序路线和放行校验（只读，不自动开始测试）。
 - `device_status.py`：工位启用状态与心跳超时的在线/离线计算。
 - `device_status.py`：设备状态优先级与计时展示计算。
 
 ### 5.5 领域层 `domain/`
 
-- `trust/`：`ProgramTrustPolicy`、可信结论与程序内容指纹判断；
+- `trust/`：保留历史 `ProgramTrustPolicy`、可信结论与指纹类型；当前运行期入口已改为兼容直通，不再以设备-产品绑定拒绝请求；
 - `program_manifest.py`：仅使用 Python 标准库的程序清单算法，递归计算文件 SHA-256、排序并生成 `manifestHash`，供服务端、脚本和设备端复用；
-- `interlock/`：`InterlockPolicy` 判定设备可信、工件锁定、FAIL、人工放行和前道设备条件；
+- `interlock/`：`InterlockPolicy` 判定工件锁定、FAIL、人工放行和前道设备条件；设备可信兼容项由当前调用方始终置真；
 - `workpiece/`：`Workpiece` 状态模型与人工放行标记。
 
 领域层只做纯计算，不查询数据库，也不读取运行期配置。
@@ -247,10 +247,10 @@ POST /api/v1/test-results
   -> upload_test_result_v1.execute()
      -> 解析并规范化业务时间、工位和治具单元
      -> 校验设备工位范围、工位治具配置与幂等键
-     -> 逐条执行程序可信/联锁判定
+     -> 逐项调用 report_test_result（当前程序可信兼容项恒通过）并更新工件 PASS/FAIL/锁定状态
      -> 写 test_records + test_record_details
      -> 对报告的 fixture_id + fixture_unit_no 累计 1 次使用次数
-     -> 更新 flow_product_overview、flow_active_components
+     -> 最终报告更新 flow_product_overview，并 upsert flow_active_components
      -> 追加 flow_product_route_logs / flow_product_lock_logs
      -> 刷新报告查询、KPI 和统计；不修改监控工位/条码槽位
 ```
@@ -288,7 +288,7 @@ POST /api/ui/workbench/inbound
   -> services.workbench.manual_inbound()
   -> application.station_workbench.manual_inbound()
      -> 按组件程序绑定反推组件可用工艺（每个工序至少一条有效绑定）
-     -> 校验产品型号、工艺、工序、设备型号/工位治具/载具型号
+     -> 校验产品型号、可用工艺、工序与该工序允许的载具型号
      -> 校验载具载荷和仓位占用
      -> 写 flow_workpieces（如不存在）
      -> 写 flow_active_components
@@ -303,14 +303,14 @@ POST /api/ui/workbench/inbound
 - **无载具工件下线**：仅对无载具工件结束当前流转；有载具工件必须走工件释放或载具解绑。
 - 三种操作都只改变当前态，不删除 `flow_product_*` 历史或 `test_records`。
 
-### 8.5 程序发布与可信判断
+### 8.5 程序发布与清单
 
 ```text
 新增程序主数据 -> 上传 .7z 程序版本（原始压缩包保存到 data/programs）
 服务端在临时目录解压并计算程序清单 -> 写入 manifest_hash 与 manifest_json
-设备 GET /api/program -> 获取 manifest 对象、manifest_hash、下载地址和压缩包 SHA256
-设备 POST /api/program/status -> 上报当前程序指纹和自检状态
-测试结果上报 -> ProgramTrustPolicy 判定可信性
+设备 GET /api/program -> 获取当前启用版本的 manifest 对象、manifest_hash、下载地址和压缩包 SHA256
+设备 POST /api/program/status -> 兼容上报当前程序指纹和自检状态；当前固定返回 trusted=true
+测试结果上报 -> 保存 program_name / program_version 快照；不再按设备-产品程序绑定判定不可信
 ```
 
 ## 9. 测试与文档维护

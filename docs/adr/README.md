@@ -5,7 +5,7 @@
 - 文件命名：`NNNN-kebab-case-title.md`
 - 状态：`Accepted`（已接受）、`Superseded`（已被替代）、`Deprecated`（已废弃）
 - 历史编号 `0001` 未保留在当前仓库；为避免破坏既有引用，不重新编号。
-- 新 ADR 从 `0033` 继续递增。
+- 新 ADR 从 `0034` 继续递增。
 
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
@@ -20,7 +20,7 @@
 | [0010](./0010-same-origin-web-ui.md) | FastAPI 同源托管原生 Web UI | 已接受 |
 | [0011](./0011-layered-dependency-boundaries.md) | 分层职责与依赖方向 | 已接受 |
 | [0012](./0012-active-state-vs-history.md) | 当前态与不可变历史分离 | 已接受 |
-| [0013](./0013-process-step-resource-model.md) | 工序资源按型号绑定并支撑多工艺选择 | 已接受 |
+| [0013](./0013-process-step-resource-model.md) | 工序资源按型号绑定并支撑多工艺选择 | 已被 0033 替代 |
 | [0014](./0014-workpiece-release-and-slot-refill.md) | 工件释放、仓位回填与载具解绑边界 | 已接受 |
 | [0015](./0015-uniform-time-format.md) | 对外时间统一表达格式 | 已接受 |
 | [0016](./0016-template-driven-report-csv.md) | 模板驱动的测试报告 CSV 导出 | 已接受 |

@@ -89,7 +89,7 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ### 3.2 顶层字段
 
-字段顺序与 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。
+字段顺序与 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。当前协议仍使用 `programname` 与 `programversion`，对应当前 `test_records.program_name` / `program_version` 字段；本次未引入 `programcode`、`programplanname` 或测试记录的六程序字段改造。
 
 | 字段                |  类型  |     必填     | 示例                             | 说明                                         |
 | ------------------- | :----: | :----------: | -------------------------------- | -------------------------------------------- |
@@ -279,7 +279,7 @@ flowchart TD
 - 请求路径：`POST /api/v1/test-results`，默认服务地址 `http://<服务器内网IP>:8000`。
 - 响应码：`"200"` 成功，`"400"` 业务失败；`message` 返回具体原因。
 - 请求体字段顺序与示例文件 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。
-- 服务端写入 `test_records` 与 `test_record_details`，并更新流转总览、当前在制和流转事件。
+- 服务端写入 `test_records` 与 `test_record_details`，并更新流转总览、当前在制和流转事件；`test_records` 当前只保存 `program_version_id`、`program_name`、`program_version` 三个程序相关字段，不保存 `program_id`、`program_code`、`program_plan_id`、`program_plan_name`。
 - 本接口只写入测试报告、测试履历、工序流转和统计，不修改看板工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；看板监控状态由 `/api/device/test-start` 和 `/api/device/test-end` 控制。
 - 每次成功写入一条新的整单报告时，服务端对报告对应的 `fixture_id + fixture_unit_no` 增加 1 次使用次数；`result=1/0` 均计入，一条整单报告只计 1 次，不按 `details` 条数计，重复幂等上传不增加。
 - 服务端按设备编号校验 `stationunit`（协议 0 基整数）满足 `0 <= stationunit < station_count`；按当前工序的设备型号 + 工位号（0 基）查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`（须满足 `0 <= fixtureunit < unit_count`），未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
@@ -287,4 +287,4 @@ flowchart TD
 
 ---
 
-*版本：V1.4 | 最后同步：2026-12-17*
+*版本：V1.4 | 最后同步：2026-12-28*

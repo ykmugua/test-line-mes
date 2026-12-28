@@ -12,7 +12,8 @@ from . import master_data_repo, report_details_store
 
 REPORT_SEARCH_FIELDS = (
     "test_no", "barcode", "component_code", "process_code", "step_no",
-    "device_code", "station_no", "fixture_code", "fixture_unit_no", "program_name", "program_version",
+    "device_code", "station_no", "fixture_code", "fixture_unit_no",
+    "program_code", "program_version", "program_plan_name",
     "test_execute_time", "test_long_time", "result", "is_final_report",
     "fail_count", "fail_test_steps", "create_time",
 )
@@ -48,8 +49,12 @@ def _record_to_row(record: dict[str, Any]) -> dict[str, Any]:
         "station_no": record.get("station_no") if record.get("station_no") is not None else "",
         "fixture_code": record.get("fixture_code") or MISSING_VALUE,
         "fixture_unit_no": record.get("fixture_unit_no") if record.get("fixture_unit_no") is not None else "",
-        "program_name": record.get("program_name") or "",
+        "program_id": record.get("program_id"),
+        "program_code": record.get("program_code") or "",
+        "program_version_id": record.get("program_version_id"),
         "program_version": record.get("program_version") or "",
+        "program_plan_id": record.get("program_plan_id"),
+        "program_plan_name": record.get("program_plan_name") or "",
         "test_execute_time": record.get("test_execute_time") or "",
         "test_long_time": record.get("test_long_time") or 0,
         "result": int(record["result"]) if record.get("result") is not None else 0,

@@ -266,3 +266,9 @@
 - 工位治具与组件程序绑定新增行统一 36px 控件高度，并和删除按钮底部对齐。
 - 更新 README、工艺配置数据库约定、CODEBASE_GUIDE、UI README 和前端断言；Kettu 浏览器实测 1280 宽屏新增工艺同排、可用性表仅显示已配置组件、载具弹窗保存与行底对齐均通过。
 - 全量 `.venv\Scripts\python.exe -m pytest` 使用默认 6 workers：`235 passed`；修改的 JS `node --check` 与 Python `compileall` 通过。
+
+## 2026-12-28 六程序字段改造
+- `test_records` 落地六程序字段模型；新增幂等迁移 `ensure_test_record_program_fields()`（ALTER TABLE 补列，不回填）。
+- 上传协议 V1.4：删除 `programname`，新增 `programcode`/`programplanname`，保留 `programversion`；schema `extra="forbid"`；`/` 组合规则按文档执行；服务端反查写内部 ID + 业务快照，不校验工序绑定。
+- 产品查询/CSV/文档同步：模板改 `program_code`/`program_version`/`program_plan_name`，两个模板一致；页面显示程序号/程序版本/程序计划，旧数据按 `/` 显示。
+- 验证：全量 pytest 251 passed（6 worker）；`node --check` 通过；合并到 main 后由父会话复核。

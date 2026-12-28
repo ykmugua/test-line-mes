@@ -111,7 +111,7 @@
 
 ```text
 id test_no barcode component_code process_code step_no device_code station_no
-fixture_code fixture_unit_no program_name program_version test_execute_time
+fixture_code fixture_unit_no program_code program_version program_plan_name test_execute_time
 test_long_time result is_final_report fail_count fail_test_steps create_time
 ```
 
@@ -124,8 +124,8 @@ measure_value measure_unit test_result test_begin_time test_end_time
 
 说明：
 
-- `test_records` 当前的程序快照字段仍是 `program_name`、`program_version` 和内部的 `program_version_id`；`program_name`、`program_version` 可用于模板，`program_version_id` 不用于报告展示。
-- 当前没有 `program_id`、`program_code`、`program_plan_id`、`program_plan_name` 这些测试记录字段；不要在模板或协议中提前引用。
+- `test_records` 的程序快照字段为 `program_code`、`program_version`、`program_plan_name`（内部 ID `program_id`、`program_version_id`、`program_plan_id` 不用于报告展示）；旧列 `program_name` 已废弃，不要在模板或协议中引用。
+- 旧记录新字段为 NULL 时导出为 `/`（模板默认值 `/`）。
 - 包含明细字段的模板行会按每条测试明细展开；不含明细字段的行只输出一次。报告头字段和明细字段可同时用于明细行。
 - 明细行的 `id` 指明细主键；报告头行的 `id` 指测试记录主键。模板若同时需要二者，建议使用业务字段或 `test_no` 避免歧义。
 
@@ -144,8 +144,9 @@ measure_value measure_unit test_result test_begin_time test_end_time
 工位号:,<station_no>,,,,,,,,
 治具号:,<fixture_code>,,,,,,,,
 测试单元:,<fixture_unit_no>,,,,,,,,
-程序名:,<program_name>,,,,,,,,
+程序号:,<program_code>,,,,,,,,
 程序版本:,<program_version>,,,,,,,,
+程序计划:,<program_plan_name>,,,,,,,,
 测试开始时间:,<test_execute_time|/|date:YYYY-MM-DD HH:mm:ss>,,,,,,,,
 测试时长:,<test_long_time>,,,,,,,,
 测试结果:,<result|/|bool:通过/失败>,,,,,,,,

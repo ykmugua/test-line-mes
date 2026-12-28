@@ -131,7 +131,8 @@ def seed_test_reports() -> None:
         template = {
             "station": "39C0-L2-1F-DIP16-FCT01",
             "componentcode": "L120201091", "barcode": "SN202611170001",
-            "programname": "TEST-DUT-001", "programversion": "V0.0.2",
+            "programcode": "ICT_Program", "programversion": "v1.0.0",
+            "programplanname": "ICT-PLAN",
             "testexecutetime": "2025/4/22 13:55:35.123",
             "isfinalreport": constants.FINAL_REPORT_FALSE,
             "result": constants.TEST_RESULT_FAIL,
@@ -167,8 +168,19 @@ def seed_test_reports() -> None:
             data["componentcode"] = componentcode
             data["traycode"] = traycode
             data["station"] = station
-            data["programname"] = f"TEST-DUT-S{step_code}"
-            data["programversion"] = f"V0.0.{i}"
+            # 演示三种情况：有程序+有计划 / 有程序+无计划 / 无程序
+            if step_code == "1":
+                data["programcode"] = "ICT_Program"
+                data["programversion"] = f"v1.0.0"
+                data["programplanname"] = "ICT-PLAN"
+            elif step_code == "2":
+                data["programcode"] = "FCT_Program"
+                data["programversion"] = "v2.0.1"
+                data["programplanname"] = "/"
+            else:
+                data["programcode"] = "/"
+                data["programversion"] = "/"
+                data["programplanname"] = "/"
             t = base_time + timedelta(minutes=seq * 3, seconds=i)
             data["testexecutetime"] = t.strftime("%Y/%m/%d %H:%M:%S.") + f"{t.microsecond // 1000:03d}"
             data["testlongtime"] = f"00:00:{5 + i:02d}.{100 + i:03d}"
@@ -199,7 +211,7 @@ def seed_test_reports() -> None:
 
             report = {k: data[k] for k in (
                 "station", "componentcode", "traycode", "barcode",
-                "programname", "programversion", "testexecutetime",
+                "programcode", "programversion", "programplanname", "testexecutetime",
                 "result", "testlongtime", "isfinalreport"
             )}
             report["step_no"] = step_code
@@ -238,8 +250,9 @@ def seed_test_reports() -> None:
             record = dict(report)
             record["traycode"] = str(report.get("traycode") or constants.MISSING_VALUE)
             record["fixturecode"] = constants.MISSING_VALUE
-            record["programname"] = str(report.get("programname") or "")
+            record["programcode"] = str(report.get("programcode") or "")
             record["programversion"] = str(report.get("programversion") or "")
+            record["programplanname"] = str(report.get("programplanname") or "")
             report_repo.insert_report(
                 conn,
                 report=record,

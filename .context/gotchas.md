@@ -19,6 +19,7 @@
 - SQLite 外键父表重建前，必须在事务开始前关闭 `PRAGMA foreign_keys` 并启用 `legacy_alter_table`；当前统一使用 `_sqlite_rebuild_session()`。重建后必须执行 `PRAGMA foreign_key_check`，否则会留下指向 `*_old` 的悬空外键。
 - 重建被其他表外键引用的父表（如 `test_records`、`flow_product_route_logs`、`program_versions`）时，要同步检查直接子表的外键引用。旧库可能已有 `program_versions_old_order` 悬空引用，启动由 `repair_dangling_program_version_refs()` 修复。
 - `ALTER TABLE ADD COLUMN` 新列总在末尾，不能保证正式列顺序；需要列重排时使用重建表，不要只 ADD。
+- `test_records` 六程序字段迁移只做 `ALTER TABLE ADD COLUMN`（`ensure_test_record_program_fields`），并且 `ensure_test_record_station_fields` 改为只在列集合（而非列顺序）不一致时才重建，避免仅为新列触发高风险表重建。SQLite 对已有表补外键约束只能靠重建；旧库 `program_id`/`program_plan_id` 为普通 INTEGER 列。
 - `test_records.result` / `is_final_report`、`test_record_details.test_result`、`flow_product_overview.last_test_result` 是 INTEGER `1/0`；迁移必须兼容旧的 `PASS/FAIL`、`true/false` 和已是 `1/0` 的值，无法识别的值不能静默兜底。
 - 迁移函数必须幂等，读取旧库列时按实际是否存在分支处理；不要无条件引用旧表/旧列。
 

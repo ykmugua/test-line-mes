@@ -77,8 +77,9 @@ barcode + testexecutetime + devicecode + testlongtime
   "stationunit": "string",
   "fixturecode": "string",
   "fixtureunit": "string",
-  "programname": "string",
+  "programcode": "string",
   "programversion": "string",
+  "programplanname": "string",
   "testexecutetime": "string",
   "result": 1,
   "testlongtime": "string",
@@ -89,7 +90,7 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ### 3.2 顶层字段
 
-字段顺序与 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。当前协议仍使用 `programname` 与 `programversion`，对应当前 `test_records.program_name` / `program_version` 字段；本次未引入 `programcode`、`programplanname` 或测试记录的六程序字段改造。
+字段顺序与 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。V1.4 起程序字段为 `programcode` / `programversion` / `programplanname`；`programname` 已废弃，请求体模型使用 `extra="forbid"`，继续上传旧字段会被拒绝（HTTP 422）。
 
 | 字段                |  类型  |     必填     | 示例                             | 说明                                         |
 | ------------------- | :----: | :----------: | -------------------------------- | -------------------------------------------- |
@@ -99,8 +100,9 @@ barcode + testexecutetime + devicecode + testlongtime
 | `stationunit`     | string | **是** | `0`                            | 设备工位序号（协议 0 基，界面显示值为其 `+1`），写入 `test_records.station_no`；整数字符串且须满足 `0 <= stationunit < station_count` |
 | `fixturecode`     | string | **是** | `F1002`                        | 治具编号；未配置治具或空值时传 `/`           |
 | `fixtureunit`     | string | **是** | `0`                            | 治具测试单元序号（协议 0 基），写入 `test_records.fixture_unit_no`；有治具时须在 `0..unit_count-1` 内，无治具时传 `/` |
-| `programname`     | string | **是** | `TEST-DUT-001`                 | 测试程序名称                                 |
-| `programversion`  | string | **是** | `V0.0.2`                       | 测试程序版本                                 |
+| `programcode`     | string | **是** | `ICT_Program`                  | 程序号；无程序传 `/`                          |
+| `programversion`  | string | **是** | `v1.0.0`                       | 程序版本；`programcode` 为 `/` 时必须为 `/`，否则必须为该程序下的未删除版本 |
+| `programplanname` | string | **是** | `ICT-PLAN`                     | 程序计划名；可为 `/`（有程序无计划），非 `/` 时必须为该 `programcode + programversion` 下未删除的程序计划 |
 | `testexecutetime` | string | **是** | `2025/4/22 13:55:35.123`       | 测试开始时间，格式 `yyyy/M/d HH:mm:ss.SSS` |
 | `testlongtime`    | string | **是** | `00:00:06.300`                 | 总耗时，格式 `HH:mm:ss.SSS`                |
 | `result`          | integer | **是** | `0`                            | 整单测试结论：`1=PASS`，`0=FAIL`             |
@@ -132,8 +134,9 @@ barcode + testexecutetime + devicecode + testlongtime
   "stationunit": "0",
   "fixturecode": "F1002",
   "fixtureunit": "0",
-  "programname": "TEST-DUT-001",
-  "programversion": "V0.0.2",
+  "programcode": "ICT_Program",
+  "programversion": "v1.0.0",
+  "programplanname": "ICT-PLAN",
   "testexecutetime": "2025/4/22 13:55:35.123",
   "testlongtime": "00:00:06.300",
   "result": 0,

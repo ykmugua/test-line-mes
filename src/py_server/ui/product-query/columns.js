@@ -20,6 +20,12 @@ export function formatFinalReport(value) {
   return isTruthyFlag(value) ? "是" : "否";
 }
 
+/** 程序快照为空（旧数据）时按 "/" 显示。 */
+export function formatProgramSnapshot(value) {
+  const text = String(value ?? "").trim();
+  return text || "/";
+}
+
 export const FLOW_COLUMNS = [
   { key: "barcode", label: "工件条码" },
   { key: "component_code", label: "产品型号" },
@@ -62,8 +68,9 @@ export const REPORT_COLUMNS = [
   { key: "station_no", label: "工位", format: displayOrdinal },
   { key: "fixture_code", label: "治具" },
   { key: "fixture_unit_no", label: "治具单元", format: displayOrdinal },
-  { key: "program_name", label: "程序" },
-  { key: "program_version", label: "版本" },
+  { key: "program_code", label: "程序号", format: formatProgramSnapshot },
+  { key: "program_version", label: "程序版本", format: formatProgramSnapshot },
+  { key: "program_plan_name", label: "程序计划", format: formatProgramSnapshot },
   { key: "test_execute_time", label: "测试时间" },
   { key: "test_long_time", label: "耗时" },
   { key: "result", label: "结果", format: formatResult },

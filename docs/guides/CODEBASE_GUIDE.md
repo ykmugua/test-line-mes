@@ -310,7 +310,7 @@ POST /api/ui/workbench/inbound
 服务端在临时目录解压并计算程序清单 -> 写入 manifest_hash 与 manifest_json
 设备 GET /api/program -> 获取当前启用版本的 manifest 对象、manifest_hash、下载地址和压缩包 SHA256
 设备 POST /api/program/status -> 兼容上报当前程序指纹和自检状态；当前固定返回 trusted=true
-测试结果上报 -> 保存 program_name / program_version 快照；不再按设备-产品程序绑定判定不可信
+测试结果上报 -> 反查并保存 program_id/program_code/program_version_id/program_version/program_plan_id/program_plan_name 六程序字段；不校验工序绑定
 ```
 
 ## 9. 测试与文档维护

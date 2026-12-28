@@ -245,8 +245,9 @@ barcode + testexecutetime + devicecode + testlongtime
   "stationunit": "0",
   "fixturecode": "F1002",
   "fixtureunit": "0",
-  "programname": "TEST-DUT-001",
-  "programversion": "V0.0.2",
+  "programcode": "ICT_Program",
+  "programversion": "v1.0.0",
+  "programplanname": "ICT-PLAN",
   "testexecutetime": "2025/4/22 13:55:35.123",
   "testlongtime": "00:00:06.300",
   "result": 0,
@@ -278,7 +279,7 @@ barcode + testexecutetime + devicecode + testlongtime
 | `stationunit` | string | 是 | 设备工位序号（0 基），写入 `test_records.station_no`；整数且必须满足 `0 <= stationunit < station_count` |
 | `fixturecode` | string | 是 | 治具编号；未配置治具或空值用 `/` |
 | `fixtureunit` | string | 是 | 治具测试单元序号（0 基），写入 `test_records.fixture_unit_no`；有治具时须在 `0..unit_count-1` 内，无治具用 `/` |
-| `programname` | string | 是 | 程序名称 |
+| `programcode` | string | 是 | 程序号；无程序传 `/` |
 | `programversion` | string | 是 | 程序版本 |
 | `testexecutetime` | string | 是 | 测试开始时间，`yyyy/M/d HH:mm:ss.SSS` |
 | `testlongtime` | string | 是 | 总耗时，`HH:mm:ss.SSS` |

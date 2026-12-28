@@ -32,10 +32,13 @@ def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engin
         fixturecode=report.get("fixturecode") or constants.MISSING_VALUE,
         fixture_id=report.get("fixture_id"),
         program_version_id=report.get("program_version_id"),
+        program_id=report.get("program_id"),
+        program_code=report.get("program_code") or "",
+        program_plan_id=report.get("program_plan_id"),
+        program_plan_name=report.get("program_plan_name") or "",
+        program_version=report.get("program_version") or "",
         fixtureunit=report.get("fixtureunit"),
         traycode=report.get("traycode") or constants.MISSING_VALUE,
-        programname=report["programname"],
-        programversion=report["programversion"],
         step_no=report.get("step_no"),
         process_code=report.get("process_code"),
         process_id=report.get("process_id"),
@@ -56,8 +59,9 @@ def list_reports(barcode: str, conn: Conn, limit: int = 50, report_engine=None) 
         record["componentcode"] = record.get("component_code") or ""
         record["devicecode"] = record.get("device_code") or ""
         record["fixturecode"] = record.get("fixture_code") or constants.MISSING_VALUE
-        record["programname"] = record.get("program_name") or ""
+        record["programcode"] = record.get("program_code") or ""
         record["programversion"] = record.get("program_version") or ""
+        record["programplanname"] = record.get("program_plan_name") or ""
         record["testexecutetime"] = record.get("test_execute_time") or ""
         record["testlongtime"] = record.get("test_long_time") or ""
         record["result"] = record.get("result")

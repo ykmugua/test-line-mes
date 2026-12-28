@@ -853,8 +853,43 @@ def ensure_dashboard_device_fields(*, conn: Conn | None = None) -> bool:
         return _run(own)
 
 
+TEST_RECORD_PROGRAM_COLUMNS = (
+    ("program_id", "INTEGER"),
+    ("program_code", "TEXT"),
+    ("program_plan_id", "INTEGER"),
+    ("program_plan_name", "TEXT"),
+)
+
+
+def ensure_test_record_program_fields(*, conn: Conn | None = None) -> bool:
+    """为旧库 test_records 追加六程序字段模型缺失的新列（幂等，不回填旧数据）。
+
+    只做 ALTER TABLE ADD COLUMN，不做高风险表重建；program_id / program_plan_id
+    在旧库中为普通 INTEGER 列（SQLite 无法直接为已有表补外键约束）。
+    """
+    def _run(active) -> bool:
+        if not _table_exists(active, "test_records"):
+            return False
+        columns = set(_table_columns(active, "test_records"))
+        changed = False
+        for name, col_type in TEST_RECORD_PROGRAM_COLUMNS:
+            if name not in columns:
+                _execute_sql(active, f"ALTER TABLE test_records ADD COLUMN {name} {col_type}")
+                changed = True
+        return changed
+
+    if conn is not None:
+        return _run(conn)
+    with with_conn() as own:
+        return _run(own)
+
+
 def ensure_test_record_station_fields(*, conn: Conn | None = None) -> bool:
-    """重建 test_records 为正式列顺序，并兼容旧 unit_no。"""
+    """重建 test_records 为正式列顺序，并兼容旧 unit_no。
+
+    若差异仅为追加在表尾的程序快照列（由 ensure_test_record_program_fields 补齐），
+    则跳过重建，避免对已有子表外键的高风险重建。
+    """
     def _run(active) -> bool:
         return _rebuild_table_in_order(
             active,
@@ -865,10 +900,22 @@ def ensure_test_record_station_fields(*, conn: Conn | None = None) -> bool:
             },
         )
 
+    def _needs(active) -> bool:
+        if not _table_exists(active, "test_records"):
+            return False
+        desired = [str(column.name) for column in eg.test_records.columns]
+        existing = _table_columns(active, "test_records")
+        if set(existing) != set(desired):
+            return True
+        # 仅列顺序不同（新列追加在表尾）时不需要重建。
+        return False
+
     if conn is not None:
-        return _run(conn)
+        if _needs(conn):
+            return _run(conn)
+        return False
     with with_read_conn() as own:
-        if not _table_needs_rebuild(own, eg.test_records):
+        if not _needs(own):
             return False
     with _sqlite_rebuild_session() as active:
         return _run(active)

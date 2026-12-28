@@ -27,7 +27,7 @@ class TestDetailIn(BaseModel):
 class TestResultUploadIn(BaseModel):
     """整单上报：devicecode/componentcode/barcode/..."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     barcode: str = Field(min_length=1)
     componentcode: str = Field(min_length=1)
@@ -35,8 +35,9 @@ class TestResultUploadIn(BaseModel):
     stationunit: str = Field(min_length=1)
     fixturecode: str = Field(min_length=1)
     fixtureunit: str = Field(min_length=1)
-    programname: str = Field(min_length=1)
+    programcode: str = Field(min_length=1)
     programversion: str = Field(min_length=1)
+    programplanname: str = Field(min_length=1)
     testexecutetime: str = Field(min_length=1)
     testlongtime: str = Field(min_length=1)
     result: StrictInt

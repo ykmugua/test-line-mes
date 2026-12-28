@@ -96,3 +96,7 @@ src/py_server/
 ## 8. 本轮补充：程序计划
 
 - 新增 `program_plans`（`id`、`program_version_id` FK、`program_plan_name`、`deleted`，同版本名称唯一）按程序版本保存程序计划；程序页每个版本行通过 `程序计划设置（N）` 弹窗手工增删，软删除后同名可恢复。`program_plans` 不存组件号，也不含 `program_id`；`process_step_resources`、上传协议与 `test_records` 本批不改。详见 [ADR-0031](../docs/adr/0031-program-plan-master-and-settings.md)。
+
+## 9. 2026-12-28 工艺资源四层重构
+- 工艺配置改为 `processes -> process_routes(remark) -> process_step_device_models -> process_step_station_fixtures / process_step_program_bindings`，每道工序另以 `process_step_tray_models` 保存允许载具型号；完整决策与理由见 [ADR-0033](../docs/adr/0033-process-step-device-model-component-program-binding.md)。
+- 组件是否可用某工艺由每个工序至少一条有效组件程序绑定反推；`processes.component_no` 和 `process_step_resources` 仅保留兼容，不读写、不回填、不参与运行时。

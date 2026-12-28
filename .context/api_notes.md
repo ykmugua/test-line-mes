@@ -147,3 +147,11 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - 新增 `DELETE /api/ui/program-versions/{version_id}/plans/{plan_id}`：软删除返回 `{id, program_version_id, program_plan_name, deleted: 1}`；计划不属于该版本或不存在返回 404。
 - `GET /api/ui/master` 新增 `program_plans` 数组（含 `program_code`/`program_name`/`program_version` 联表字段），只返回计划、所属程序与程序版本均未删除的行；`GET /api/ui/master/program_plans` 可取同一列表。
 - 程序页版本行操作列提供 `程序计划设置（N）` 按钮，弹窗 `程序计划设置 · {程序号} {版本}` 内支持新增/删除（即时生效、删除有确认、无改名、无启停），只读角色不显示操作列。
+
+## 2026-12-28 工艺资源重构接口
+- `GET /api/ui/master` 移除 `process_step_resources` 和工艺行 `component_no`，新增 `process_step_device_models`、`process_step_station_fixtures`、`process_step_program_bindings`、`process_step_tray_models`；`processes[].available_component_codes` 是按工序绑定即时计算的只读派生字段。
+- 新增 `POST /api/ui/master/process_step_configuration`：`rows[]` 每行按 `process_code/step_no` 接收 `tray_models` 与 `device_models[{device_model, station_fixtures[{station_no, fixture_model}], program_bindings[{component_id, program_plan_id}]}]`，原子替换传入工序并允许未完成配置；另可分别 POST 四张新关系表。
+- `DELETE /api/ui/program-versions/{version_id}/plans/{plan_id}` 在计划仍被有效组件程序绑定时返回 400，错误中包含引用工艺、工序、设备型号和组件；解除绑定后可软删除。
+- 工作台 `/api/ui/workbench/processes`、手动入站和设备进站按组件程序绑定反推组件可用工艺；进站优先使用在制产品的当前工艺。看板设备工位匹配改用新设备型号层和工位治具表，不再解析旧 JSON。
+
+- 补充保护：包含被有效组件程序绑定程序计划的程序版本，`DELETE /api/ui/program-version/{version_id}` 也返回 400 并列出引用位置，避免删除版本使有效计划悬空。

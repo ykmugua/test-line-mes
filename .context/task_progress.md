@@ -219,3 +219,11 @@
 - 术语采用“程序计划”（`docs/GLOSSARY.md` 已更新，`_Avoid_`：子程序、测试计划、测序计划、程序方案名、方案）；新增 ADR-0031 并更新 ADR 索引、工艺配置数据库约定、CODEBASE_GUIDE、README。
 - 新增 `tests/test_program_plans.py`（4 个测试）与程序页弹窗源码断言；全量 pytest `210 passed`。
 - 未做（留待后续）：上传协议改造（`programcode`/`programversion`/`programplanname` 严格必填）、`test_records` 程序六字段与去 `program_name`、CSV/查询适配、`processes.component_no` 类型修复、跨组件复用校验。
+
+## 2026-12-28 工艺资源重构（工艺 → 工序 → 设备型号 → 组件程序绑定）
+- 新增四张关系表与 `process_routes.remark`，完成建表/旧库迁移、仓储保存恢复、组件可用工艺反推、程序计划引用删除校验。
+- 工作台/手动入站/设备进站/测试结果上传与看板设备工位匹配全部改为新关系；`processes.component_no` 与 `process_step_resources` 保留但不再参与业务。
+- 工艺页改造为按工序维护允许载具、设备型号、工位治具和组件程序绑定；新增组件各工序绑定完整性展示，程序计划按程序/版本联动并只显示有效项。
+- 更新术语表、ADR-0033、ADR 索引、工艺配置数据库约定、CODEBASE_GUIDE、README、协议/流转/报告数据库文档；新增工艺资源重构回归测试。全量 pytest `220 passed`，`node --check` 通过。
+
+- 最终验证补齐：组件/工艺改名保持代理键绑定的回归测试通过；全量 `.venv\Scripts\python.exe -m pytest` 使用默认 6 个 worker，结果 `221 passed`；修改后的 4 个 JS 文件 `node --check` 全部通过；Kettu 浏览器实测工艺详情、可用性表、设备型号/工位/绑定新增及 `POST /api/ui/master/process_step_configuration` 保存成功。

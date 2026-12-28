@@ -430,3 +430,10 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - `program_plans` 的 `UNIQUE(program_version_id, program_plan_name)` 覆盖已软删除行，因此“删除后重新添加同名”必须复用并恢复原记录（`deleted=0`），不能直接 INSERT，否则触发唯一约束。
 - `program_plans` 只挂 `program_version_id`；`programs`/`program_versions` 软删除后查询需联表过滤 `program_versions.deleted=0 AND programs.deleted=0`，否则已删版本的计划仍会出现在 `/api/ui/master`。
 - `programs-view.js` 程序计划弹窗打开后，增删操作会 `await this.app.reload()` 再重渲染弹窗 body；必须重新绑定事件（`_renderProgramPlanModal` → `_bindProgramPlanModal`），不要只在初次打开时绑一次。
+
+## 50. 2026-12-28 工艺资源重构踩坑
+- 新关系表唯一约束覆盖软删除行：保存/整表替换必须按自然键查找包含 `deleted=1` 的记录并恢复原行，直接 INSERT 会撞唯一约束。删除路线或设备型号时要同步软删除下层配置。
+- 组件绑定的关系键是 `component_id`、`program_plan_id`、`route_step_id` 等代理键；工艺/组件改名若重建主记录会丢绑定。保存时保留已存在 `id`，工艺改名同步 `process_routes.process_code`，组件改名需迁移 `process_step_program_bindings.component_id`。
+- `process_routes` 新增 `remark` 需要启动迁移 `ensure_process_resource_schema()`；新表由 `create_all` 创建，旧 `process_step_resources` 不搬迁也不回填。
+- 组件可用工艺必须同时满足启用组件、启用工艺、至少一条路线、每个有效工序至少一条有效绑定；绑定计划需关联未删除且启用的程序/版本/计划。模型层绑定存在但无工位治具时仍影响可用工艺，运行到该设备工位时再拦截。
+- 不得在旧 `processes.component_no` 或 `process_step_resources` 上做兼容推导；历史旧数据需要用户按新模型重新配置。

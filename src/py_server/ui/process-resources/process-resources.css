@@ -966,8 +966,8 @@
 .device-model-card__section-head > div { display: grid; gap: 2px; }
 .device-model-card__section-head span { color: var(--muted); font-size: 11px; }
 .device-model-card .station-fixture-row { grid-template-columns: 120px minmax(140px, 1fr) auto; }
-.device-model-card .station-fixture-row > .btn,
-.device-model-card .program-binding-row > .btn {
+.station-fixture-row > .btn,
+.program-binding-row > .btn {
   min-height: 36px;
   height: 36px;
   align-self: end;

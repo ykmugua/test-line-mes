@@ -681,8 +681,9 @@ def test_process_resources_ui_configures_station_fixtures_and_device_station_cou
     assert ".binding-step-chip" in css
     assert ".step-tray-setting {" in css
     assert ".tray-model-options {" in css
-    assert ".device-model-card .station-fixture-row > .btn," in css
-    assert ".device-model-card .program-binding-row > .btn {" in css
+    assert ".station-fixture-row > .btn," in css
+    assert ".program-binding-row > .btn {" in css
+    assert "height: 36px;" in css
     assert processes_js.index("${traySetting}") < processes_js.index('<div class="device-model-editor">')
 
 

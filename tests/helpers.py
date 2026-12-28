@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import io
+import stat
+
+import py7zr
 from fastapi.testclient import TestClient
+from py7zr import py7zr as py7zr_module
+from py7zr.py7zr import FILE_ATTRIBUTE_UNIX_EXTENSION
 from py_server import db
 from py_server.constants import (
     DETAIL_RESULT_FAIL,
@@ -15,6 +21,31 @@ from py_server.constants import (
 
 SHA_A = "a" * 64
 SHA_B = "b" * 64
+
+
+def make_7z(
+    entries: dict[str, bytes | str],
+    *,
+    symlinks: dict[str, str] | None = None,
+    unsafe_names: bool = False,
+) -> bytes:
+    """在内存中构造测试用 .7z；可生成危险成员名和符号链接成员。"""
+    buffer = io.BytesIO()
+    original_check = py7zr_module.check_archive_path
+    if unsafe_names:
+        py7zr_module.check_archive_path = lambda _: True
+    try:
+        with py7zr.SevenZipFile(buffer, "w") as archive:
+            for path, content in entries.items():
+                archive.writestr(content, path)
+            for path, target in (symlinks or {}).items():
+                archive.writestr(target, path)
+                archive.header.files_info.files[-1]["attributes"] = (
+                    FILE_ATTRIBUTE_UNIX_EXTENSION | ((stat.S_IFLNK | 0o777) << 16)
+                )
+    finally:
+        py7zr_module.check_archive_path = original_check
+    return buffer.getvalue()
 
 
 def _to_protocol_time(value: str | None) -> str:

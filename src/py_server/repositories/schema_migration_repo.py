@@ -189,7 +189,7 @@ def ensure_deleted_columns(*, conn: Conn | None = None) -> int:
 
 
 def ensure_program_fields(*, conn: Conn | None = None) -> bool:
-    """把程序主表业务编号改为 program_code，并补齐版本表 manifest_hash/列顺序。"""
+    """把程序主表业务编号改为 program_code，并补齐版本表 manifest_hash/manifest_json/列顺序。"""
     def _run(active: Conn) -> bool:
         exists = active.execute(
             text("SELECT name FROM sqlite_master WHERE type='table' AND name='program_versions'")
@@ -216,10 +216,14 @@ def ensure_program_fields(*, conn: Conn | None = None) -> bool:
             active.execute(text("ALTER TABLE program_versions ADD COLUMN manifest_hash TEXT"))
             cols.append("manifest_hash")
             added = True
+        if "manifest_json" not in cols:
+            active.execute(text("ALTER TABLE program_versions ADD COLUMN manifest_json TEXT"))
+            cols.append("manifest_json")
+            added = True
         if "program_code" in cols:
             cols.remove("program_code")
         desired = [
-            "id", "program_id", "program_version", "manifest_hash",
+            "id", "program_id", "program_version", "manifest_hash", "manifest_json",
             "version_description", "download_url", "sha256", "enabled",
             "created_at", "deleted",
         ]

@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from py_server import db
 from py_server.repositories.base import with_conn, with_read_conn
+from tests.helpers import make_7z
 
 
 def _publish_program_version(client, *, program_code="PROG-1", program_name="程序一", version="v1.0.0"):
@@ -26,11 +27,10 @@ def _publish_program_version(client, *, program_code="PROG-1", program_name="程
         data={
             "program_code": program_code,
             "program_version": version,
-            "manifest_hash": "ABC123",
             "version_description": f"{version} 说明",
             "enabled": "true",
         },
-        files={"file": ("fw.zip", b"payload", "application/zip")},
+        files={"file": ("fw.7z", make_7z({"payload.txt": b"payload"}), "application/x-7z-compressed")},
     )
     assert published.status_code == 200, published.text
     master = client.get("/api/ui/master").json()

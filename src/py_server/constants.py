@@ -75,9 +75,9 @@ UPLOAD_TEST_DATA_FORMAT_PATH = "docs/protocols/mesUploadTestDataFormat.json"
 
 # 程序发布包协议
 PROGRAM_MANIFEST_FILENAME = "manifest-sha256.json"
-PROGRAM_PACKAGE_SUFFIXES = (".zip", ".7z")
+PROGRAM_ARCHIVE_SUFFIX = ".7z"
+PROGRAM_PACKAGE_SUFFIXES = (PROGRAM_ARCHIVE_SUFFIX,)
 PROGRAM_ROUTE_PREFIX = "/programs"
-LEGACY_PROGRAM_MANIFEST_PREFIX = "/program-manifests"
 
 # test_record_details 业务字段顺序；数据库与 CSV 模板共用
 TEST_RECORD_DETAIL_COLUMNS = (

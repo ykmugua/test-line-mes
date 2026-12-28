@@ -96,3 +96,9 @@ src/py_server/
 ## 8. 本轮补充：程序计划
 
 - 新增 `program_plans`（`id`、`program_version_id` FK、`program_plan_name`、`deleted`，同版本名称唯一）按程序版本保存程序计划；程序页每个版本行通过 `程序计划设置（N）` 弹窗手工增删，软删除后同名可恢复。`program_plans` 不存组件号，也不含 `program_id`；`process_step_resources`、上传协议与 `test_records` 本批不改。详见 [ADR-0031](../docs/adr/0031-program-plan-master-and-settings.md)。
+
+## 9. 本轮补充：服务端程序清单
+
+- 程序版本上传仅接受 `.7z`，原始压缩包保存到 `data/programs`；服务端在临时目录解压并校验路径、符号链接与大小限制后，通过纯标准库 `domain/program_manifest.py` 计算 `manifestHash` 和完整 `manifest_json`。
+- `/api/program` 返回 `manifest` 对象与 `manifest_hash`（旧版本为 `manifest: null`）；`/api/ui/master` 只返回文件数，完整清单走独立接口。
+- 详见 [ADR-0032](../docs/adr/0032-server-calculated-program-manifest.md)。

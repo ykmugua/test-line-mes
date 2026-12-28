@@ -191,10 +191,10 @@ flow_product_route_logs 托盘字段已存在；问题是 append_route_log 未�
 
 查询投影必须保留事实快照字段；工位和治具单元在 test_records 中分别为 station_no、fixture_unit_no，report_query_store 与 CSV 导出都必须投影这两个字段。
 
-- 程序上传必须同时提交压缩包和 `manifest-sha256.json`；manifest 解析和 `manifestHash` 校验必须在写文件前完成，避免留下无指纹的半上传文件。
+- 程序版本上传只接受 `.7z` 且不接收 `manifest_hash`；必须在写最终压缩包和版本记录前完成解压、安全校验与清单计算，失败时清理临时目录、压缩包与版本。
 - 发布程序版本时，`program_versions.program_id` 写的是 `programs.program_id` 业务键，不是 `programs.id`；SQL 只能放在 repositories。
 
-- 旧库迁移 `ensure_program_fields()` 会先把 `programs.program_id` 和 `program_versions.program_id` 重命名为 `program_code`，再补齐 manifest_hash 并按新顺序重建 `program_versions`。
+- 旧库迁移 `ensure_program_fields()` 会先把 `programs.program_id` 和 `program_versions.program_id` 重命名为 `program_code`，再补 `manifest_hash` / `manifest_json` 并按新顺序重建 `program_versions`；旧的 `manifest_json` 保持 `NULL`，不要回填或迁移旧 PowerShell 结果。
 
 - `program_id` 改 `program_code` 后，程序页混用了旧 session/新数据，直接 `prog["program_code"]` 会 KeyError；所有业务编号读取应使用 `.get("program_code", "")`。
 
@@ -430,3 +430,9 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - `program_plans` 的 `UNIQUE(program_version_id, program_plan_name)` 覆盖已软删除行，因此“删除后重新添加同名”必须复用并恢复原记录（`deleted=0`），不能直接 INSERT，否则触发唯一约束。
 - `program_plans` 只挂 `program_version_id`；`programs`/`program_versions` 软删除后查询需联表过滤 `program_versions.deleted=0 AND programs.deleted=0`，否则已删版本的计划仍会出现在 `/api/ui/master`。
 - `programs-view.js` 程序计划弹窗打开后，增删操作会 `await this.app.reload()` 再重渲染弹窗 body；必须重新绑定事件（`_renderProgramPlanModal` → `_bindProgramPlanModal`），不要只在初次打开时绑一次。
+
+### 2026-12-28 服务端程序清单与 .7z 上传
+- `src/py_server/domain/program_manifest.py` 必须保持单文件仅标准库、不得导入服务常量或 py7zr；设备端后续直接复用同一算法，根目录 `manifest-sha256.json` 在算法层忽略，嵌套同名文件不能忽略。
+- 7z 路径校验先于 `extractall(enable_symlink=False)`：`py7zr.SevenZipFile.list()` 返回的危险路径、符号链接、特殊成员要在解压前拒绝，不能把 py7zr 自带的路径清洗当作唯一安全边界；同时对解压后的真实目录复查链接、路径越界和大小限制，临时目录用上下文管理器确保异常也清理。
+- `program_versions.manifest_json` 只供独立清单接口与设备 `/api/program` 使用；`master_data_repo.list_program_versions()` 用 SQLite `json_extract(..., '$.fileCount')` 只取 `file_count`，不能把整个 `manifest_json` 带进 `/api/ui/master`。
+- 程序压缩包覆盖保存先用同目录临时文件和备份文件，数据库 upsert 失败时恢复旧文件并删除新文件；同版本重复上传保持原 `program_versions.id` 不变，成功后清理 `.tmp`/`.bak` 残留。

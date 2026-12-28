@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from py_server import config, db, services
-from tests.helpers import SHA_A, SHA_B, push_result
+from tests.helpers import SHA_A, SHA_B, make_7z, push_result
 
 
 def test_health(client):
@@ -185,6 +185,7 @@ def test_program_pull_is_compatibility_empty(client, bench):
     body = response.json()
     assert body["success"] is True
     assert body["data"]["program_version"] == ""
+    assert body["data"]["manifest"] is None
 
 
 def test_program_status_is_compatibility_success(client):
@@ -200,18 +201,23 @@ def test_program_status_is_compatibility_success(client):
 
 def test_program_file_publish_and_download(client, bench):
     services.create_program("PROG-TEST-1", "P1")
+    archive = make_7z({"hello.txt": b"hello-program-bytes"})
     result = services.publish_program_file(
-        "PROG-TEST-1", "v3", "fw.zip", b"hello-program-bytes", manifest_hash="ABC123",
+        "PROG-TEST-1", "v3", "fw.7z", archive, version_description="首版",
     )
     response = client.get(result["url"])
     assert response.status_code == 200
-    assert response.content == b"hello-program-bytes"
-    assert result["manifest_hash"] == "ABC123"
+    assert response.content == archive
+    assert len(result["manifest_hash"]) == 64
+    assert result["manifest_hash"] == result["manifest_hash"].upper()
+    assert result["file_count"] == 1
     info = client.get("/api/program", params={"device_id": "TEST-01", "product": "P1"}).json()
     assert info["success"] is True
-    assert info["data"]["manifest_hash"] == "ABC123"
+    assert info["data"]["manifest_hash"] == result["manifest_hash"]
+    assert info["data"]["manifest"]["fileCount"] == 1
+    assert info["data"]["manifest"]["manifestHash"] == result["manifest_hash"]
     assert info["data"]["sha256"] == result["sha256"]
-    assert Path(result["stored_path"]).name == "PROG-TEST-1_P1_v3.zip"
+    assert Path(result["stored_path"]).name == "PROG-TEST-1_P1_v3.7z"
 
 def test_program_without_product_when_unique(client, bench):
     response = client.get("/api/program", params={"device_id": "TEST-01"})
@@ -228,23 +234,28 @@ def test_program_ambiguous_product_returns_400(client, bench):
     assert response.json()["data"]["product"] == "FINAL_CHECK"
 
 
-def test_program_publish_api_requires_manifest_hash(client, bench):
-    """程序发布接口必须接收 manifestHash。"""
-    response = client.post(
+def test_program_publish_api_requires_7z_and_computes_manifest(client, bench):
+    """程序发布接口不再接收 manifest_hash，仅接受 .7z 并服务端计算清单。"""
+    services.create_program("PROG-TEST-2", "P2")
+    zip_response = client.post(
         "/api/ui/program-versions",
         data={"program_code": "PROG-TEST-2", "program_version": "v4"},
         files={"file": ("fw.zip", b"archive", "application/zip")},
     )
-    assert response.status_code == 422
+    assert zip_response.status_code == 400
+    assert ".7z" in zip_response.json()["detail"]
 
-    services.create_program("PROG-TEST-2", "P2")
+    archive = make_7z({"payload.txt": b"archive"})
     response = client.post(
         "/api/ui/program-versions",
-        data={"program_code": "PROG-TEST-2", "program_version": "v4", "manifest_hash": "DEF456"},
-        files={"file": ("fw.zip", b"archive", "application/zip")},
+        data={"program_code": "PROG-TEST-2", "program_version": "v4"},
+        files={"file": ("fw.7z", archive, "application/x-7z-compressed")},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["manifest_hash"] == "DEF456"
+    body = response.json()
+    assert len(body["manifest_hash"]) == 64
+    assert body["manifest_hash"] == body["manifest_hash"].upper()
+    assert body["file_count"] == 1
 
 def test_program_status_unknown_device_is_untrusted(client):
     response = client.post(

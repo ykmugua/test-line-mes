@@ -11,7 +11,7 @@
 | 测试数据看板 | 原生 Web 看板（FastAPI 同源托管）：工艺选择、设备工位卡片四视图、工位在线/离线/禁用状态与顶部禁用开关、按治具测试单元显示条码槽位（空闲/测试中/通过/失败/取消及按状态累计的 `HH:MM:SS` 测试时间）、监控设置阈值、按工艺拖拽排序、监控设备工位显示/隐藏、全屏、工序汇总、全局 KPI/统计与 6 个详情钻取、CSV 下载、WebSocket 实时刷新；另含登录与管理员账号管理 |
 | 工位操作台 | 原生 Web：工件入站（配置进度、载具载荷仓位、空仓位补位、入站草稿跨页面保留）、在制与载具查看、工件解绑/工件释放、无载具工件下线、载具解绑、扫码/批量解锁；按产品型号 + 工序校验载具型号 |
 | 产品查询 | 原生 Web：工件流转追溯、测试履历、测试报告查询；选中测试记录或测试报告后按模板下载 CSV |
-| 工艺与资源 | 原生 Web：7 个标签页维护工艺、工序、程序、组件、设备、治具、载具；设备支持配置工位数并通过“设置工位”弹窗按工位独立启用/停用，列表汇总有效状态与启用工位数；治具支持配置测试单元数并通过“设置单元”弹窗按测试单元独立启用/停用，同时记录每个测试单元的使用次数、可配置次数上限并支持人工重置，列表汇总有效状态、启用单元数和最高使用率，工艺含路线与按设备型号 + 工位配置的工序资源，程序支持发布版本、版本说明编辑、按程序版本通过“程序计划设置”弹窗增删程序计划（同版本名称唯一）与停用/删除，其余资源支持模板新建 |
+| 工艺与资源 | 原生 Web：7 个标签页维护工艺、工序、程序、组件、设备、治具、载具；设备支持配置工位数并通过“设置工位”弹窗按工位独立启用/停用，列表汇总有效状态与启用工位数；治具支持配置测试单元数并通过“设置单元”弹窗按测试单元独立启用/停用，同时记录每个测试单元的使用次数、可配置次数上限并支持人工重置，列表汇总有效状态、启用单元数和最高使用率，工艺含路线与按设备型号 + 工位配置的工序资源，程序支持上传 `.7z`、服务端计算程序清单（文件数/查看清单）、版本说明编辑、按程序版本通过“程序计划设置”弹窗增删程序计划（同版本名称唯一）与停用/删除，其余资源支持模板新建 |
 | 开放性变量 | 原生 Web：三层变量树、变量定义、JSON 值编辑、层级视图与接口示例 |
 | 设备接口 | 程序拉取/下载、程序状态上报、工位心跳、测试开始/结束（按治具测试单元）、V1.4 整单测试上报、进站校验、变量读写 |
 
@@ -179,8 +179,8 @@ Swagger 文档见 `/docs`。常用接口：
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/api/health` | 健康检查 |
-| GET | `/api/program` | 拉取程序元数据与下载地址 |
-| GET | `/programs/{filename}` | 下载程序压缩包 |
+| GET | `/api/program` | 拉取程序版本、程序清单、下载地址与压缩包 SHA256 |
+| GET | `/programs/{filename}` | 下载 `.7z` 程序压缩包 |
 | POST | `/api/program/status` | 上报程序版本/manifestHash/自检结果 |
 | GET | `/api/fixture/code` | 按治具识别编号查询治具码与完整治具信息 |
 | POST | `/api/v1/test-results` | V1.4 整单测试上报（机台主接口） |
@@ -197,6 +197,8 @@ Swagger 文档见 `/docs`。常用接口：
 | PATCH | `/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/enabled` | 启用/禁用治具测试单元 |
 | PATCH | `/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage-limit` | 设置治具测试单元使用次数上限（为空表示不限） |
 | POST | `/api/ui/fixtures/{fixture_code}/testunits/{fixture_unit_no}/usage/reset` | 将治具测试单元使用次数重置为 0 |
+| POST | `/api/ui/program-versions` | 上传 `.7z`、服务端计算程序清单并发布版本 |
+| GET | `/api/ui/program-versions/{id}/manifest` | 查看程序版本完整清单（path + sha256） |
 | GET | `/api/ui/master` | 页面主数据快照 |
 | GET | `/api/ui/product/flow-overview` | 工件流转查询 |
 | GET | `/api/ui/product/report-query` | 测试报告查询（单库 + step_no 筛选） |
@@ -209,6 +211,7 @@ Swagger 文档见 `/docs`。常用接口：
 
 设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、治具码查询、工位心跳、进站校验、测试开始、测试结束、V1.4 报告上传、变量读写。UI 接口不提供给设备端使用。
 
+程序版本上传只接受 `.7z`，原始压缩包保存到 `data/programs`，命名规则为 `{program_code}_{program_name}_{program_version}.7z`；服务端使用 `py7zr` 在临时目录解压并校验限制（单文件 <=200MB、解压后总大小 <=500MB、文件数 <=2000），随后按统一 Python 算法计算 `manifestHash` 并保存完整 `manifest_json`。压缩包根目录就是程序根目录，不剥离唯一顶层文件夹；页面提示“进入程序文件夹后全选压缩”。旧版本不回填清单，`GET /api/program` 返回 `manifest: null`。生成/校验脚本位于 `scripts/sha256-generator/`，复用 `src/py_server/domain/program_manifest.py`。详见 [ADR-0032](docs/adr/0032-server-calculated-program-manifest.md)。
 除程序文件下载外，所有设备端 JSON 接口统一返回 `{success, code, message, data}` 业务信封；业务失败使用 HTTP 200 + `success=false`，请求参数格式错误返回 HTTP 422，MES 内部异常返回 HTTP 500 + `code="500"`。`/api/ui/*` 页面接口不适用该约定。详见 [ADR-0029](docs/adr/0029-device-api-uniform-response-envelope.md)。
 
 V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。`result`、`isfinalreport`、明细 `TestResult` 只接受 JSON 整数 `1/0`：`result` 1=PASS、0=FAIL，`isfinalreport` 1=最终报告、0=非最终报告，`TestResult` 1=通过、0=失败；旧字符串返回校验失败。
@@ -248,7 +251,7 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 | --- | --- | --- |
 | `MES_DATA_DIR` | `<项目>/data` | 数据目录 |
 | `MES_DB_PATH` | `<data>/mes.db` | 主库 |
-| `MES_PROGRAM_DIR` | `<data>/programs` | 程序目录 |
+| `MES_PROGRAM_DIR` | `<data>/programs` | 程序 `.7z` 压缩包目录 |
 | `MES_API_PORT` | `8000` | 直接运行 uvicorn 时的端口；启动脚本以 `scripts/service.json` 为准并覆盖该值 |
 | `MES_API_PUBLIC_BASE` | `http://<本机内网IP>:8000` | 设备可访问地址，用于程序下载 URL |
 | `MES_TEST_REPORT_CSV_TEMPLATE_DIR` | `<项目>/data/db_to_csv_template` | 测试报告 CSV 模板目录 |

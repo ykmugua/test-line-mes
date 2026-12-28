@@ -176,35 +176,18 @@ export class ProgramsView {
           <label class="field-label">程序版本<input type="text" id="new-version-no" value="${escapeHtml(this.createVersionNo)}" placeholder="例如 v1.2.0" autocomplete="off"></label>
           <label class="field-label">版本递增<select id="new-version-bump">${bumpOptions}</select></label>
           <label class="field-label">版本说明<input type="text" id="new-version-description" placeholder="例如：修复型号切换后的参数缓存" autocomplete="off"></label>
-          <label class="field-label">manifest-sha256<input type="text" id="new-version-manifest-hash" placeholder="上传 JSON 自动填入，也可手工填写" autocomplete="off"></label>
         </div>
         <div class="resource-version-row resource-version-row--files">
           <div class="field-label file-upload-field">
-            <span>上传 manifest-sha256.json</span>
-            <div class="file-upload-card" data-file-upload>
-              <input class="file-upload-card__input" type="file" id="new-version-manifest-file" accept=".json,application/json">
-              <label class="file-upload-card__dropzone" for="new-version-manifest-file" data-file-dropzone>
-                <span class="file-upload-card__icon" aria-hidden="true">JSON</span>
-                <span class="file-upload-card__copy"><strong>点击选择或拖拽文件</strong><small>支持 .json 文件</small></span>
-              </label>
-              <div class="file-upload-card__selection" data-file-selection hidden>
-                <span class="file-upload-card__icon file-upload-card__icon--selected" aria-hidden="true">JSON</span>
-                <span class="file-upload-card__copy"><strong data-file-name></strong><small data-file-meta></small></span>
-                <label class="file-upload-card__action" for="new-version-manifest-file">更换</label>
-                <button class="file-upload-card__clear" type="button" data-file-clear>清除</button>
-              </div>
-            </div>
-          </div>
-          <div class="field-label file-upload-field">
             <span>上传程序压缩包</span>
             <div class="file-upload-card" data-file-upload>
-              <input class="file-upload-card__input" type="file" id="new-version-file" accept=".zip,.7z">
+              <input class="file-upload-card__input" type="file" id="new-version-file" accept=".7z">
               <label class="file-upload-card__dropzone" for="new-version-file" data-file-dropzone>
-                <span class="file-upload-card__icon" aria-hidden="true">ZIP</span>
-                <span class="file-upload-card__copy"><strong>点击选择或拖拽文件</strong><small>支持 .zip / .7z 压缩包</small></span>
+                <span class="file-upload-card__icon" aria-hidden="true">7Z</span>
+                <span class="file-upload-card__copy"><strong>点击选择或拖拽文件</strong><small>仅支持 .7z 压缩包</small></span>
               </label>
               <div class="file-upload-card__selection" data-file-selection hidden>
-                <span class="file-upload-card__icon file-upload-card__icon--selected" aria-hidden="true">ZIP</span>
+                <span class="file-upload-card__icon file-upload-card__icon--selected" aria-hidden="true">7Z</span>
                 <span class="file-upload-card__copy"><strong data-file-name></strong><small data-file-meta></small></span>
                 <label class="file-upload-card__action" for="new-version-file">更换</label>
                 <button class="file-upload-card__clear" type="button" data-file-clear>清除</button>
@@ -214,7 +197,7 @@ export class ProgramsView {
           <button class="btn primary resource-version-form__submit" type="submit" id="create-version-submit">新增版本</button>
         </div>
       </form>
-      <div class="resource-muted" id="new-version-manifest-hint"></div>
+      <div class="resource-muted" id="new-version-upload-hint">仅支持 .7z 压缩包；压缩包根目录就是程序根目录，不剥离唯一顶层文件夹。进入程序文件夹后全选压缩。</div>
       <div class="form-error" id="create-version-error" role="alert"></div>`;
   }
   _computeVersionNo() {
@@ -265,27 +248,7 @@ export class ProgramsView {
       this.createVersionNo = this._computeVersionNo();
       if (versionInput) versionInput.value = this.createVersionNo;
     });
-    const manifestFile = versionForm.querySelector("#new-version-manifest-file");
-    const manifestHash = versionForm.querySelector("#new-version-manifest-hash");
-    const manifestHint = this.container.querySelector("#new-version-manifest-hint");
     versionForm.querySelectorAll(".file-upload-card__input").forEach((input) => bindFileUpload(input));
-    manifestFile?.addEventListener("change", async () => {
-      const file = manifestFile.files?.[0];
-      if (!file) {
-        if (manifestHint) manifestHint.textContent = "";
-        return;
-      }
-      try {
-        const payload = JSON.parse(await file.text());
-        const hash = cleanText(payload?.manifestHash).toUpperCase();
-        if (!hash) throw new Error("JSON 中没有 manifestHash");
-        if (manifestHash) manifestHash.value = hash;
-        if (manifestHint) manifestHint.textContent = `已从 ${file.name} 读取 manifestHash`;
-      } catch (error) {
-        if (manifestHash) manifestHash.value = "";
-        if (manifestHint) manifestHint.textContent = `读取 ${file.name} 失败：${error.message || error}`;
-      }
-    });
     versionForm.addEventListener("submit", (event) => {
       event.preventDefault();
       this._createVersion();
@@ -335,7 +298,6 @@ export class ProgramsView {
     if (errorEl) errorEl.textContent = "";
     const programCode = cleanText(this.container.querySelector("#new-version-program")?.value);
     const version = cleanText(this.container.querySelector("#new-version-no")?.value);
-    const manifestHash = cleanText(this.container.querySelector("#new-version-manifest-hash")?.value).toUpperCase();
     const description = cleanText(this.container.querySelector("#new-version-description")?.value);
     const fileInput = this.container.querySelector("#new-version-file");
     const file = fileInput?.files?.[0];
@@ -343,17 +305,12 @@ export class ProgramsView {
       if (errorEl) errorEl.textContent = "程序号和程序版本不能为空";
       return;
     }
-    if (!manifestHash) {
-      if (errorEl) errorEl.textContent = "manifest-sha256 不能为空";
-      return;
-    }
     if (!file) {
       if (errorEl) errorEl.textContent = "请选择要上传的程序压缩包";
       return;
     }
-    const suffix = String(file.name || "").toLowerCase();
-    if (!suffix.endsWith(".zip") && !suffix.endsWith(".7z")) {
-      if (errorEl) errorEl.textContent = "仅支持 .zip 或 .7z 压缩包";
+    if (!String(file.name || "").toLowerCase().endsWith(".7z")) {
+      if (errorEl) errorEl.textContent = "仅支持 .7z 压缩包";
       return;
     }
     const submit = this.container.querySelector("#create-version-submit");
@@ -361,7 +318,6 @@ export class ProgramsView {
     const formData = new FormData();
     formData.append("program_code", programCode);
     formData.append("program_version", version);
-    formData.append("manifest_hash", manifestHash);
     formData.append("version_description", description);
     formData.append("enabled", "true");
     formData.append("file", file);
@@ -369,8 +325,10 @@ export class ProgramsView {
       const result = await api.post("/api/ui/program-versions", formData);
       this.selectedProgramCode = programCode;
       await this.app.reload();
-      const digest = String(result?.manifest_hash || manifestHash).slice(0, 16);
-      this.app.notify(`版本已新增，manifestHash=${digest}…`, "success");
+      const digest = String(result?.manifest_hash || "").slice(0, 16);
+      const fileCount = result?.file_count;
+      const countText = fileCount === null || fileCount === undefined ? "" : `，${fileCount} 个文件`;
+      this.app.notify(`版本已新增，manifestHash=${digest}…${countText}`, "success");
     } catch (error) {
       const message = error.message || String(error);
       if (errorEl) errorEl.textContent = `新增版本失败：${message}`;
@@ -598,6 +556,17 @@ export class ProgramsView {
       const descriptionCell = editable
         ? `<input class="resource-table-input" type="text" data-version-id="${escapeHtml(id)}" data-version-field="version_description" value="${escapeHtml(description)}" aria-label="版本说明">`
         : escapeHtml(description || "—");
+      const fileCount = version.file_count;
+      const fileCountCell = fileCount === null || fileCount === undefined
+        ? '<span class="resource-muted">—</span>'
+        : escapeHtml(String(fileCount));
+      const hasManifest = fileCount !== null && fileCount !== undefined;
+      const manifestCell = `<div class="program-manifest-cell">
+        <code class="resource-code" title="${escapeHtml(version.manifest_hash || "")}">${escapeHtml(shortHash(version.manifest_hash))}</code>
+        ${hasManifest
+          ? `<button class="btn small" type="button" data-program-manifest-view="${escapeHtml(id)}">查看清单</button>`
+          : '<span class="resource-muted">无清单</span>'}
+      </div>`;
       const href = downloadHref(version.download_url);
       const downloadCell = href
         ? `<a class="btn small" href="${escapeHtml(href)}" target="_blank" rel="noreferrer">下载</a>`
@@ -611,7 +580,8 @@ export class ProgramsView {
         : "";
       return `<tr data-version-row="${escapeHtml(id)}">
         <td><strong>${escapeHtml(version.program_version || "")}</strong></td>
-        <td><code class="resource-code" title="${escapeHtml(version.manifest_hash || "")}">${escapeHtml(shortHash(version.manifest_hash))}</code></td>
+        <td class="program-file-count">${fileCountCell}</td>
+        <td>${manifestCell}</td>
         <td>${descriptionCell}</td>
         <td><code class="resource-code" title="${escapeHtml(version.sha256 || "")}">${escapeHtml(shortHash(version.sha256))}</code></td>
         <td class="resource-status-cell">${renderStatusToggle("program_versions", id, version.enabled, editable)}</td>
@@ -622,7 +592,7 @@ export class ProgramsView {
     const table = versions.length
       ? `<div class="table-scroll resource-table-scroll">
           <table class="data-table resource-table program-version-table">
-            <thead><tr><th>版本</th><th>manifestHash</th><th>版本说明</th><th>SHA256</th><th>状态</th><th>下载</th>${editable ? "<th>操作</th>" : ""}</tr></thead>
+            <thead><tr><th>版本</th><th>文件数</th><th>manifestHash</th><th>版本说明</th><th>SHA256</th><th>状态</th><th>下载</th>${editable ? "<th>操作</th>" : ""}</tr></thead>
             <tbody>${body}</tbody>
           </table>
         </div>`
@@ -643,7 +613,90 @@ export class ProgramsView {
         <div class="form-error" data-version-error role="alert"></div>
       </section>`;
     if (editable) this._bindVersions(program, versions);
+    this._bindManifestButtons();
     this._syncVersionButtons();
+  }
+
+  _bindManifestButtons() {
+    this.container.querySelectorAll("[data-program-manifest-view]").forEach((button) => {
+      button.addEventListener("click", () => this._openProgramManifest(button.dataset.programManifestView));
+    });
+  }
+
+  _openProgramManifest(versionId) {
+    const version = this.store.data.program_versions.find((item) => String(item.id) === String(versionId));
+    if (!version) return;
+    const program = this.store.data.programs.find(
+      (item) => String(item.program_code) === String(version.program_code),
+    ) || { program_code: version.program_code || "", program_name: "" };
+    const modal = openModal({
+      title: `程序清单 · ${program.program_code || ""} ${version.program_version || ""}`.trim(),
+      className: "program-manifest-modal",
+      content: '<div class="program-manifest-state">正在读取程序清单…</div>',
+    });
+    this._loadProgramManifest(modal, version);
+  }
+
+  async _loadProgramManifest(modal, version) {
+    try {
+      const manifest = await this.store.getProgramManifest(version.id);
+      this._renderProgramManifestModal(modal, version, manifest);
+    } catch (error) {
+      const message = error.message || String(error);
+      modal.body.innerHTML = `<div class="program-manifest-state program-manifest-state--error" role="alert">读取程序清单失败：${escapeHtml(message)}</div>`;
+    }
+  }
+
+  _renderProgramManifestModal(modal, version, manifest) {
+    const files = Array.isArray(manifest?.files) ? manifest.files : [];
+    const rawCount = manifest?.fileCount;
+    const fileCount = rawCount !== null && rawCount !== undefined && Number.isInteger(Number(rawCount))
+      ? Number(rawCount)
+      : files.length;
+    const manifestHash = String(manifest?.manifestHash || "");
+    const rows = files.map((file) => `
+      <div class="program-manifest-row" role="row">
+        <div class="program-manifest-cell" role="cell">
+          <span class="program-manifest-label">路径</span>
+          <span class="program-manifest-path">${escapeHtml(file?.path || "")}</span>
+        </div>
+        <div class="program-manifest-cell" role="cell">
+          <span class="program-manifest-label">SHA256</span>
+          <code class="program-manifest-sha">${escapeHtml(file?.sha256 || "")}</code>
+        </div>
+      </div>`).join("");
+    const list = files.length
+      ? `<div class="program-manifest-list" role="table" aria-label="程序清单">
+          <div class="program-manifest-row program-manifest-row--head" role="row">
+            <span role="columnheader">路径</span>
+            <span role="columnheader">SHA256</span>
+          </div>
+          ${rows}
+        </div>`
+      : '<div class="empty-state compact">当前程序清单没有文件</div>';
+    modal.body.innerHTML = `
+      <div class="program-manifest-manager">
+        <div class="program-manifest-summary">
+          <div class="program-manifest-summary__item">
+            <span>版本</span>
+            <strong>${escapeHtml(version.program_version || "")}</strong>
+          </div>
+          <div class="program-manifest-summary__item">
+            <span>文件数</span>
+            <strong data-program-manifest-count>${escapeHtml(String(fileCount))}</strong>
+          </div>
+          <div class="program-manifest-summary__item program-manifest-summary__item--wide">
+            <span>manifestHash</span>
+            <code class="program-manifest-summary__hash">${escapeHtml(manifestHash)}</code>
+          </div>
+        </div>
+        ${list}
+        <div class="unit-manager-footer">
+          <span class="unit-manager-hint">按路径排序，SHA256 为大写十六进制</span>
+          <button class="btn primary" type="button" data-program-manifest-done>关闭</button>
+        </div>
+      </div>`;
+    modal.body.querySelector("[data-program-manifest-done]")?.addEventListener("click", () => modal.close());
   }
 
   _bindVersions(program, versions) {

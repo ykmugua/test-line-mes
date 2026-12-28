@@ -73,6 +73,12 @@ export const store = {
     );
   },
 
+  async getProgramManifest(versionId) {
+    return api.get(
+      `/api/ui/program-versions/${encodeURIComponent(versionId)}/manifest`,
+    );
+  },
+
   async addProgramPlan(versionId, programPlanName) {
     return api.post(
       `/api/ui/program-versions/${encodeURIComponent(versionId)}/plans`,

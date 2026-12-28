@@ -49,11 +49,11 @@ POST /api/device/test-start 接收 `device_id + stationunit`，状态不再写�
 
 step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在制 current_step，其次 flow_product_overview.current_step，再按产品默认工艺第一道工序；入站事件 from_step=START，to_step=首工序；测试成功 to_step=下一工序或 END，测试失败 to_step=LOCK，from_step=当前工序。START/END/LOCK 作为内置流转工序自动写入 steps（enabled=0、remark=内置流转标记，不显示），并从 list_steps 中过滤。历史数据不回填。
 
-- `GET /api/program` 返回 `manifest_hash`、`manifest_url`，以及压缩包 `sha256`。
+- `GET /api/program` 返回 `manifest_hash`、`manifest`（`{fileCount, manifestHash, files}` 或 `null`）、压缩包 `sha256` 与 `download_url`；不返回 `manifest_url`。
 - `POST /api/program/status` 以 `manifest_hash`/`manifestHash` 作为程序指纹上报；`sha256_ok` 仅表示设备自检/下载完整性结果。
-
-- `POST /api/ui/program/publish` 请求字段：`program_name`、`program_version`、`manifest_hash`、`version_description`、`enabled`、`file`。不再接收 manifest 文件，也不再返回 `manifest_url`。
-- `GET /api/program` 返回 `manifest_hash`，不再返回 `manifest_url`。
+- `POST /api/ui/program-versions` 请求字段：`program_code`、`program_version`、`version_description`、`enabled`、`file`；不再接收 `manifest_hash`，只接受 `.7z`，服务端计算并返回 `manifest_hash` 与 `file_count`。
+- `GET /api/ui/program-versions/{id}/manifest` 返回完整程序清单；版本不存在或旧版本无 `manifest_json` 时返回 404。
+- `/api/ui/master` 的 `program_versions` 只含 `file_count`，不携带完整 `manifest_json`。
 
 
 - 2026-12-11 起 API 路由直接导入服务子模块：联锁/测试使用 `services.operations`，设备控制/看板使用 `services.dashboard`，程序使用 `services.programs`，业务异常从 `services.common` 导入。全量测试 157 passed。

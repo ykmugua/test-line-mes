@@ -219,3 +219,11 @@
 - 术语采用“程序计划”（`docs/GLOSSARY.md` 已更新，`_Avoid_`：子程序、测试计划、测序计划、程序方案名、方案）；新增 ADR-0031 并更新 ADR 索引、工艺配置数据库约定、CODEBASE_GUIDE、README。
 - 新增 `tests/test_program_plans.py`（4 个测试）与程序页弹窗源码断言；全量 pytest `210 passed`。
 - 未做（留待后续）：上传协议改造（`programcode`/`programversion`/`programplanname` 严格必填）、`test_records` 程序六字段与去 `program_name`、CSV/查询适配、`processes.component_no` 类型修复、跨组件复用校验。
+## 2026-12-28 程序版本 .7z 上传与服务端程序清单
+- 程序版本上传改为仅接受 `.7z`，原始压缩包原样保存到 `data/programs`，命名 `{program_code}_{program_name}_{program_version}.7z`，`program_versions.sha256` 保存压缩包 SHA-256。
+- 新增纯标准库 `src/py_server/domain/program_manifest.py`（忽略根目录 `manifest-sha256.json`、相对路径 `/`、大写文件 SHA-256、Python 默认 `sorted()`、`path:sha256` 以 `\n` 连接、UTF-8 再 SHA-256 并大写）；上传时用 `py7zr` 在临时目录解压并按单文件 <=200MB、总大小 <=500MB、文件数 <=2000 校验，拒绝 `..`/绝对路径/盘符/符号链接/特殊成员。
+- `program_versions` 新增 `manifest_json`，启动迁移 `ensure_program_fields()` 兼容旧库并保持旧数据 `NULL`（不回填旧 `manifest_hash`）；写入完整清单结果 `{fileCount, manifestHash, files}`。
+- `GET /api/program` 的 `data` 增加 `manifest`（旧版本或无清单为 `null`）并保留 `manifest_hash`；新增 `GET /api/ui/program-versions/{id}/manifest`；`/api/ui/master` 仅暴露 `file_count`，不携带完整清单。
+- 程序页移除 manifest-sha256 输入框与 JSON 上传卡片，上传只接受 `.7z`，版本表新增文件数列与“查看清单”弹窗，页面提示“进入程序文件夹后全选压缩”；保留现有程序计划弹窗与视觉风格。
+- 删除旧 `scripts/sha256-generator/sha256-generator.ps1` 与旧示例清单，新增 Python `generate_manifest.py` / `verify_manifest.py` 复用同一算法；新增 ADR-0032 并将 ADR-0007 标记为被替代，同步术语表、数据库约定、代码指南、设备协议、README 与 `.context` 记录。
+- 验证：相关专项测试通过；全量 `.\.venv\Scripts\python.exe -m pytest`（默认 6 worker）`220 passed`（28.47s）。未执行 git commit / push。

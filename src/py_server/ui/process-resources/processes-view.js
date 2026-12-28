@@ -4,9 +4,7 @@ import {
   cloneRows,
   compareVersionsDesc,
   escapeHtml,
-  readMultiSelect,
   renderEmpty,
-  renderMultiSelectHtml,
   renderStatusToggle,
   toBool,
   toggleStatusButton,
@@ -14,6 +12,7 @@ import {
   toPositiveInt,
   uniqueSorted,
 } from "./shared.js";
+import { openModal } from "../shared/modal.js";
 
 function normalizeProcessRow(row) {
   const code = cleanText(row?.process_code);
@@ -776,13 +775,28 @@ export class ProcessesView {
   }
 
   _renderAvailability(code, orderedSteps) {
-    const components = [...(this.store.data.components || [])]
-      .sort((a, b) => cleanText(a.component_code).localeCompare(cleanText(b.component_code)));
-    if (!components.length) return renderEmpty("暂无组件，请先在组件页维护组件。", true);
     if (!orderedSteps.length) {
       return '<div class="resource-availability-note">暂无工艺路线，无法判断组件可用工艺。</div>';
     }
     const drafts = orderedSteps.map((step) => this._stepDraft(code, step));
+    const configuredComponentIds = new Set();
+    for (const draft of drafts) {
+      for (const model of draft.device_models || []) {
+        for (const binding of model.program_bindings || []) {
+          const componentId = cleanText(binding.component_id);
+          if (componentId) configuredComponentIds.add(componentId);
+        }
+      }
+    }
+    if (!configuredComponentIds.size) {
+      return renderEmpty("当前工艺尚未配置组件程序绑定。", true);
+    }
+    const components = [...(this.store.data.components || [])]
+      .filter((item) => configuredComponentIds.has(String(item.id)))
+      .sort((a, b) => cleanText(a.component_code).localeCompare(cleanText(b.component_code)));
+    if (!components.length) {
+      return renderEmpty("当前工艺没有可匹配的已配置组件。", true);
+    }
     const rows = components.map((component) => {
       const componentId = component.id;
       const enabled = toBool(component.enabled, true);
@@ -911,16 +925,74 @@ export class ProcessesView {
     </div>`;
   }
 
+  _renderTraySetting(draft, editable = false) {
+    const selected = uniqueSorted(draft.tray_models || []);
+    const summary = selected.length
+      ? selected.map((model) => `<span class="tray-model-chip">${escapeHtml(model)}</span>`).join("")
+      : '<span class="resource-muted">不使用载具</span>';
+    return `<div class="step-tray-setting" data-step-tray-setting>
+      <div class="step-tray-setting__summary">
+        <span class="step-tray-setting__title">允许载具型号</span>
+        <div class="tray-model-chips" data-tray-summary>${summary}</div>
+      </div>
+      ${editable ? '<button class="btn small" type="button" data-select-tray-models>选择载具型号</button>' : ""}
+    </div>`;
+  }
+
+  _openTrayModelModal(code, stepNo, draft) {
+    const options = uniqueSorted([
+      ...(this.store.data.trays || []).map((item) => item.tray_model),
+      ...(draft.tray_models || []),
+    ]);
+    const selected = new Set((draft.tray_models || []).map(cleanText).filter(Boolean));
+    const modal = openModal({
+      title: `允许载具型号 · ${this._stepLabel(stepNo)}`,
+      className: "unit-manager-modal tray-model-modal",
+    });
+    if (!options.length) {
+      modal.body.innerHTML = `
+        <div class="empty-state compact">暂无可选载具型号，请先在载具页维护载具型号。</div>
+        <div class="modal__actions"><button class="btn" type="button" data-tray-modal-cancel>关闭</button></div>`;
+      modal.body.querySelector("[data-tray-modal-cancel]")?.addEventListener("click", () => modal.close());
+      return;
+    }
+    modal.body.innerHTML = `
+      <div class="tray-model-manager">
+        <div class="tray-model-manager__hint">勾选当前工序允许使用的载具型号；全部不选表示该工序不使用载具。</div>
+        <div class="tray-model-options">
+          ${options.map((model) => `
+            <label class="check-chip tray-model-option">
+              <input type="checkbox" value="${escapeHtml(model)}" ${selected.has(model) ? "checked" : ""}>
+              <span>${escapeHtml(model)}</span>
+            </label>`).join("")}
+        </div>
+        <div class="modal__actions">
+          <button class="btn" type="button" data-tray-modal-cancel>取消</button>
+          <button class="btn primary" type="button" data-tray-modal-confirm>确定</button>
+        </div>
+      </div>`;
+    modal.body.querySelector("[data-tray-modal-cancel]")?.addEventListener("click", () => modal.close());
+    modal.body.querySelector("[data-tray-modal-confirm]")?.addEventListener("click", () => {
+      const next = uniqueSorted(
+        [...modal.body.querySelectorAll(".tray-model-option input[type=checkbox]:checked")]
+          .map((input) => input.value),
+      );
+      const previous = uniqueSorted(draft.tray_models || []);
+      draft.tray_models = next;
+      if (JSON.stringify(next) !== JSON.stringify(previous)) {
+        this._setStepDirty(code, stepNo, true);
+      }
+      modal.close();
+      this._renderDetail();
+    });
+  }
+
   _renderStepSection(code, orderedSteps, activeStep, editable) {
     if (!orderedSteps.length) return renderEmpty("请先配置工艺路线", true);
     const tabs = orderedSteps.map((step) => `
       <button class="resource-step-tab ${step === activeStep ? "active" : ""}" type="button" data-resource-step="${escapeHtml(step)}">${escapeHtml(this._stepLabel(step))}</button>`).join("");
     const draft = this._stepDraft(code, activeStep);
     const stationCounts = stationCountsByModel(this.store.data.devices);
-    const trayOptions = uniqueSorted([
-      ...(this.store.data.trays || []).map((item) => item.tray_model),
-      ...(draft.tray_models || []),
-    ]);
     const deviceModels = uniqueSorted([
       ...(this.store.data.devices || []).map((item) => item.device_model),
       ...(draft.device_models || []).map((item) => item.device_model),
@@ -934,10 +1006,9 @@ export class ProcessesView {
     const deviceEditor = draft.device_models?.length
       ? `<div class="device-model-list">${deviceCards}</div>`
       : renderEmpty("当前工序尚未配置设备型号，请点击“新增设备型号”。", true);
+    const traySetting = this._renderTraySetting(draft, editable);
     const formHtml = editable
-      ? `<div class="resource-model-grid">
-          <div class="field-label"><span>允许载具型号</span>${renderMultiSelectHtml("tray-models", trayOptions, draft.tray_models)}</div>
-        </div>
+      ? `${traySetting}
         <div class="device-model-editor">
           <div class="station-fixture-editor__head">
             <div><strong>设备型号配置</strong><span>设备型号下可分别维护工位治具配置和组件程序绑定；同一设备型号下同一组件只能绑定一个程序计划。</span></div>
@@ -992,7 +1063,6 @@ export class ProcessesView {
   }
 
   _renderReadonlyStepConfig(draft) {
-    const trayText = (draft.tray_models || []).join("、") || "—";
     const cards = (draft.device_models || []).map((model) => {
       const stations = (model.station_fixtures || [])
         .map((fixture) => `工位 ${Number(fixture.station_no) + 1} → ${fixture.fixture_model || "不使用治具"}`)
@@ -1006,8 +1076,8 @@ export class ProcessesView {
         <strong>组件程序：${escapeHtml(bindings)}</strong>
       </div>`;
     }).join("");
-    return `<div class="resource-info-grid">
-      <div class="resource-info-item resource-info-item--wide"><span>允许载具型号</span><strong>${escapeHtml(trayText)}</strong></div>
+    return `${this._renderTraySetting(draft, false)}
+    <div class="resource-info-grid">
       ${cards || renderEmpty("当前工序尚未配置设备型号。", true)}
     </div>`;
   }
@@ -1064,15 +1134,8 @@ export class ProcessesView {
       if (rerender) this._renderDetail();
       else this._syncDetailControls();
     };
-    this.container.querySelectorAll("[data-multi-select] input[type=checkbox]").forEach((input) => {
-      input.addEventListener("change", () => {
-        const holder = input.closest("[data-multi-select]");
-        const name = holder?.dataset.multiSelect;
-        if (name === "tray-models") {
-          draft.tray_models = readMultiSelect(this.container.querySelector("[data-step-config]"), name);
-          markDirty();
-        }
-      });
+    this.container.querySelector("[data-select-tray-models]")?.addEventListener("click", () => {
+      this._openTrayModelModal(code, activeStep, draft);
     });
     this.container.querySelector("[data-add-device-model]")?.addEventListener("click", () => {
       const used = new Set((draft.device_models || []).map((item) => cleanText(item.device_model)));

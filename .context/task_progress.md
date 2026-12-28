@@ -257,3 +257,12 @@
 - `version_description` 在程序页文案统一显示为“备注”，保存按钮同步改为“保存备注”；数据库字段和 PATCH 接口保持不变。
 - 新增 `PATCH /api/ui/program-versions/{version_id}/plans/{plan_id}`：原记录改名并保留 `program_plans.id`，已绑定组件程序引用的计划可改名，删除仍受绑定引用拦截；程序计划弹窗改为纵向列表，每行可修改保存/删除，底部新增；新增 ADR-0034 并同步 ADR-0031/README/数据库约定/CODEBASE_GUIDE/`.context`。
 - 验证：相关专项测试 41 passed；全量 `.\.venv\Scripts\python.exe -m pytest`（默认 6 worker）235 passed；JS `node --check` 通过；Kettu 浏览器实测桌面与 390px 移动端页面无横向溢出、清单弹窗局部横向滚动、计划改名保存成功。
+
+## 2026-12-28 工艺页交互修正
+- 已先将 `kettu/main` 快进同步到 `main`（7ac58c8，含程序上传 7z/manifest 与程序计划改名改造）。
+- 新增工艺表单移除专用四列/备注跨列规则，复用新增工序的 `auto-fit` 表单布局；宽屏下模板、工艺号、工艺名称、备注和新增按钮同一行。
+- 组件可用工艺判断只展示当前工艺草稿中至少出现一条组件程序绑定的组件；包含停用组件、缺工序组件和新增中的草稿，完全无绑定时显示空状态。
+- 允许载具型号移动到工序切换按钮下方，改为紧凑摘要 + `选择载具型号` 弹窗勾选；全部不选仍表示不使用载具。
+- 工位治具与组件程序绑定新增行统一 36px 控件高度，并和删除按钮底部对齐。
+- 更新 README、工艺配置数据库约定、CODEBASE_GUIDE、UI README 和前端断言；Kettu 浏览器实测 1280 宽屏新增工艺同排、可用性表仅显示已配置组件、载具弹窗保存与行底对齐均通过。
+- 全量 `.venv\Scripts\python.exe -m pytest` 使用默认 6 workers：`235 passed`；修改的 JS `node --check` 与 Python `compileall` 通过。

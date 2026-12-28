@@ -597,6 +597,15 @@ def test_process_resources_ui_uses_status_toggles_and_defaults_new_rows_enabled(
     assert "program_plan_id" in processes_js
     assert "component_id" in processes_js
     assert "process_step_configuration" in processes_js
+    assert "configuredComponentIds" in processes_js
+    assert "当前工艺尚未配置组件程序绑定" in processes_js
+    assert "data-select-tray-models" in processes_js
+    assert "data-tray-modal-confirm" in processes_js
+    assert "tray-model-options" in processes_js
+    assert "openModal" in processes_js
+    assert 'renderMultiSelectHtml("tray-models"' not in processes_js
+    assert "允许载具型号" in processes_js
+    assert "绑定载具" not in processes_js
     assert "data-status-toggle" in shared_js
     assert "data-process-select" not in processes_js
     assert "data-program-select" not in programs_js
@@ -632,6 +641,12 @@ def test_process_resources_ui_uses_status_toggles_and_defaults_new_rows_enabled(
     assert ".file-upload-card {" in css
     assert "height: 36px;" in css
     assert ".file-upload-card [hidden] { display: none !important; }" in css
+    assert ".resource-process-form { grid-template-columns" not in css
+    assert ".resource-process-form__remark { grid-column: span 3; }" not in css
+    assert ".step-tray-setting {" in css
+    assert ".tray-model-modal {" in css
+    assert ".tray-model-options {" in css
+    assert "grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));" in css
 
 
 def test_process_resources_ui_configures_station_fixtures_and_device_station_count(client):
@@ -664,6 +679,11 @@ def test_process_resources_ui_configures_station_fixtures_and_device_station_cou
     assert ".device-model-card" in css
     assert ".program-binding-row" in css
     assert ".binding-step-chip" in css
+    assert ".step-tray-setting {" in css
+    assert ".tray-model-options {" in css
+    assert ".device-model-card .station-fixture-row > .btn," in css
+    assert ".device-model-card .program-binding-row > .btn {" in css
+    assert processes_js.index("${traySetting}") < processes_js.index('<div class="device-model-editor">')
 
 
 def test_process_resources_device_list_opens_station_manager_modal(client):

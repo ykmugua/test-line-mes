@@ -5,7 +5,7 @@
 - 文件命名：`NNNN-kebab-case-title.md`
 - 状态：`Accepted`（已接受）、`Superseded`（已被替代）、`Deprecated`（已废弃）
 - 历史编号 `0001` 未保留在当前仓库；为避免破坏既有引用，不重新编号。
-- 新 ADR 从 `0034` 继续递增。
+- 新 ADR 从 `0035` 继续递增。
 
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
@@ -38,9 +38,10 @@
 | [0028](./0028-zero-based-resource-ordinals.md) | 资源位置编号内部与协议采用 0 基，界面文本序号保持 1 基 | 已接受 |
 | [0029](./0029-device-api-uniform-response-envelope.md) | 设备端 API 统一业务响应信封 | 已接受 |
 | [0030](./0030-test-result-integer-encoding.md) | 测试结果字段统一采用 0/1 INTEGER 编码 | 已接受 |
-| [0031](./0031-program-plan-master-and-settings.md) | 程序计划主数据与程序页维护 | 已接受（工艺资源引用部分由 0033 更新） |
+| [0031](./0031-program-plan-master-and-settings.md) | 程序计划主数据与程序页维护 | 已接受（工艺资源引用由 0033 更新，改名由 0034 更新） |
 | [0032](./0032-server-calculated-program-manifest.md) | 服务端计算程序清单与统一 Python 算法 | 已接受 |
 | [0033](./0033-process-step-device-model-component-program-binding.md) | 工艺 → 工序 → 设备型号 → 组件程序绑定 | 已接受 |
+| [0034](./0034-program-plan-inline-rename.md) | 程序计划支持原地改名 | 已接受 |
 
 ## 维护约定
 

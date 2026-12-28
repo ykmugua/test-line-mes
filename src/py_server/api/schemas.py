@@ -45,6 +45,11 @@ class ProgramPlanIn(BaseModel):
     program_plan_name: str = Field(min_length=1)
 
 
+class ProgramPlanPatch(BaseModel):
+    """修改程序计划名称请求。"""
+    program_plan_name: str = Field(min_length=1)
+
+
 class DeviceHeartbeatIn(BaseModel):
     """设备工位心跳上报。"""
     device_id: str = Field(min_length=1)

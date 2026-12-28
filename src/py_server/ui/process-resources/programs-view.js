@@ -554,45 +554,34 @@ export class ProgramsView {
       const id = String(version.id);
       const description = this.versionDrafts.has(id) ? this.versionDrafts.get(id) : String(version.version_description || "");
       const descriptionCell = editable
-        ? `<input class="resource-table-input" type="text" data-version-id="${escapeHtml(id)}" data-version-field="version_description" value="${escapeHtml(description)}" aria-label="版本说明">`
+        ? `<input class="resource-table-input program-remark-input" type="text" data-version-id="${escapeHtml(id)}" data-version-field="version_description" value="${escapeHtml(description)}" aria-label="备注">`
         : escapeHtml(description || "—");
-      const fileCount = version.file_count;
-      const fileCountCell = fileCount === null || fileCount === undefined
-        ? '<span class="resource-muted">—</span>'
-        : escapeHtml(String(fileCount));
-      const hasManifest = fileCount !== null && fileCount !== undefined;
-      const manifestCell = `<div class="program-manifest-cell">
-        <code class="resource-code" title="${escapeHtml(version.manifest_hash || "")}">${escapeHtml(shortHash(version.manifest_hash))}</code>
-        ${hasManifest
-          ? `<button class="btn small" type="button" data-program-manifest-view="${escapeHtml(id)}">查看清单</button>`
-          : '<span class="resource-muted">无清单</span>'}
-      </div>`;
+      const hasManifest = version.file_count !== null && version.file_count !== undefined;
+      const archiveHash = shortHash(version.sha256);
+      const archiveHashCell = `<input class="resource-table-input program-archive-sha-input" type="text" readonly value="${escapeHtml(archiveHash)}" title="${escapeHtml(version.sha256 || "")}" aria-label="压缩包SHA256">`;
+      const manifestCell = `<button class="btn small" type="button" data-program-manifest-view="${escapeHtml(id)}" ${hasManifest ? "" : 'disabled title="该版本没有程序清单"'}>SHA清单</button>`;
       const href = downloadHref(version.download_url);
       const downloadCell = href
         ? `<a class="btn small" href="${escapeHtml(href)}" target="_blank" rel="noreferrer">下载</a>`
         : '<span class="resource-muted">—</span>';
       const planCount = this._plansForVersion(version.id).length;
-      const actionCell = editable
-        ? `<div class="resource-actions resource-version-actions">
-            <button class="btn small" type="button" data-program-plan-manager="${escapeHtml(id)}">程序计划设置（${planCount}）</button>
-            <button class="btn small danger" type="button" data-version-delete="${escapeHtml(id)}">删除</button>
-          </div>`
-        : "";
+      const planCell = `<button class="btn small" type="button" data-program-plan-manager="${escapeHtml(id)}" ${editable ? "" : "disabled"}>程序计划设置（${planCount}）</button>`;
+      const deleteCell = `<button class="btn small danger" type="button" data-version-delete="${escapeHtml(id)}" ${editable ? "" : "disabled"}>删除</button>`;
       return `<tr data-version-row="${escapeHtml(id)}">
         <td><strong>${escapeHtml(version.program_version || "")}</strong></td>
-        <td class="program-file-count">${fileCountCell}</td>
+        <td>${archiveHashCell}</td>
         <td>${manifestCell}</td>
-        <td>${descriptionCell}</td>
-        <td><code class="resource-code" title="${escapeHtml(version.sha256 || "")}">${escapeHtml(shortHash(version.sha256))}</code></td>
         <td class="resource-status-cell">${renderStatusToggle("program_versions", id, version.enabled, editable)}</td>
         <td>${downloadCell}</td>
-        ${editable ? `<td>${actionCell}</td>` : ""}
+        <td>${planCell}</td>
+        <td>${descriptionCell}</td>
+        <td>${deleteCell}</td>
       </tr>`;
     }).join("");
     const table = versions.length
       ? `<div class="table-scroll resource-table-scroll">
           <table class="data-table resource-table program-version-table">
-            <thead><tr><th>版本</th><th>文件数</th><th>manifestHash</th><th>版本说明</th><th>SHA256</th><th>状态</th><th>下载</th>${editable ? "<th>操作</th>" : ""}</tr></thead>
+            <thead><tr><th>版本</th><th>压缩包SHA256</th><th>源文件SHA256</th><th>状态</th><th>下载</th><th>程序计划设置</th><th>备注</th><th>删除</th></tr></thead>
             <tbody>${body}</tbody>
           </table>
         </div>`
@@ -606,7 +595,7 @@ export class ProgramsView {
           </div>
           ${editable ? `<div class="resource-actions">
             <button class="btn small" type="button" data-reset-version-descriptions hidden>取消版本修改</button>
-            <button class="btn primary small" type="button" data-save-version-descriptions disabled>保存版本说明</button>
+            <button class="btn primary small" type="button" data-save-version-descriptions disabled>保存备注</button>
           </div>` : ""}
         </div>
         ${table}
@@ -771,11 +760,11 @@ export class ProgramsView {
       this.versionDrafts.clear();
       this.versionDirty = false;
       await this.app.reload();
-      this.app.notify("版本说明已保存", "success");
+      this.app.notify("备注已保存", "success");
     } catch (error) {
       const message = error.message || String(error);
-      if (errorEl) errorEl.textContent = `保存版本说明失败：${message}`;
-      this.app.notify(`保存版本说明失败：${message}`, "error");
+      if (errorEl) errorEl.textContent = `保存备注失败：${message}`;
+      this.app.notify(`保存备注失败：${message}`, "error");
     }
   }
 
@@ -820,35 +809,39 @@ export class ProgramsView {
 
   _renderProgramPlanModal(modal, version, program) {
     const plans = this._plansForVersion(version.id);
+    const editable = this.app.isEditable();
     const items = plans.length
-      ? plans.map((plan) => `
-          <div class="unit-manager-item program-plan-item" data-program-plan-modal-item="${escapeHtml(String(plan.id))}">
-            <span class="unit-manager-item__name">${escapeHtml(plan.program_plan_name || "")}</span>
-            <button class="btn small danger" type="button" data-program-plan-delete="${escapeHtml(String(plan.id))}">删除</button>
-          </div>`).join("")
+      ? plans.map((plan) => {
+          const planId = escapeHtml(String(plan.id));
+          const planName = escapeHtml(plan.program_plan_name || "");
+          return `
+          <div class="program-plan-item" data-program-plan-modal-item="${planId}">
+            ${editable
+              ? `<input class="resource-table-input program-plan-item__input" type="text" data-program-plan-input="${planId}" value="${planName}" aria-label="程序计划名称" autocomplete="off">`
+              : `<span class="program-plan-item__name">${planName}</span>`}
+            ${editable ? `<button class="btn small primary" type="button" data-program-plan-save="${planId}">保存</button>
+            <button class="btn small danger" type="button" data-program-plan-delete="${planId}">删除</button>` : ""}
+          </div>`;
+        }).join("")
       : '<div class="empty-state compact">当前版本还没有程序计划</div>';
     modal.body.innerHTML = `
-      <div class="unit-manager program-plan-manager">
-        <div class="unit-manager-summary">
-          <div class="unit-manager-device">
-            <strong>${escapeHtml(program.program_code || "")} · ${escapeHtml(version.program_version || "")}</strong>
-            <span>${escapeHtml(program.program_name || "")}</span>
-          </div>
-          <span class="unit-manager-count${plans.length ? "" : " is-empty"}" data-program-plan-modal-count>共 ${plans.length} 个</span>
+      <div class="program-plan-manager">
+        <div class="program-plan-summary">
+          <span>共 <strong data-program-plan-modal-count>${plans.length}</strong> 个程序计划</span>
         </div>
         <div class="program-plan-list">${items}</div>
-        <div class="program-plan-add">
+        ${editable ? `<div class="program-plan-add">
           <input class="program-plan-add__input" type="text" data-program-plan-new-input placeholder="输入程序计划名称" aria-label="程序计划名称" autocomplete="off">
           <button class="btn primary" type="button" data-program-plan-add>新增程序计划</button>
-        </div>
+        </div>` : ""}
         <div class="form-error" data-program-plan-error role="alert"></div>
         <div class="unit-manager-footer">
-          <span class="unit-manager-hint">新增、删除后立即生效</span>
+          <span class="unit-manager-hint">${editable ? "每行修改后保存；被组件程序绑定的计划不能删除" : "只读账号不可编辑"}</span>
           <button class="btn primary" type="button" data-program-plan-modal-done>完成</button>
         </div>
       </div>`;
     this._bindProgramPlanModal(modal, version, program);
-    modal.body.querySelector("[data-program-plan-new-input]")?.focus();
+    if (editable) modal.body.querySelector("[data-program-plan-new-input]")?.focus();
   }
 
   _bindProgramPlanModal(modal, version, program) {
@@ -887,11 +880,55 @@ export class ProgramsView {
       }
     };
 
+    const savePlan = async (button) => {
+      if (!this.app.isEditable()) return;
+      const planId = button.dataset.programPlanSave;
+      const plan = this._plansForVersion(version.id).find((item) => String(item.id) === String(planId));
+      const planInput = button.closest("[data-program-plan-modal-item]")?.querySelector("[data-program-plan-input]");
+      if (!plan || !planInput) return;
+      const name = cleanText(planInput.value);
+      setError("");
+      if (!name) {
+        setError("程序计划名称不能为空");
+        planInput.focus();
+        return;
+      }
+      if (name === String(plan.program_plan_name || "")) return;
+      if (this._plansForVersion(version.id).some(
+        (item) => String(item.id) !== String(planId) && String(item.program_plan_name || "") === name,
+      )) {
+        setError(`程序计划 ${name} 已存在`);
+        planInput.focus();
+        return;
+      }
+      button.disabled = true;
+      try {
+        await this.store.updateProgramPlan(version.id, planId, name);
+        await this.app.reload();
+        this._renderProgramPlanModal(modal, version, program);
+        this.app.notify(`程序计划已改名为 ${name}`, "success");
+      } catch (error) {
+        const message = error.message || String(error);
+        setError(`修改程序计划失败：${message}`);
+        this.app.notify(`修改程序计划失败：${message}`, "error");
+        button.disabled = false;
+      }
+    };
+
     addButton?.addEventListener("click", addPlan);
     input?.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       event.preventDefault();
       addPlan();
+    });
+    modal.body.querySelectorAll("[data-program-plan-save]").forEach((button) => {
+      button.addEventListener("click", () => savePlan(button));
+      const planInput = button.closest("[data-program-plan-modal-item]")?.querySelector("[data-program-plan-input]");
+      planInput?.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        savePlan(button);
+      });
     });
     modal.body.querySelector("[data-program-plan-modal-done]")?.addEventListener("click", () => modal.close());
     modal.body.querySelectorAll("[data-program-plan-delete]").forEach((button) => {

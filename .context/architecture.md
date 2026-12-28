@@ -42,7 +42,7 @@ api/routers ──▶ services ──▶ application ──▶ domain
 - `test_records` 当前程序字段为 `program_version_id`、`program_name`、`program_version`；尚未引入 `program_id`、`program_code`、`program_plan_id`、`program_plan_name`。V1.4 上传协议仍使用 `programname` / `programversion`。
 - 工艺资源当前采用四层结构：`processes -> process_routes(remark) -> process_step_device_models -> process_step_station_fixtures / process_step_program_bindings`，每道工序另用 `process_step_tray_models` 保存允许载具型号。`processes.component_no` 和 `process_step_resources` 仅兼容保留，已废弃，不参与当前业务读写或可用性判断。
 - 组件可用某启用工艺的条件是：组件/工艺启用、工艺有路线，且每个有效工序下至少有一条有效的组件程序绑定。工作台工艺列表、手动入站与设备进站使用该反推结果；报告上传沿用在制工艺/当前工序并校验路线和当前工位治具配置。
-- 程序主数据按 `programs -> program_versions -> program_plans` 组织。版本上传只接受 `.7z`，服务端计算并保存 `manifest_hash` / `manifest_json`，设备 `GET /api/program` 返回 `manifest`（旧版本为 `null`）；`/api/ui/master` 只返回 `file_count`，完整清单走独立接口。
+- 程序主数据按 `programs -> program_versions -> program_plans` 组织。版本上传只接受 `.7z`，服务端计算并保存 `manifest_hash` / `manifest_json`，设备 `GET /api/program` 返回 `manifest`（旧版本为 `null`）；`/api/ui/master` 只返回 `file_count`，完整清单走独立接口。程序计划可原地改名并保留代理键，已绑定引用实时显示新名称；详见 [ADR-0034](../docs/adr/0034-program-plan-inline-rename.md)。
 - 当前代码已移除设备-产品程序绑定表；`POST /api/program/status` 与联锁中的程序可信兼容判定固定返回可信，不写绑定日志。工件仍因测试 FAIL 锁定，人工解锁需原因并写入锁定日志；前道 PASS 和产品匹配规则继续生效。
 - `devices.station_count` 声明工位数，工序设备型号下按 0 基 `station_no` 配置治具型号；`dashboard_devices` 按“工艺 + 设备 + 工位”保存显示/顺序，并以代理键关联、保存 code 快照。看板当前 active 由启用的设备实例和四层关系即时匹配：停用设备退出实时卡片序列，工位禁用仍保留卡片并显示“禁用”，`visible` 只控制显示/隐藏。
 - 工位状态（在线/离线/禁用）由心跳、启停和离线阈值计算；条码槽位状态（空闲/测试中/通过/失败/取消）由按治具测试单元的 `test-start` / `test-end` 控制。设备/工位/治具/测试单元禁用与使用次数上限只在 `/api/workpiece/check-in` 拦截；报告上传不修改看板状态，成功新报告按 `fixture_id + fixture_unit_no` 累计一次使用次数。

@@ -794,6 +794,68 @@ def add_program_plan(conn: Conn, version_id: int, program_plan_name: str) -> dic
     }
 
 
+def update_program_plan(
+    conn: Conn,
+    version_id: int,
+    plan_id: int,
+    program_plan_name: str,
+) -> dict | None:
+    """原地修改程序计划名称；保留主键，已引用计划也可改名。"""
+    name = str(program_plan_name or "").strip()
+    if not name:
+        raise ValueError("程序计划名称不能为空")
+    version = conn.execute(
+        select(
+            eg.program_versions.c.id,
+            eg.program_versions.c.program_version,
+            eg.programs.c.program_code,
+            eg.programs.c.program_name,
+        )
+        .select_from(eg.program_versions)
+        .join(eg.programs, eg.programs.c.id == eg.program_versions.c.program_id)
+        .where(
+            eg.program_versions.c.id == int(version_id),
+            eg.program_versions.c.deleted == 0,
+            eg.programs.c.deleted == 0,
+        )
+    ).fetchone()
+    if version is None:
+        return None
+    row = conn.execute(
+        select(eg.program_plans).where(
+            eg.program_plans.c.id == int(plan_id),
+            eg.program_plans.c.program_version_id == int(version_id),
+            eg.program_plans.c.deleted == 0,
+        )
+    ).fetchone()
+    if row is None:
+        return None
+    collision = conn.execute(
+        select(eg.program_plans.c.id).where(
+            eg.program_plans.c.program_version_id == int(version_id),
+            eg.program_plans.c.program_plan_name == name,
+            eg.program_plans.c.id != int(plan_id),
+        )
+    ).fetchone()
+    if collision is not None:
+        raise ValueError(f"程序计划 {name} 已存在")
+    if name != str(row["program_plan_name"] or ""):
+        conn.execute(
+            eg.program_plans.update()
+            .where(eg.program_plans.c.id == int(plan_id))
+            .values(program_plan_name=name)
+        )
+    return {
+        "id": int(plan_id),
+        "program_version_id": int(version_id),
+        "program_code": str(version["program_code"] or ""),
+        "program_version": str(version["program_version"] or ""),
+        "program_name": str(version["program_name"] or ""),
+        "program_plan_name": name,
+        "deleted": 0,
+    }
+
+
 def delete_program_plan(conn: Conn, version_id: int, plan_id: int) -> dict | None:
     """软删除程序计划；被有效组件程序绑定引用时拒绝，不存在返回 None。"""
     row = conn.execute(

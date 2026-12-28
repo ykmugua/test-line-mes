@@ -89,6 +89,13 @@ export const store = {
     );
   },
 
+  async updateProgramPlan(versionId, planId, programPlanName) {
+    return api.patch(
+      `/api/ui/program-versions/${encodeURIComponent(versionId)}/plans/${encodeURIComponent(planId)}`,
+      { program_plan_name: programPlanName },
+    );
+  },
+
   async deleteProgramPlan(versionId, planId) {
     return api.delete(
       `/api/ui/program-versions/${encodeURIComponent(versionId)}/plans/${encodeURIComponent(planId)}`,

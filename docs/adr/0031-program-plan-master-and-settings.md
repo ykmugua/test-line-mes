@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted（工艺资源与程序计划引用部分已由 [ADR-0033](./0033-process-step-device-model-component-program-binding.md) 更新，本文件保留历史决策背景）
+Accepted（工艺资源与程序计划引用部分已由 [ADR-0033](./0033-process-step-device-model-component-program-binding.md) 更新，程序计划改名由 [ADR-0034](./0034-program-plan-inline-rename.md) 更新，本文件保留历史决策背景）
 
 ## 背景
 

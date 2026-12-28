@@ -12,7 +12,7 @@
 
 - `GET /api/program` 当前按未删除且启用的 `programs` / `program_versions` 查询，按版本主键倒序取第一条；`device_id` 必填但仅用于回显，`product` 可选并按 `programs.program_name` 精确过滤，不再按设备-产品程序绑定筛选。
 - `GET /api/program` 的 `data` 返回 `manifest`（`{fileCount, manifestHash, files}` 或旧版本 `null`）、`manifest_hash`、压缩包 `sha256`、`download_url`；无匹配时返回空字符串字段和 `manifest=null`，仍是业务成功。
-- `POST /api/ui/program-versions` 只接受 `.7z`，字段为 `program_code`、`program_version`、`version_description`、`enabled`、`file`；服务端解压校验并计算 `manifest_hash`、`manifest_json`，不接收客户端 `manifest_hash`。
+- `POST /api/ui/program-versions` 只接受 `.7z`，字段为 `program_code`、`program_version`、`version_description`（页面“备注”）、`enabled`、`file`；服务端解压校验并计算 `manifest_hash`、`manifest_json`，不接收客户端 `manifest_hash`。
 - `GET /api/ui/program-versions/{version_id}/manifest` 返回完整清单；版本不存在或旧版本没有 `manifest_json` 返回 404。`GET /api/ui/master` 的 `program_versions` 只返回 `file_count`，不带完整清单。
 - `POST /api/program/status` 是兼容入口：当前没有设备-产品程序绑定表，评估固定返回 `trusted=true`、`can_produce=true`、`reason=""`；不比较上报版本/指纹/自检结果，也不写绑定状态日志。响应中的 `binding_version`、`binding_manifest_hash` 为 `null`。
 
@@ -39,7 +39,8 @@
 ## 5. 程序计划与变更边界
 
 - `GET /api/ui/master` 的 `program_plans` 只返回所属程序/版本未删除的计划；计划同版本名称唯一（区分大小写），删除为软删除，同名再次添加恢复原行。
-- 计划仍被有效组件程序绑定时禁止删除；包含被引用计划的程序版本也禁止删除，返回的错误包含引用位置。
+- `PATCH /api/ui/program-versions/{version_id}/plans/{plan_id}` 请求体 `{program_plan_name}`：原地修改计划名并保留 `id`；空名或名称冲突返回 400，目标名被同版本任意记录占用（含软删除占位）均拒绝。
+- 计划仍被有效组件程序绑定时禁止删除；引用使用 `program_plan_id`，改名后联表展示即时更新；包含被引用计划的程序版本也禁止删除，返回的错误包含引用位置。
 - `test_records` 当前未落库六程序字段改造；CSV 模板也不得提前引用这些字段。
 
 ## 6. 已废弃或历史方案（不得作为当前行为）

@@ -560,3 +560,26 @@ def test_process_and_component_code_rename_preserves_bindings(client, process_re
     assert all(row["component_code"] == "C1X" for row in bindings)
     assert [item["process_code"] for item in client.get("/api/ui/workbench/processes", params={"product": "C1X"}).json()] == ["P1X"]
     assert client.get("/api/ui/workbench/processes", params={"product": "C1"}).status_code == 404
+
+def test_program_plan_rename_preserves_binding_and_referenced_delete_is_blocked(
+    client, process_resource_data
+):
+    version_id = process_resource_data["version_id"]
+    plan_id = process_resource_data["plan_a"]
+    renamed = client.patch(
+        f"/api/ui/program-versions/{version_id}/plans/{plan_id}",
+        json={"program_plan_name": "PLAN-A2"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["program_plan_name"] == "PLAN-A2"
+
+    master = client.get("/api/ui/master").json()
+    binding = next(
+        row for row in master["process_step_program_bindings"]
+        if int(row["program_plan_id"]) == int(plan_id)
+    )
+    assert binding["program_plan_name"] == "PLAN-A2"
+
+    blocked = client.delete(f"/api/ui/program-versions/{version_id}/plans/{plan_id}")
+    assert blocked.status_code == 400
+    assert "不能删除" in blocked.json()["detail"]

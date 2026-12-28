@@ -251,3 +251,9 @@
 - 以当前 `engine.py`、统一库与现有运行时为准，审计并修正项目入口、数据库约定、设备协议、代码指南、术语表和 `.context` 记录；明确 `processes.component_no` 与 `process_step_resources` 为兼容废弃结构，补齐四层工艺、程序计划、程序清单、工作台可用工艺反推及看板启停/显示边界。
 - 两个报告 CSV 模板改为同一口径：补齐 `station_no`，将无效 `<unit_no>` 改为 `<fixture_unit_no>`，保留 `program_name` / `program_version`，不引入尚未落库的程序六字段；转换协议示例、可用字段与模板保持一致。
 - 验证：两个模板字节一致且占位符全部映射到当前字段，`report_csv_export.render_csv` 成功展开明细；相关测试 24 passed；全量默认 6 worker 测试 233 passed。
+## 2026-12-28 程序版本历史列表与程序计划列表收口
+- 程序版本历史列调整为“版本 / 压缩包SHA256 / 源文件SHA256 / 状态 / 下载 / 程序计划设置 / 备注 / 删除”，移除文件数列；表格表头和所有单元格水平、垂直居中。
+- 压缩包 SHA256 改为限定宽度只读文本框，显示 16 位前缀 + `…` 并在 `title` 保留完整值；源文件 SHA256 只显示“SHA清单”按钮，清单弹窗展示完整 `manifestHash` 与逐文件路径/完整 SHA256，SHA256 不换行，窄屏在弹窗内部横向滚动，页面不横向溢出。
+- `version_description` 在程序页文案统一显示为“备注”，保存按钮同步改为“保存备注”；数据库字段和 PATCH 接口保持不变。
+- 新增 `PATCH /api/ui/program-versions/{version_id}/plans/{plan_id}`：原记录改名并保留 `program_plans.id`，已绑定组件程序引用的计划可改名，删除仍受绑定引用拦截；程序计划弹窗改为纵向列表，每行可修改保存/删除，底部新增；新增 ADR-0034 并同步 ADR-0031/README/数据库约定/CODEBASE_GUIDE/`.context`。
+- 验证：相关专项测试 41 passed；全量 `.\.venv\Scripts\python.exe -m pytest`（默认 6 worker）235 passed；JS `node --check` 通过；Kettu 浏览器实测桌面与 390px 移动端页面无横向溢出、清单弹窗局部横向滚动、计划改名保存成功。

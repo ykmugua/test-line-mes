@@ -763,19 +763,25 @@ def test_process_resources_program_versions_maintain_program_plans_via_modal(cli
 
     assert '"program_plans"' in store_js
     assert "addProgramPlan" in store_js
+    assert "updateProgramPlan" in store_js
     assert "deleteProgramPlan" in store_js
     assert "/api/ui/program-versions/${encodeURIComponent(versionId)}/plans" in store_js
+    assert "/api/ui/program-versions/${encodeURIComponent(versionId)}/plans/${encodeURIComponent(planId)}" in store_js
     assert "程序计划设置（${planCount}）" in programs_js
     assert "程序计划设置 · " in programs_js
     assert "data-program-plan-manager" in programs_js
+    assert "data-program-plan-input" in programs_js
+    assert "data-program-plan-save" in programs_js
     assert "data-program-plan-new-input" in programs_js
     assert "data-program-plan-add" in programs_js
     assert "data-program-plan-delete" in programs_js
     assert "data-program-plan-modal-done" in programs_js
     assert "新增程序计划" in programs_js
+    assert "程序计划已改名为" in programs_js
     assert "data-program-plan-error" in programs_js
     assert ".program-plan-modal" in css
     assert ".program-plan-list" in css
+    assert ".program-plan-item__input" in css
     assert ".program-plan-add" in css
 def test_process_resources_program_page_uses_7z_and_manifest_modal(client):
     programs_js = client.get("/ui/process-resources/programs-view.js").text
@@ -793,10 +799,16 @@ def test_process_resources_program_page_uses_7z_and_manifest_modal(client):
     assert 'formData.append("program_version", version)' in programs_js
     assert 'formData.append("file", file)' in programs_js
 
-    assert "<th>文件数</th>" in programs_js
+    assert "<th>文件数</th>" not in programs_js
+    assert "<th>版本</th><th>压缩包SHA256</th><th>源文件SHA256</th><th>状态</th><th>下载</th><th>程序计划设置</th><th>备注</th><th>删除</th>" in programs_js
     assert "version.file_count" in programs_js
-    assert "查看清单" in programs_js
+    assert "查看清单" not in programs_js
+    assert "SHA清单" in programs_js
     assert "data-program-manifest-view" in programs_js
+    assert "program-archive-sha-input" in programs_js
+    assert "shortHash(version.sha256)" in programs_js
+    assert "aria-label=\"备注\"" in programs_js
+    assert "保存备注" in programs_js
     assert "data-program-manifest-count" in programs_js
     assert "data-program-manifest-done" in programs_js
     assert "program-manifest-modal" in programs_js
@@ -807,13 +819,16 @@ def test_process_resources_program_page_uses_7z_and_manifest_modal(client):
     assert "getProgramManifest" in store_js
     assert "/api/ui/program-versions/${encodeURIComponent(versionId)}/manifest" in store_js
 
-    assert ".program-file-count" in css
+    assert ".program-file-count" not in css
+    assert ".program-archive-sha-input" in css
     assert ".program-manifest-cell" in css
     assert ".program-manifest-modal" in css
     assert ".program-manifest-summary" in css
     assert ".program-manifest-list" in css
     assert ".program-manifest-row" in css
     assert ".program-manifest-sha" in css
-    assert "overflow-wrap: anywhere" in css
-    assert "word-break: break-all" in css
-    assert ".program-manifest-row--head { display: none; }" in css
+    assert "white-space: nowrap;" in css
+    assert "overflow-wrap: normal;" in css
+    assert "word-break: break-all" not in css
+    assert ".program-version-table th," in css
+    assert ".program-version-table td { text-align: center; vertical-align: middle; }" in css

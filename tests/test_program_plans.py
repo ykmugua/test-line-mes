@@ -158,3 +158,49 @@ def test_init_db_recreates_missing_program_plans_table(client):
             text("SELECT name FROM sqlite_master WHERE type='table' AND name='program_plans'")
         ).fetchone()
     assert row is not None
+def test_program_plan_rename_in_place_and_validate_uniqueness(client):
+    version = _publish_program_version(client, version="v1.2.0")
+    version_id = int(version["id"])
+    first = client.post(
+        f"/api/ui/program-versions/{version_id}/plans",
+        json={"program_plan_name": "PLAN-A"},
+    )
+    assert first.status_code == 200, first.text
+    plan_id = int(first.json()["id"])
+    second = client.post(
+        f"/api/ui/program-versions/{version_id}/plans",
+        json={"program_plan_name": "PLAN-B"},
+    )
+    assert second.status_code == 200, second.text
+
+    renamed = client.patch(
+        f"/api/ui/program-versions/{version_id}/plans/{plan_id}",
+        json={"program_plan_name": "  PLAN-A2  "},
+    )
+    assert renamed.status_code == 200, renamed.text
+    body = renamed.json()
+    assert int(body["id"]) == plan_id
+    assert body["program_plan_name"] == "PLAN-A2"
+    assert body["program_code"] == "PROG-1"
+    assert body["program_version"] == "v1.2.0"
+
+    plans = client.get("/api/ui/master").json()["program_plans"]
+    assert [row["program_plan_name"] for row in plans] == ["PLAN-A2", "PLAN-B"]
+
+    duplicate = client.patch(
+        f"/api/ui/program-versions/{version_id}/plans/{plan_id}",
+        json={"program_plan_name": "PLAN-B"},
+    )
+    assert duplicate.status_code == 400
+    assert "已存在" in duplicate.json()["detail"]
+
+    blank = client.patch(
+        f"/api/ui/program-versions/{version_id}/plans/{plan_id}",
+        json={"program_plan_name": "   "},
+    )
+    assert blank.status_code == 400
+    missing = client.patch(
+        f"/api/ui/program-versions/{version_id}/plans/999999",
+        json={"program_plan_name": "PLAN-X"},
+    )
+    assert missing.status_code == 404

@@ -443,3 +443,8 @@ CSV 时间识别必须只接受含 YYYY-MM-DD/YYYY/MM/DD 结构或含冒号的�
 - 7z 路径校验先于 `extractall(enable_symlink=False)`：`py7zr.SevenZipFile.list()` 返回的危险路径、符号链接、特殊成员要在解压前拒绝，不能把 py7zr 自带的路径清洗当作唯一安全边界；同时对解压后的真实目录复查链接、路径越界和大小限制，临时目录用上下文管理器确保异常也清理。
 - `program_versions.manifest_json` 只供独立清单接口与设备 `/api/program` 使用；`master_data_repo.list_program_versions()` 用 SQLite `json_extract(..., '$.fileCount')` 只取 `file_count`，不能把整个 `manifest_json` 带进 `/api/ui/master`。
 - 程序压缩包覆盖保存先用同目录临时文件和备份文件，数据库 upsert 失败时恢复旧文件并删除新文件；同版本重复上传保持原 `program_versions.id` 不变，成功后清理 `.tmp`/`.bak` 残留。
+
+## 52. 2026-12-28 程序版本迁移外键踩坑
+- SQLite 在事务中执行 `PRAGMA foreign_keys=OFF` 不会生效；若此时直接 `ALTER TABLE program_versions RENAME`，SQLite 会把 `test_records`、`program_plans` 的外键引用改写成临时表名 `program_versions_old_order`，随后删除临时表就留下悬空外键，启动时 `PRAGMA foreign_key_check` 失败。
+- 重建父表必须使用 `_sqlite_rebuild_session()`：在 `BEGIN` 前关闭外键并开启 `legacy_alter_table`，提交前执行外键校验；`ensure_program_fields()` 的列重排已改为该路径。
+- 旧库可能已带有 `program_versions_old_order` 悬空引用，`repair_dangling_program_version_refs()` 会在 `db.init_db()` 中检测并重建受影响的已知表，保留数据并恢复为 `program_versions` 外键。

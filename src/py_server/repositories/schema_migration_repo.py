@@ -210,89 +210,141 @@ def ensure_process_resource_schema(*, conn: Conn | None = None) -> bool:
         return _run(own)
 
 
-def ensure_program_fields(*, conn: Conn | None = None) -> bool:
-    """把程序主表业务编号改为 program_code，并补齐版本表 manifest_hash/manifest_json/列顺序。"""
-    def _run(active: Conn) -> bool:
-        exists = active.execute(
-            text("SELECT name FROM sqlite_master WHERE type='table' AND name='program_versions'")
-        ).fetchone()
-        if exists is None:
-            return False
-        rows = active.execute(text("PRAGMA table_info(program_versions)")).fetchall()
-        cols = [str(row[1]) for row in rows]
-        db_cols = list(cols)
-        program_rows = active.execute(text("PRAGMA table_info(programs)")).fetchall()
-        program_cols = [str(row[1]) for row in program_rows]
-        if "program_id" in program_cols and "program_code" not in program_cols:
-            active.execute(text("ALTER TABLE programs RENAME COLUMN program_id TO program_code"))
-        active.execute(text("PRAGMA foreign_keys=OFF"))
-        try:
-            active.execute(text(
-                "UPDATE program_versions SET program_id = (SELECT programs.id FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT)) "
-                "WHERE EXISTS (SELECT 1 FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT))"
-            ))
-        finally:
-            active.execute(text("PRAGMA foreign_keys=ON"))
-        added = False
-        if "manifest_hash" not in cols:
-            active.execute(text("ALTER TABLE program_versions ADD COLUMN manifest_hash TEXT"))
-            cols.append("manifest_hash")
-            added = True
-        if "manifest_json" not in cols:
-            active.execute(text("ALTER TABLE program_versions ADD COLUMN manifest_json TEXT"))
-            cols.append("manifest_json")
-            added = True
-        if "program_code" in cols:
-            cols.remove("program_code")
-        desired = [
-            "id", "program_id", "program_version", "manifest_hash", "manifest_json",
-            "version_description", "download_url", "sha256", "enabled",
-            "created_at", "deleted",
-        ]
-        types = {str(row[1]): str(row[2]).upper() for row in rows}
-        if db_cols == desired and types.get("program_id") == "INTEGER":
-            return added
-        values_changed = active.execute(text("SELECT 1 FROM program_versions WHERE CAST(program_id AS TEXT) != CAST((SELECT programs.id FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT)) AS TEXT) LIMIT 1")).fetchone()
-        if values_changed is not None:
-            active.execute(text("UPDATE program_versions SET program_id = (SELECT programs.id FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT))"))
-        ordered = list(desired)
-        active.execute(text("PRAGMA foreign_keys=OFF"))
-        try:
-            active.execute(text("ALTER TABLE program_versions RENAME TO program_versions_old_order"))
-            col_sql = []
-            for col in ordered:
-                if col == "program_id":
-                    col_sql.append("program_id INTEGER NOT NULL")
-                elif col == "id":
-                    col_sql.append("id INTEGER PRIMARY KEY AUTOINCREMENT")
-                elif col == "program_version":
-                    col_sql.append("program_version TEXT NOT NULL")
-                elif col == "enabled":
-                    col_sql.append("enabled INTEGER NOT NULL DEFAULT 1")
-                elif col == "created_at":
-                    col_sql.append("created_at TEXT NOT NULL DEFAULT ''")
-                elif col == "deleted":
-                    col_sql.append("deleted INTEGER NOT NULL DEFAULT 0")
-                else:
-                    col_sql.append(f"{col} TEXT")
-            col_sql.append("UNIQUE(program_id, program_version)")
-            col_sql.append("FOREIGN KEY(program_id) REFERENCES programs(id)")
-            active.execute(text(f"CREATE TABLE program_versions ({', '.join(col_sql)})"))
-            active.execute(text(
-                f"INSERT INTO program_versions ({', '.join(ordered)}) "
-                f"SELECT {', '.join(ordered)} FROM program_versions_old_order"
-            ))
-            active.execute(text("DROP TABLE program_versions_old_order"))
-        except Exception:
-            raise
-        finally:
-            active.execute(text("PRAGMA foreign_keys=ON"))
-        return True
+def _prepare_program_fields(active) -> tuple[bool, bool]:
+    """补齐程序表字段并转换为内部 program_id，返回 (是否新增列, 是否需要重排)。"""
+    exists = _execute_sql(
+        active,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='program_versions'",
+    ).fetchone()
+    if exists is None:
+        return False, False
+    rows = _execute_sql(active, "PRAGMA table_info(program_versions)").fetchall()
+    cols = [str(row[1]) for row in rows]
+    db_cols = list(cols)
+    program_rows = _execute_sql(active, "PRAGMA table_info(programs)").fetchall()
+    program_cols = [str(row[1]) for row in program_rows]
+    if "program_id" in program_cols and "program_code" not in program_cols:
+        _execute_sql(active, "ALTER TABLE programs RENAME COLUMN program_id TO program_code")
+    _execute_sql(
+        active,
+        "UPDATE program_versions SET program_id = "
+        "(SELECT programs.id FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT)) "
+        "WHERE EXISTS (SELECT 1 FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT))",
+    )
+    added = False
+    if "manifest_hash" not in cols:
+        _execute_sql(active, "ALTER TABLE program_versions ADD COLUMN manifest_hash TEXT")
+        cols.append("manifest_hash")
+        added = True
+    if "manifest_json" not in cols:
+        _execute_sql(active, "ALTER TABLE program_versions ADD COLUMN manifest_json TEXT")
+        cols.append("manifest_json")
+        added = True
+    if "program_code" in cols:
+        cols.remove("program_code")
+    desired = [
+        "id", "program_id", "program_version", "manifest_hash", "manifest_json",
+        "version_description", "download_url", "sha256", "enabled", "created_at", "deleted",
+    ]
+    types = {str(row[1]): str(row[2]).upper() for row in rows}
+    if db_cols == desired and types.get("program_id") == "INTEGER":
+        return added, False
+    values_changed = _execute_sql(
+        active,
+        "SELECT 1 FROM program_versions WHERE CAST(program_id AS TEXT) != "
+        "CAST((SELECT programs.id FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT)) AS TEXT) LIMIT 1",
+    ).fetchone()
+    if values_changed is not None:
+        _execute_sql(
+            active,
+            "UPDATE program_versions SET program_id = "
+            "(SELECT programs.id FROM programs WHERE programs.program_code = CAST(program_versions.program_id AS TEXT))",
+        )
+    return added, True
+
+
+def _reorder_program_versions(active) -> bool:
+    """按当前模型重排 program_versions；必须在重建会话（FK 关闭、legacy_alter_table 开启）中调用。"""
+    if not _table_exists(active, "program_versions"):
+        return False
+    ordered = [
+        "id", "program_id", "program_version", "manifest_hash", "manifest_json",
+        "version_description", "download_url", "sha256", "enabled", "created_at", "deleted",
+    ]
+    old_name = "program_versions__migration_old"
+    if _table_exists(active, old_name):
+        _execute_sql(active, f"DROP TABLE {old_name}")
+    _execute_sql(active, f"ALTER TABLE program_versions RENAME TO {old_name}")
+    col_sql = []
+    for col in ordered:
+        if col == "program_id":
+            col_sql.append("program_id INTEGER NOT NULL")
+        elif col == "id":
+            col_sql.append("id INTEGER PRIMARY KEY AUTOINCREMENT")
+        elif col == "program_version":
+            col_sql.append("program_version TEXT NOT NULL")
+        elif col == "enabled":
+            col_sql.append("enabled INTEGER NOT NULL DEFAULT 1")
+        elif col == "created_at":
+            col_sql.append("created_at TEXT NOT NULL DEFAULT ''")
+        elif col == "deleted":
+            col_sql.append("deleted INTEGER NOT NULL DEFAULT 0")
+        else:
+            col_sql.append(f"{col} TEXT")
+    col_sql.append("UNIQUE(program_id, program_version)")
+    col_sql.append("FOREIGN KEY(program_id) REFERENCES programs(id)")
+    _execute_sql(active, f"CREATE TABLE program_versions ({', '.join(col_sql)})")
+    _execute_sql(
+        active,
+        f"INSERT INTO program_versions ({', '.join(ordered)}) "
+        f"SELECT {', '.join(ordered)} FROM {old_name}",
+    )
+    _execute_sql(active, f"DROP TABLE {old_name}")
+    return True
+
+
+def repair_dangling_program_version_refs(*, conn: Conn | None = None) -> int:
+    """修复旧迁移遗留的 program_versions_old_order 外键引用。"""
+    def _references(active) -> list[str]:
+        rows = _execute_sql(
+            active,
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND sql LIKE '%program_versions_old_order%' ORDER BY name",
+        ).fetchall()
+        return [str(row[0]) for row in rows]
+
+    def _run(active) -> int:
+        changed = 0
+        for name in _references(active):
+            table = eg.metadata.tables.get(name)
+            if table is None:
+                raise RuntimeError(f"无法修复未知表的程序版本外键引用：{name}")
+            changed += int(_rebuild_table_in_order(active, table, force=True))
+        return changed
 
     if conn is not None:
         return _run(conn)
+    with with_read_conn() as own:
+        if not _references(own):
+            return 0
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
+
+def ensure_program_fields(*, conn: Conn | None = None) -> bool:
+    """把程序主表业务编号改为 program_code，并补齐版本表 manifest_hash/manifest_json/列顺序。"""
+    if conn is not None:
+        added, needs_reorder = _prepare_program_fields(conn)
+        reordered = _reorder_program_versions(conn) if needs_reorder else False
+        return added or reordered
     with with_conn() as own:
-        return _run(own)
+        added, needs_reorder = _prepare_program_fields(own)
+    reordered = False
+    if needs_reorder:
+        with _sqlite_rebuild_session() as active:
+            reordered = _reorder_program_versions(active)
+    return added or reordered
+
 
 def _table_needs_rebuild(active, table) -> bool:
     exists = _table_exists(active, str(table.name))

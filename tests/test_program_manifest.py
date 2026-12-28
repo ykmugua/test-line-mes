@@ -397,6 +397,113 @@ def test_program_version_migration_adds_manifest_json_without_backfill():
     assert columns == [column.name for column in eg.program_versions.columns]
     assert row[0] == "OLDHASH"
     assert row[1] is None
+def test_program_version_migration_preserves_child_foreign_keys(tmp_path, monkeypatch):
+    """重建 program_versions 列顺序时不能把子表外键改写成旧临时表名。"""
+    import sqlite3
+
+    from py_server import db
+
+    db_path = tmp_path / "legacy.db"
+    monkeypatch.setenv("MES_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MES_DB_PATH", str(db_path))
+    db.reset_for_tests()
+    con = sqlite3.connect(db_path)
+    con.executescript("""
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE programs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            program_code TEXT NOT NULL UNIQUE,
+            program_name TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            remark TEXT NOT NULL DEFAULT '',
+            deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE program_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            program_id INTEGER NOT NULL,
+            program_version TEXT NOT NULL,
+            manifest_hash TEXT,
+            version_description TEXT,
+            download_url TEXT,
+            sha256 TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT '',
+            deleted INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(program_id, program_version),
+            FOREIGN KEY(program_id) REFERENCES programs(id)
+        );
+        CREATE TABLE program_plans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            program_version_id INTEGER NOT NULL,
+            program_plan_name TEXT NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(program_version_id, program_plan_name),
+            FOREIGN KEY(program_version_id) REFERENCES program_versions(id) ON DELETE RESTRICT
+        );
+        INSERT INTO programs (program_code, program_name) VALUES ('P1', 'P1');
+        INSERT INTO program_versions (program_id, program_version, manifest_hash) VALUES (1, 'v1', 'OLDHASH');
+        INSERT INTO program_plans (program_version_id, program_plan_name) VALUES (1, 'PLAN-A');
+    """)
+    con.commit()
+    con.close()
+    db.reset_for_tests()
+    try:
+        changed = schema_migration_repo.ensure_program_fields()
+        con = sqlite3.connect(db_path)
+        fk_rows = con.execute("PRAGMA foreign_key_list(program_plans)").fetchall()
+        columns = [row[1] for row in con.execute("PRAGMA table_info(program_versions)").fetchall()]
+        assert changed is True
+        assert "manifest_json" in columns
+        assert any(row[2] == "program_versions" for row in fk_rows)
+        assert not any(row[2] == "program_versions_old_order" for row in fk_rows)
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+        con.close()
+    finally:
+        db.reset_for_tests()
+
+
+def test_repair_dangling_program_version_foreign_keys(tmp_path, monkeypatch):
+    """修复历史迁移遗留的 program_versions_old_order 引用并保留数据。"""
+    import sqlite3
+
+    from py_server import db
+
+    db_path = tmp_path / "broken.db"
+    monkeypatch.setenv("MES_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MES_DB_PATH", str(db_path))
+    db.reset_for_tests()
+    con = sqlite3.connect(db_path)
+    con.executescript("""
+        PRAGMA foreign_keys=OFF;
+        CREATE TABLE program_versions (id INTEGER PRIMARY KEY AUTOINCREMENT);
+        INSERT INTO program_versions (id) VALUES (1);
+        CREATE TABLE program_plans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            program_version_id INTEGER NOT NULL,
+            program_plan_name TEXT NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(program_version_id, program_plan_name),
+            FOREIGN KEY(program_version_id) REFERENCES program_versions_old_order(id) ON DELETE RESTRICT
+        );
+        INSERT INTO program_plans (program_version_id, program_plan_name) VALUES (1, 'PLAN-A');
+    """)
+    con.commit()
+    con.close()
+    db.reset_for_tests()
+    try:
+        repaired = schema_migration_repo.repair_dangling_program_version_refs()
+        con = sqlite3.connect(db_path)
+        fk_rows = con.execute("PRAGMA foreign_key_list(program_plans)").fetchall()
+        names = [row[0] for row in con.execute("SELECT program_plan_name FROM program_plans").fetchall()]
+        assert repaired == 1
+        assert names == ["PLAN-A"]
+        assert any(row[2] == "program_versions" for row in fk_rows)
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+        con.close()
+    finally:
+        db.reset_for_tests()
+
+
 def test_upload_failure_restores_program_file_and_leaves_no_version(monkeypatch, isolated):
     """数据库写入失败时：新版本不落文件，覆盖旧版本时恢复旧文件并清理临时文件。"""
     from py_server import services

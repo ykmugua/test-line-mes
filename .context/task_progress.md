@@ -241,3 +241,8 @@
 - 合并程序版本 `.7z` 上传/服务端 manifest 与工艺资源四层重构两个子任务，解决 README、ADR 索引、数据库约定、`.context`、`master_data_repo.py` 与样式表冲突。
 - 将工艺资源回归测试中的程序版本发布改为 `.7z` 上传并移除旧 `manifest_hash` 字段；同步主工作区 `.venv` 的 `py7zr` 依赖。
 - 合并后全量 `.venv\Scripts\python.exe -m pytest`（默认 6 worker）通过：`231 passed`；修改的 JS 文件 `node --check` 全部通过。
+
+## 2026-12-28 启动失败修复：程序版本迁移外键
+- 修复 `ensure_program_fields()` 在事务内重命名 `program_versions` 导致 `test_records`/`program_plans` 外键指向 `program_versions_old_order` 的问题；改为在关闭外键且开启 `legacy_alter_table` 的 SQLite 重建会话中执行。
+- 新增 `repair_dangling_program_version_refs()` 并在 `db.init_db()` 中调用，自动修复已损坏的旧库；新增迁移与修复回归测试。
+- 已对当前 `data/mes.db` 执行迁移，`PRAGMA foreign_key_check` 为空；`scripts/start.ps1` 启动成功，API/UI 均 ready；全量 pytest `233 passed`。

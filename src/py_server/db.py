@@ -29,6 +29,7 @@ def init_db() -> None:
     hard_delete_migration_repo.rebuild_without_deleted()
     schema_migration_repo.ensure_deleted_columns()
     schema_migration_repo.ensure_program_fields()
+    schema_migration_repo.repair_dangling_program_version_refs()
     schema_migration_repo.ensure_device_station_count()
     schema_migration_repo.ensure_process_step_resource_fields()
     schema_migration_repo.ensure_process_resource_schema()

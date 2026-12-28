@@ -257,3 +257,10 @@
 - `version_description` 在程序页文案统一显示为“备注”，保存按钮同步改为“保存备注”；数据库字段和 PATCH 接口保持不变。
 - 新增 `PATCH /api/ui/program-versions/{version_id}/plans/{plan_id}`：原记录改名并保留 `program_plans.id`，已绑定组件程序引用的计划可改名，删除仍受绑定引用拦截；程序计划弹窗改为纵向列表，每行可修改保存/删除，底部新增；新增 ADR-0034 并同步 ADR-0031/README/数据库约定/CODEBASE_GUIDE/`.context`。
 - 验证：相关专项测试 41 passed；全量 `.\.venv\Scripts\python.exe -m pytest`（默认 6 worker）235 passed；JS `node --check` 通过；Kettu 浏览器实测桌面与 390px 移动端页面无横向溢出、清单弹窗局部横向滚动、计划改名保存成功。
+
+## 六程序字段改造（2026-12-28）
+
+- `test_records` 落地六程序字段模型；新增幂等迁移 `ensure_test_record_program_fields()`（ALTER TABLE 补列，不回填）。
+- 上传协议 V1.4：删除 `programname`，新增 `programcode`/`programplanname`，保留 `programversion`；schema `extra="forbid"`；`/` 组合规则按文档执行；服务端反查写内部 ID + 业务快照，不校验工序绑定。
+- 产品查询/CSV/文档同步：模板改 `program_code`/`program_version`/`program_plan_name`，两个模板一致；页面显示程序号/程序版本/程序计划，旧数据按 `/` 显示。
+- 验证：全量 pytest 251 passed（6 worker）；`node --check` 通过；未 commit，等待父会话检查合并。

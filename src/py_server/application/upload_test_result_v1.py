@@ -164,29 +164,60 @@ def execute(
                 )
             ).fetchone()
 
-        program_name_raw = str(payload["programname"] or "").strip()
+        # V1.4 程序协议：programcode/programversion/programplanname（"/" 表示空）。
+        program_code_raw = str(payload["programcode"] or "").strip()
         program_version_raw = str(payload["programversion"] or "").strip()
+        program_plan_name_raw = str(payload["programplanname"] or "").strip()
+        program_id = None
         program_version_id = None
-        if program_name_raw != MISSING_VALUE and program_version_raw != MISSING_VALUE:
+        program_plan_id = None
+        if program_code_raw == MISSING_VALUE:
+            if program_version_raw != MISSING_VALUE or program_plan_name_raw != MISSING_VALUE:
+                raise UploadValidationError("programcode 为 / 时，programversion 与 programplanname 也必须为 /")
+        else:
+            if program_version_raw == MISSING_VALUE:
+                raise UploadValidationError("programcode 非 / 时，programversion 不能为 /")
             program = conn.execute(
-                select(eg.programs).where(eg.programs.c.program_name == program_name_raw)
+                select(eg.programs.c.id).where(
+                    eg.programs.c.program_code == program_code_raw,
+                    eg.programs.c.deleted == 0,
+                )
             ).fetchone()
             if program is None:
-                raise UploadValidationError(f"programname 未注册：{program_name_raw}")
+                raise UploadValidationError(f"programcode 未注册：{program_code_raw}")
+            program_id = int(program["id"])
             program_version = conn.execute(
                 select(eg.program_versions.c.id).where(
-                    eg.program_versions.c.program_id == int(program["id"] if "id" in program else program["program_code"]),
+                    eg.program_versions.c.program_id == program_id,
                     eg.program_versions.c.program_version == program_version_raw,
+                    eg.program_versions.c.deleted == 0,
                 )
             ).fetchone()
             if program_version is None:
-                raise UploadValidationError(f"programversion 未注册：{program_name_raw} {program_version_raw}")
+                raise UploadValidationError(
+                    f"programversion 未注册或不属于该程序：{program_code_raw} {program_version_raw}"
+                )
             program_version_id = int(program_version["id"])
+            if program_plan_name_raw != MISSING_VALUE:
+                program_plan = conn.execute(
+                    select(eg.program_plans.c.id).where(
+                        eg.program_plans.c.program_version_id == program_version_id,
+                        eg.program_plans.c.program_plan_name == program_plan_name_raw,
+                        eg.program_plans.c.deleted == 0,
+                    )
+                ).fetchone()
+                if program_plan is None:
+                    raise UploadValidationError(
+                        f"programplanname 未注册或不属于该版本：{program_code_raw} {program_version_raw} {program_plan_name_raw}"
+                    )
+                program_plan_id = int(program_plan["id"])
 
     resolved_component_id = component_id
     resolved_device_id = device_id_internal
     resolved_fixture_id = fixture_id
+    resolved_program_id = program_id
     resolved_program_version_id = program_version_id
+    resolved_program_plan_id = program_plan_id
 
     duration = _duration_seconds(payload["testlongtime"])
     now_ts = int(time.time())
@@ -308,8 +339,11 @@ def execute(
         "fixture_id": resolved_fixture_id,
         "program_version_id": resolved_program_version_id,
         "fixtureunit": fixtureunit,
-        "programname": payload["programname"],
-        "programversion": payload["programversion"],
+        "program_id": resolved_program_id,
+        "program_code": program_code_raw,
+        "program_plan_id": resolved_program_plan_id,
+        "program_plan_name": program_plan_name_raw,
+        "program_version": program_version_raw,
         "testexecutetime": payload["testexecutetime"],
         "testlongtime": payload["testlongtime"],
         "result": result,

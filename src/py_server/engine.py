@@ -458,9 +458,13 @@ test_records = Table(
     Column("station_no", Integer),
     Column("fixture_unit_no", Integer),
     Column("fixture_code", Text),
+    Column("program_id", Integer),
+    Column("program_code", Text),
     Column("program_version_id", Integer),
-    Column("program_name", Text),
     Column("program_version", Text),
+    Column("program_plan_id", Integer),
+    Column("program_plan_name", Text),
+    Column("program_name", Text),
     Column("test_execute_time", Text),
     Column("test_long_time", Text),
     Column("result", Integer, nullable=False),
@@ -480,6 +484,8 @@ test_records = Table(
     ForeignKeyConstraint(["device_id"], ["devices.id"], **_fk()),
     ForeignKeyConstraint(["fixture_id"], ["fixtures.id"], **_fk()),
     ForeignKeyConstraint(["program_version_id"], ["program_versions.id"], **_fk()),
+    ForeignKeyConstraint(["program_id"], ["programs.id"], **_fk()),
+    ForeignKeyConstraint(["program_plan_id"], ["program_plans.id"], **_fk()),
 )
 
 

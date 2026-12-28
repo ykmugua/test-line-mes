@@ -220,14 +220,13 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testex
 
 上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照；每次成功写入新报告时，还会对报告对应的治具测试单元增加 1 次使用次数（`result=1/0` 均计入，重复幂等上传不计）。只有最终报告（`isfinalreport=1`）才推进工序。
 
-当前 `test_records` 的程序相关列仍只有 `program_version_id`、`program_name`、`program_version`，上传协议仍使用 `programname` / `programversion`；尚未落库 `program_id`、`program_code`、`program_plan_id`、`program_plan_name`。`program_plans` 目前由工艺的组件程序绑定使用，不写入测试报告。
-
+`test_records` 使用六程序字段模型：`program_id`、`program_code`、`program_version_id`、`program_version`、`program_plan_id`、`program_plan_name`。上传协议 V1.4 使用 `programcode` / `programversion` / `programplanname`（`programname` 已废弃并被 `extra="forbid"` 拒绝）。服务端反查未删除的程序/版本/计划写入内部 ID 与业务快照；无程序时三个 ID 为 NULL、三个快照为 `/`。旧列 `program_name` 兼容保留但已废弃，新代码不再写入；旧数据不回填，旧记录新字段为 NULL，页面按 `/` 显示。
 ---
 
 ## 7. 关键业务规则
 
 - 当前代码不再维护设备-产品程序绑定表。`POST /api/program/status` 保留为兼容入口，固定返回 `trusted=true`、`can_produce=true`，不写绑定日志；`GET /api/program` 的 `product` 参数仅按 `programs.program_name` 过滤当前启用版本。
-- 测试结果上传仍保存 `program_name` / `program_version` 快照，但当前不会因程序版本或指纹不匹配而锁定工件。
+- 测试结果上传保存 `program_code` / `program_version` / `program_plan_name` 快照及对应内部 ID，但当前不会因程序版本或指纹不匹配而锁定工件，也不校验工序绑定。
 - FAIL 会锁定工件；人工解锁必须填写原因并勾选确认，且写入 `flow_product_lock_logs`。
 - 当前放行检查顺序：设备标识与产品匹配 → 工件未锁定 → 人工放行 → 非 FAIL → 前道设备均有 PASS 记录；程序可信兼容项当前恒通过。
 - 载具码：测试报告不保存载具字段；当前绑定载具在工位操作台“当前已绑定载具”和载具解绑页展示。

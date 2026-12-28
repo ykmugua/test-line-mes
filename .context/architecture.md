@@ -39,7 +39,7 @@ api/routers ──▶ services ──▶ application ──▶ domain
 
 - 所有正式数据集中在 `data/mes.db`；当前态与不可变历史分离，释放、解绑、下线只清理 `flow_active_components`，保留流转日志、锁定日志和测试报告。
 - 当前在制以 `flow_active_components` 为准，历史以 `flow_product_route_logs` / `flow_product_lock_logs` 为准，测试报告以 `test_records` / `test_record_details` 为准。
-- `test_records` 当前程序字段为 `program_version_id`、`program_name`、`program_version`；尚未引入 `program_id`、`program_code`、`program_plan_id`、`program_plan_name`。V1.4 上传协议仍使用 `programname` / `programversion`。
+- `test_records` 程序字段为六字段模型：`program_id`（FK programs.id）、`program_code`、`program_version_id`（FK program_versions.id）、`program_version`、`program_plan_id`（FK program_plans.id）、`program_plan_name`。V1.4 上传协议使用 `programcode` / `programversion` / `programplanname`。旧列 `program_name` 兼容保留但废弃；旧库由 `ensure_test_record_program_fields()` 幂等 ALTER TABLE 补列，不回填旧数据。
 - 工艺资源当前采用四层结构：`processes -> process_routes(remark) -> process_step_device_models -> process_step_station_fixtures / process_step_program_bindings`，每道工序另用 `process_step_tray_models` 保存允许载具型号。`processes.component_no` 和 `process_step_resources` 仅兼容保留，已废弃，不参与当前业务读写或可用性判断。
 - 组件可用某启用工艺的条件是：组件/工艺启用、工艺有路线，且每个有效工序下至少有一条有效的组件程序绑定。工作台工艺列表、手动入站与设备进站使用该反推结果；报告上传沿用在制工艺/当前工序并校验路线和当前工位治具配置。
 - 程序主数据按 `programs -> program_versions -> program_plans` 组织。版本上传只接受 `.7z`，服务端计算并保存 `manifest_hash` / `manifest_json`，设备 `GET /api/program` 返回 `manifest`（旧版本为 `null`）；`/api/ui/master` 只返回 `file_count`，完整清单走独立接口。程序计划可原地改名并保留代理键，已绑定引用实时显示新名称；详见 [ADR-0034](../docs/adr/0034-program-plan-inline-rename.md)。

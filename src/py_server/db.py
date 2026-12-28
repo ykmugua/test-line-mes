@@ -36,6 +36,7 @@ def init_db() -> None:
     schema_migration_repo.ensure_fixture_schema()
     schema_migration_repo.ensure_fixture_testunit_usage_fields()
     schema_migration_repo.ensure_dashboard_device_fields()
+    schema_migration_repo.ensure_test_record_program_fields()
     schema_migration_repo.ensure_test_record_station_fields()
     schema_migration_repo.ensure_zero_based_numbering()
     schema_migration_repo.ensure_device_station_rows()

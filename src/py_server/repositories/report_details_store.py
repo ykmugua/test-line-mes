@@ -32,9 +32,11 @@ def _lookup(conn: Conn, table, value: str, field: str) -> int | None:
 
 def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str, devicecode: str,
                   stationunit: int, fixturecode: str, traycode: str, fixtureunit: int | None = None,
-                  programname: str = "", programversion: str = "",
                   component_id: int | None = None, device_id: int | None = None,
                   fixture_id: int | None = None, program_version_id: int | None = None,
+                  program_id: int | None = None, program_code: str = "",
+                  program_plan_id: int | None = None, program_plan_name: str = "",
+                  program_version: str = "",
                   process_id: int | None = None, step_id: int | None = None,
                   step_no: str | None = None, process_code: str | None = None,
                   testexecutetime: str, testlongtime: str, result: int, isfinalreport: int,
@@ -66,10 +68,13 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
         "device_id": device_id,
         "fixture_id": fixture_id,
         "program_version_id": program_version_id,
+        "program_id": program_id,
+        "program_code": program_code,
+        "program_plan_id": program_plan_id,
+        "program_plan_name": program_plan_name,
+        "program_version": program_version,
         "station_no": stationunit,
         "fixture_unit_no": fixtureunit,
-        "program_name": programname,
-        "program_version": programversion,
         "test_execute_time": testexecutetime,
         "test_long_time": str(testlongtime or ""),
         "result": int(result),
@@ -200,8 +205,9 @@ def list_reports(barcode: str, *, conn: Conn | None = None, limit: int = 50) -> 
             row["Station"] = row.get("device_code") or ""
             row["FixtureCode"] = row.get("fixture_code") or constants.MISSING_VALUE
             row["TrayCode"] = row.get("tray_code") or constants.MISSING_VALUE
-            row["ProgramName"] = row.get("program_name") or ""
+            row["ProgramCode"] = row.get("program_code") or ""
             row["ProgramVersion"] = row.get("program_version") or ""
+            row["ProgramPlanName"] = row.get("program_plan_name") or ""
             row["TestExecuteTime"] = row.get("test_execute_time") or ""
             row["TestLongTime"] = row.get("test_long_time") or ""
             row["Result"] = int(row["result"]) if row.get("result") is not None else 0

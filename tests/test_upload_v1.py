@@ -16,8 +16,9 @@ def _payload(*, barcode="SN-V1-001", result="FAIL", step="S1", item="温度", te
         "stationunit": "0",
         "fixturecode": "F-NBA-1",
         "fixtureunit": "0",
-        "programname": "TEST_MAIN",
+        "programcode": "1",
         "programversion": "v1.2.0",
+        "programplanname": "MAIN-PLAN",
         "testexecutetime": testexecutetime,
         "testlongtime": "00:00:06.300",
         "result": 1 if passed else 0,
@@ -216,3 +217,140 @@ def test_v1_upload_rejects_out_of_range_integer_result_values(client, seeded_mas
     assert response.status_code == 200
     assert response.json()["success"] is False
     assert response.json()["code"] == "400"
+
+
+def _record_by_barcode(barcode):
+    records = report_details_store.list_records(barcode=barcode)
+    assert records
+    return records[0]
+
+
+def test_v1_upload_writes_six_program_fields_with_plan(client, seeded_master):
+    response = client.post("/api/v1/test-results", json=_payload())
+    assert response.status_code == 200, response.text
+    assert response.json()["code"] == "200"
+    record = _record_by_barcode("SN-V1-001")
+    assert record["program_code"] == "1"
+    assert record["program_version"] == "v1.2.0"
+    assert record["program_plan_name"] == "MAIN-PLAN"
+    assert record["program_id"] is not None
+    assert record["program_version_id"] is not None
+    assert record["program_plan_id"] is not None
+    assert record.get("program_name") in (None, "")
+
+
+def test_v1_upload_program_without_plan(client, seeded_master):
+    payload = _payload(barcode="SN-V1-PLAN-0")
+    payload["programplanname"] = "/"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["code"] == "200"
+    record = _record_by_barcode("SN-V1-PLAN-0")
+    assert record["program_code"] == "1"
+    assert record["program_plan_id"] is None
+    assert record["program_plan_name"] == "/"
+
+
+def test_v1_upload_no_program_writes_slash_snapshots(client, seeded_master):
+    payload = _payload(barcode="SN-V1-NOPROG")
+    payload["programcode"] = "/"
+    payload["programversion"] = "/"
+    payload["programplanname"] = "/"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["code"] == "200"
+    record = _record_by_barcode("SN-V1-NOPROG")
+    assert record["program_id"] is None
+    assert record["program_version_id"] is None
+    assert record["program_plan_id"] is None
+    assert record["program_code"] == "/"
+    assert record["program_version"] == "/"
+    assert record["program_plan_name"] == "/"
+
+
+def test_v1_upload_unknown_program_code_returns_400(client, seeded_master):
+    payload = _payload()
+    payload["programcode"] = "NO_SUCH_PROGRAM"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200
+    assert response.json()["code"] == "400"
+
+
+def test_v1_upload_unknown_program_version_returns_400(client, seeded_master):
+    payload = _payload()
+    payload["programversion"] = "v9.9.9"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200
+    assert response.json()["code"] == "400"
+
+
+def test_v1_upload_unknown_program_plan_returns_400(client, seeded_master):
+    payload = _payload()
+    payload["programplanname"] = "NO_SUCH_PLAN"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200
+    assert response.json()["code"] == "400"
+
+
+def test_v1_upload_mixed_slash_combination_rejected(client, seeded_master):
+    payload = _payload()
+    payload["programcode"] = "/"
+    payload["programversion"] = "/"
+    payload["programplanname"] = "MAIN-PLAN"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200
+    assert response.json()["code"] == "400"
+
+
+def test_v1_upload_no_program_requires_slash_version(client, seeded_master):
+    payload = _payload()
+    payload["programcode"] = "/"
+    payload["programversion"] = "v1.2.0"
+    payload["programplanname"] = "/"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200
+    assert response.json()["code"] == "400"
+
+
+def test_v1_upload_missing_program_field_returns_422(client, seeded_master):
+    payload = _payload()
+    payload.pop("programplanname")
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 422
+
+
+def test_v1_upload_empty_program_field_returns_422(client, seeded_master):
+    for field in ("programcode", "programversion", "programplanname"):
+        payload = _payload()
+        payload[field] = ""
+        response = client.post("/api/v1/test-results", json=payload)
+        assert response.status_code == 422, field
+
+
+def test_v1_upload_unknown_extra_field_returns_422(client, seeded_master):
+    payload = _payload()
+    payload["unknownfield"] = "x"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 422
+
+
+def test_v1_upload_legacy_programname_rejected(client, seeded_master):
+    payload = _payload()
+    payload.pop("programcode")
+    payload["programname"] = "TEST_MAIN"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 422
+
+
+def test_v1_upload_program_not_validated_against_step_binding(client, seeded_master):
+    """上报程序与工序组件绑定不一致也应入库成功。"""
+    payload = _payload(barcode="SN-V1-UNBIND")
+    payload["programcode"] = "2"
+    payload["programversion"] = "v2.0.1"
+    payload["programplanname"] = "FUNC-PLAN"
+    response = client.post("/api/v1/test-results", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["code"] == "200"
+    record = _record_by_barcode("SN-V1-UNBIND")
+    assert record["program_code"] == "2"
+    assert record["program_plan_name"] == "FUNC-PLAN"

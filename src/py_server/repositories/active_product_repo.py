@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from .. import constants, engine as eg
 from .base import Conn, resolve_device_id, resolve_device_code, rows_to_dicts, with_conn, with_read_conn
@@ -72,18 +72,82 @@ def upsert(row: dict[str, Any], *, conn: Conn | None = None) -> None:
 
 def list_active(*, barcode: str | None = None, traycode: str | None = None,
                 conn: Conn | None = None) -> list[dict]:
+    """列出当前在制工件。
+
+    优化要点（行为与旧实现完全一致）：
+    - 设备编号解析改为一次性加载 devices 映射，消灭逐行 N+1 查询；
+    - barcode 筛选保持旧的“子串包含”语义（区分大小写，Python ``in``），
+      通过 SQL ``instr(barcode, 子串) > 0`` 下推；
+    - traycode 筛选与旧实现一致：空值/空串按 MISSING_VALUE（"/"）参与比较；
+    - 有筛选时只对筛出的 active 行按 workpiece_id 集合回查
+      flow_workpieces 与 flow_product_overview。
+    """
+
     def _query(active: Conn) -> list[dict]:
-        wp_ids = {row["id"]: row for row in rows_to_dicts(active.execute(select(eg.flow_workpieces)).fetchall())}
-        overviews = {
-            row["workpiece_id"]: row
-            for row in rows_to_dicts(active.execute(select(eg.flow_product_overview)).fetchall())
+        device_codes = {
+            int(row[0]): str(row[1])
+            for row in active.execute(select(eg.devices.c.id, eg.devices.c.device_code)).fetchall()
+            if row[0] is not None
         }
+
+        def _device_code(device_id) -> str:
+            if device_id is None:
+                return ""
+            try:
+                internal_id = int(device_id)
+            except (TypeError, ValueError):
+                return str(device_id or "")
+            return device_codes.get(internal_id, str(internal_id))
+
         stmt = select(eg.flow_active_components)
+        if barcode:
+            stmt = stmt.join(
+                eg.flow_workpieces,
+                eg.flow_workpieces.c.id == eg.flow_active_components.c.workpiece_id,
+            ).where(func.instr(eg.flow_workpieces.c.barcode, str(barcode)) > 0)
+        if traycode:
+            stmt = stmt.where(
+                func.coalesce(
+                    func.nullif(eg.flow_active_components.c.traycode, ""),
+                    constants.MISSING_VALUE,
+                ) == str(traycode)
+            )
         rows = rows_to_dicts(active.execute(stmt).fetchall())
+
+        wp_keys = [row["workpiece_id"] for row in rows if row.get("workpiece_id") is not None]
+        filtered = bool(barcode or traycode)
+        if not wp_keys and filtered:
+            wp_map: dict = {}
+            overview_map: dict = {}
+        elif filtered:
+            wp_map = {
+                row["id"]: row
+                for row in rows_to_dicts(
+                    active.execute(select(eg.flow_workpieces).where(eg.flow_workpieces.c.id.in_(wp_keys))).fetchall()
+                )
+            }
+            overview_map = {
+                row["workpiece_id"]: row
+                for row in rows_to_dicts(
+                    active.execute(
+                        select(eg.flow_product_overview).where(eg.flow_product_overview.c.workpiece_id.in_(wp_keys))
+                    ).fetchall()
+                )
+            }
+        else:
+            wp_map = {
+                row["id"]: row
+                for row in rows_to_dicts(active.execute(select(eg.flow_workpieces)).fetchall())
+            }
+            overview_map = {
+                row["workpiece_id"]: row
+                for row in rows_to_dicts(active.execute(select(eg.flow_product_overview)).fetchall())
+            }
+
         result = []
         for row in rows:
-            wp = wp_ids.get(row.get("workpiece_id"), {})
-            overview = overviews.get(row.get("workpiece_id"), {})
+            wp = wp_map.get(row.get("workpiece_id"), {})
+            overview = overview_map.get(row.get("workpiece_id"), {})
             item = {
                 "barcode": wp.get("barcode") or "",
                 "componentcode": wp.get("component_code") or "",
@@ -93,15 +157,11 @@ def list_active(*, barcode: str | None = None, traycode: str | None = None,
                 "board_status": constants.BOARD_LOCK if wp.get("is_locked") else constants.BOARD_NORMAL,
                 "current_step": overview.get("current_step") or "",
                 "next_step": overview.get("next_step") or "",
-                "last_report_device": resolve_device_code(active, row.get("current_device_id")) if row.get("current_device_id") else "",
+                "last_report_device": _device_code(row.get("current_device_id")),
                 "last_report_note": overview.get("last_event_note") or "",
                 "created_at": row.get("created_at") or "",
                 "updated_at": row.get("updated_at") or "",
             }
-            if barcode and barcode not in item["barcode"]:
-                continue
-            if traycode and item["traycode"] != traycode:
-                continue
             result.append(item)
         return result
     if conn is not None:
@@ -132,6 +192,6 @@ def delete_barcodes(barcodes: list[str], *, conn: Conn | None = None) -> int:
 
 
 def delete_tray(traycode: str, *, conn: Conn | None = None) -> list[dict]:
-    rows = [row for row in list_active(conn=conn) if row["traycode"] == traycode]
+    rows = list_active(traycode=traycode, conn=conn)
     delete_barcodes([row["barcode"] for row in rows], conn=conn)
     return rows

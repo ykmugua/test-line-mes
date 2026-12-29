@@ -232,6 +232,30 @@ export class ActiveView {
     });
   }
 
+  _updateWorkpieceRowSelection() {
+    const tbody = this.elements.tableHost?.querySelector("tbody");
+    if (!tbody) return;
+    for (const tr of tbody.querySelectorAll("tr[data-barcode]")) {
+      const selected = this.selected.has(tr.dataset.barcode);
+      tr.classList.toggle("is-selected", selected);
+      tr.setAttribute("aria-selected", String(selected));
+      const checkbox = tr.querySelector("[data-active-select]");
+      if (checkbox) checkbox.checked = selected;
+    }
+  }
+
+  _updateTrayRowSelection() {
+    const tbody = this.elements.tableHost?.querySelector("tbody");
+    if (!tbody) return;
+    for (const tr of tbody.querySelectorAll("tr[data-traycode]")) {
+      const selected = this.selectedTrays.has(tr.dataset.traycode);
+      tr.classList.toggle("is-selected", selected);
+      tr.setAttribute("aria-selected", String(selected));
+      const checkbox = tr.querySelector("[data-active-tray-select]");
+      if (checkbox) checkbox.checked = selected;
+    }
+  }
+
   _toggleSelection(barcode, checked = null) {
     if (!canOperate() || this.busy) return;
     const value = cleanText(barcode);
@@ -239,7 +263,8 @@ export class ActiveView {
     const next = checked === null ? !this.selected.has(value) : Boolean(checked);
     if (next) this.selected.add(value);
     else this.selected.delete(value);
-    this.render();
+    this._updateWorkpieceRowSelection();
+    this._syncActionControls(this._filteredRows());
   }
 
   _toggleTraySelection(traycode, checked = null) {
@@ -249,7 +274,8 @@ export class ActiveView {
     const next = checked === null ? !this.selectedTrays.has(value) : Boolean(checked);
     if (next) this.selectedTrays.add(value);
     else this.selectedTrays.delete(value);
-    this.render();
+    this._updateTrayRowSelection();
+    this._syncActionControls(this._filteredRows());
   }
 
   _toggleSelectAll() {
@@ -259,14 +285,16 @@ export class ActiveView {
       const trays = aggregateTrays(filtered);
       const allSelected = trays.length > 0 && trays.every((tray) => this.selectedTrays.has(tray.traycode));
       this.selectedTrays = allSelected ? new Set() : new Set(trays.map((tray) => tray.traycode));
+      this._updateTrayRowSelection();
     } else {
       const allSelected = filtered.length > 0
         && filtered.every((row) => this.selected.has(cleanText(row.barcode)));
       this.selected = allSelected
         ? new Set()
         : new Set(filtered.map((row) => cleanText(row.barcode)).filter(Boolean));
+      this._updateWorkpieceRowSelection();
     }
-    this.render();
+    this._syncActionControls(filtered);
   }
 
   render() {

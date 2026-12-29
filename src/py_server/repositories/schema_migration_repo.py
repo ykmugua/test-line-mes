@@ -937,3 +937,37 @@ def ensure_zero_based_numbering(*, conn: Conn | None = None) -> bool:
         return _run(conn)
     with _sqlite_rebuild_session() as active:
         return _run(active)
+
+FLOW_QUERY_INDEXES = (
+    ("idx_flow_workpieces_barcode", "flow_workpieces", "barcode"),
+    ("idx_flow_active_components_workpiece", "flow_active_components", "workpiece_id"),
+    ("idx_flow_product_overview_workpiece", "flow_product_overview", "workpiece_id"),
+)
+
+
+def ensure_flow_query_indexes(*, conn: Conn | None = None) -> int:
+    """为 flow 在制查询热点列补建索引；幂等，重复调用返回 0。"""
+
+    def _run(active: Conn) -> int:
+        created = 0
+        for index_name, table_name, column_name in FLOW_QUERY_INDEXES:
+            table_exists = active.execute(
+                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:name"),
+                {"name": table_name},
+            ).fetchone()
+            if table_exists is None:
+                continue
+            index_exists = active.execute(
+                text("SELECT 1 FROM sqlite_master WHERE type='index' AND name=:name"),
+                {"name": index_name},
+            ).fetchone()
+            if index_exists is not None:
+                continue
+            active.execute(text(f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name}({column_name})"))
+            created += 1
+        return created
+
+    if conn is not None:
+        return _run(conn)
+    with with_conn() as own:
+        return _run(own)

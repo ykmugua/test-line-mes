@@ -111,9 +111,12 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert "data-active-select" in active_js
     assert "data-active-tray-select" in active_js
     assert "_toggleSelectAll" in active_js
+    assert "_updateWorkpieceRowSelection" in active_js
+    assert "_updateTrayRowSelection" in active_js
     assert "解绑选中载具" in active_js
     assert "data-locked-select" in unlock_js
     assert "_toggleSelectAll" in unlock_js
+    assert "_updateLockedRowSelection" in unlock_js
     assert "renderEmpty" not in active_js
     assert "当前筛选条件下没有在制工件" in active_js
     assert "当前筛选条件下没有已绑定载具" in active_js

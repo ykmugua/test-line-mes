@@ -183,6 +183,18 @@ export class UnlockView {
     }
   }
 
+  _updateLockedRowSelection() {
+    const tbody = this.elements.lockedTable?.querySelector("tbody");
+    if (!tbody) return;
+    for (const tr of tbody.querySelectorAll("tr[data-barcode]")) {
+      const selected = this.selected.has(tr.dataset.barcode);
+      tr.classList.toggle("is-selected", selected);
+      tr.setAttribute("aria-selected", String(selected));
+      const checkbox = tr.querySelector("[data-locked-select]");
+      if (checkbox) checkbox.checked = selected;
+    }
+  }
+
   _toggleSelectAll() {
     if (!canOperate() || this.busy || !this.rows.length) return;
     if (this.selected.size >= this.rows.length) {
@@ -192,7 +204,7 @@ export class UnlockView {
         this.rows.map((row) => cleanText(row.barcode || row.workpiece)).filter(Boolean),
       );
     }
-    this._renderLockedTable();
+    this._updateLockedRowSelection();
     this._syncSelectionControls();
   }
 

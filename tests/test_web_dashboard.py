@@ -642,6 +642,10 @@ def test_dashboard_card_views_assets(client, isolated):
     assert "今日暂无测试数据" in charts_js
     assert ".metric-mini-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }" in css
     assert ".failure-table__scroll" in css
+    assert "position: sticky" in css
+    assert "top: var(--topbar-height, 68px)" in css
+    assert "limit: 7" in card_js
+    assert "slice(0, 7)" in card_js
 
 
 def test_dashboard_card_stats_and_failure_details_are_process_today_scoped(client, seeded_master):

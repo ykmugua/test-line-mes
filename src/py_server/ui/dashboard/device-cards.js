@@ -432,7 +432,7 @@ export class DeviceCardsView {
     card.refs.body.innerHTML = '<div class="empty-state compact">正在加载失败记录...</div>';
     card.failureLoading = true;
     api.get(`/api/ui/stations/${encodeURIComponent(deviceId)}/${stationNo}/fail-details`, {
-      limit: 20,
+      limit: 7,
       process_code: processCode,
     })
       .then((rows) => {
@@ -448,6 +448,7 @@ export class DeviceCardsView {
   }
 
   _renderFailureList(card, device, rows) {
+    rows = (rows || []).slice(0, 7);
     if (!rows.length) {
       card.refs.body.innerHTML = '<div class="empty-state compact">今日暂无失败记录</div>';
       return;

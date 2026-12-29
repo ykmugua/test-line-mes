@@ -99,3 +99,8 @@
 - `test_no` 新格式为 `barcode|devicecode|testexecutetime`；不要再把 `testlongtime` 加进防重键，旧 ADR-0005 的四字段口径已废弃。
 - 旧数据不回填：历史 `test_no` 保持旧格式，判重只看新格式键；同键重复上传响应语义不变（HTTP 200 + code="400"、message="测试报告重复"）。
 - 本机沙箱内跑 pytest 会卡死：FastAPI TestClient 需要 asyncio socketpair（127.0.0.1），必须在沙箱外/授权后运行 pytest。
+
+## 54. 2026-12-29 产品查询搜索语义
+- `quick_search` 表达式中的中文 `工位`、`治具单元`、`仓位` 是 UI 1 基语义，匹配前需减 1；使用 raw 字段名 `station_no`、`fixture_unit_no`、`tray_slot` 时直接按数据库 0 基值比较，不能同时匹配两种含义。普通模糊搜索则同时匹配显示文本与数据库原值。
+- `flow_store.list_overview()` 默认无条件是最近 50 条；内部需要全量流转快照的调用（如 `product_query_repo`、锁定工件聚合）必须显式传 `default_limit=None`，否则会被默认 50 截断。
+- 测试报告/流转筛选项必须调用全库去重接口，不能由前端当前 50 条结果生成；快速搜索 placeholder/hint 只能展示中文表头示例。

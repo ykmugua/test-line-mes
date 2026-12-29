@@ -75,6 +75,16 @@ export class ReportQueryView {
     if (this.elements.quick) this.elements.quick.value = String(value || "");
   }
 
+  _hasActiveCriteria() {
+    return Boolean(
+      this.elements.barcode?.value
+      || this.elements.component?.value
+      || this.elements.process?.value
+      || this.elements.fixture?.value
+      || String(this.elements.quick?.value || "").trim()
+    );
+  }
+
   async ensureLoaded() {
     const tasks = [];
     if (!this.state.optionsLoaded) tasks.push(this.loadOptions());
@@ -192,7 +202,9 @@ export class ReportQueryView {
 
   _renderResults() {
     const rows = this.state.rows;
-    this.elements.resultsMeta.textContent = `当前筛选：${rows.length} 条`;
+    this.elements.resultsMeta.textContent = this._hasActiveCriteria()
+      ? `匹配 ${rows.length} 条`
+      : "最近 50 条";
     const selectedIndex = rows.findIndex((row) => String(row.record_id ?? "") === String(this.state.selectedRecordId ?? ""));
     renderDataTable(this.elements.resultsTable, {
       columns: REPORT_COLUMNS,

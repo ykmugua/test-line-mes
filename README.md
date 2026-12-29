@@ -201,8 +201,10 @@ Swagger 文档见 `/docs`。常用接口：
 | POST | `/api/ui/master/process_step_configuration` | 按工序保存设备型号、工位治具、组件程序绑定和允许载具型号 |
 | POST | `/api/ui/program-versions` | 上传 `.7z`、服务端计算程序清单并发布版本 |
 | GET | `/api/ui/program-versions/{id}/manifest` | 查看程序版本完整清单（path + sha256） |
-| GET | `/api/ui/product/flow-overview` | 工件流转查询 |
-| GET | `/api/ui/product/report-query` | 测试报告查询（单库 + step_no 筛选） |
+| GET | `/api/ui/product/flow-overview` | 工件流转查询（无条件最近 50 条、有条件全库匹配，支持 limit） |
+| GET | `/api/ui/product/flow-filter-options` | 工件流转筛选全库去重选项 |
+| GET | `/api/ui/product/report-query` | 测试报告查询（无条件最近 50 条、有条件全库匹配，支持 limit 与 step_no 筛选） |
+| GET | `/api/ui/product/report-filter-options` | 测试报告筛选全库去重选项 |
 | GET | `/api/ui/product/report-details` | 报告明细 |
 | GET | `/api/ui/workbench/processes` | 按组件程序绑定反推产品可用工艺 |
 | GET | `/api/ui/workbench/recipe` | 工位操作台工艺与载具规则 |
@@ -233,6 +235,7 @@ V1.4 上报不再使用自定义请求头；业务防重键为 `barcode|deviceco
 - 载具解绑表示产品下线：写入一条“载具解绑”流转历史，删除 `flow_active_components` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
 - 设备主数据配置 `station_count` 个工位；工艺按“工艺 → 工序 → 设备型号 → 组件程序绑定”组织，同一工序可有多个设备型号配置；每个工序设备型号下按“工位号 + 治具型号”配置，同一工位最多一种治具，可为空表示不使用治具。工位号在数据库和协议中为 0 基、界面显示为 1 基。
 - 一个组件只有在工艺的每个工序下至少有一条有效组件程序绑定（该工序下至少一个设备型号绑定该组件即可），该工艺才对该组件可用；`processes.component_no` 已废弃，不参与业务判断。程序计划不固定归属组件，存在有效组件程序绑定时禁止删除。
+- 产品查询：无条件时测试报告按 `test_execute_time DESC, id DESC`、工件流转按 `updated_at DESC, id DESC` 只取最近 50 条；任一筛选条件或快速搜索生效时在整库范围检索并返回全部匹配项（显式 `limit` 仍生效）。快速搜索支持中文表头与数据库字段别名；`工位`、`治具单元`、`仓位` 中文别名按 1 基界面值解析，原始字段名按 0 基数据库值解析。
 - 工位、治具测试单元、载具仓位的编号在数据库、后端接口和设备协议中统一为 **0 基**（`0..station_count-1`、`0..unit_count-1`、`0..capacity-1`），界面表格、卡片、输入框和提示文本显示为 **1 基**（内部值 `+1`）；数量字段 `station_count`/`unit_count`/`capacity` 仍 `>=1`（详见 ADR-0028）。
 - 工位入站按产品型号 + 工序校验 `process_step_tray_models` 中允许的载具型号；设备进站、测试开始和测试报告上传都带工位号，测试报告治具单元写入 `fixture_unit_no`（0 基）。测试结束接口只接收 `device_id / stationunit / fixtureunit / barcode / result`，结束时间由服务端接收时间决定，不接受客户端 `ended_at` 或 `reason`。
 - 看板按“工艺 + 设备 + 工位”显示、隐藏、排序和统计，同一设备不同工位分别展示。

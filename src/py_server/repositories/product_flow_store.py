@@ -29,6 +29,10 @@ def get_overview_by_barcode(*args, **kwargs):
     return flow_store.get_overview_by_barcode(*args, **kwargs)
 
 
+def filter_options(*args, **kwargs):
+    return flow_store.filter_options(*args, **kwargs)
+
+
 def get_active(*args, **kwargs):
     return flow_store.get_active(*args, **kwargs)
 

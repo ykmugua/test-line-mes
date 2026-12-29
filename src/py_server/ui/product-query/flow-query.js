@@ -136,14 +136,42 @@ export class FlowQueryView {
     if (this.elements.quick) this.elements.quick.value = String(value || "");
   }
 
+  _hasActiveCriteria() {
+    return Boolean(
+      this.elements.barcode?.value
+      || this.elements.component?.value
+      || this.elements.process?.value
+      || this.elements.tray?.value
+      || String(this.elements.quick?.value || "").trim()
+    );
+  }
+
   async init() {
-    await Promise.all([this.loadOverview(), this.loadStepOptions(), this.loadHistoryTemplates()]);
+    await Promise.all([
+      this.loadOptions(),
+      this.loadOverview(),
+      this.loadStepOptions(),
+      this.loadHistoryTemplates(),
+    ]);
   }
 
   async refresh() {
     if (!this.state.historyTemplatesLoaded) await this.loadHistoryTemplates();
-    if (this.state.selectedBarcode) await this.query();
+    await this.loadOptions();
+    if (this.state.selectedBarcode || this._hasActiveCriteria()) await this.query();
     else await this.loadOverview();
+  }
+
+  async loadOptions() {
+    try {
+      const options = await api.get("/api/ui/product/flow-filter-options");
+      this._populateSelect(this.elements.barcode, options?.barcodes || []);
+      this._populateSelect(this.elements.component, options?.component_codes || []);
+      this._populateSelect(this.elements.process, options?.process_codes || []);
+      this._populateSelect(this.elements.tray, options?.tray_codes || []);
+    } catch (error) {
+      this.onToast?.(`读取工件流转筛选项失败：${error.message || error}`, "error");
+    }
   }
 
   async loadOverview() {
@@ -151,7 +179,6 @@ export class FlowQueryView {
     try {
       const rows = await api.get("/api/ui/product/flow-overview");
       this.state.rows = Array.isArray(rows) ? rows : [];
-      this._populateFilterOptions(this.state.rows);
       this._renderResults();
     } catch (error) {
       this.elements.resultsMeta.textContent = "读取工件流转数据失败";
@@ -160,22 +187,12 @@ export class FlowQueryView {
     }
   }
 
-  _populateFilterOptions(rows) {
-    const barcodes = uniqueSorted(rows.map((row) => row.barcode));
-    const components = uniqueSorted(rows.map((row) => row.component_code));
-    const processes = uniqueSorted(rows.map((row) => row.process_code));
-    const trays = uniqueSorted(rows.map((row) => row.tray_code));
-    this._populateSelect(this.elements.barcode, barcodes);
-    this._populateSelect(this.elements.component, components);
-    this._populateSelect(this.elements.process, processes);
-    this._populateSelect(this.elements.tray, trays);
-  }
-
   _populateSelect(select, values) {
     if (!select) return;
     const current = select.value;
-    select.innerHTML = '<option value="">全部</option>' + values.map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("");
-    if (values.includes(current)) select.value = current;
+    const items = uniqueSorted(values);
+    select.innerHTML = '<option value="">全部</option>' + items.map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("");
+    if (items.includes(current)) select.value = current;
   }
 
   async loadStepOptions() {
@@ -264,7 +281,7 @@ export class FlowQueryView {
     this.setQuickSearch("");
     this.onReset?.();
     this._clearSelection();
-    await this.loadOverview();
+    await Promise.all([this.loadOptions(), this.loadOverview()]);
   }
 
   _clearSelection() {
@@ -292,7 +309,9 @@ export class FlowQueryView {
 
   _renderResults() {
     const rows = this.state.rows;
-    this.elements.resultsMeta.textContent = `当前筛选：${rows.length} 条`;
+    this.elements.resultsMeta.textContent = this._hasActiveCriteria()
+      ? `匹配 ${rows.length} 条`
+      : "最近 50 条";
     const selectedIndex = rows.findIndex((row) => String(row.barcode || "") === String(this.state.selectedBarcode || ""));
     renderDataTable(this.elements.resultsTable, {
       columns: FLOW_COLUMNS,

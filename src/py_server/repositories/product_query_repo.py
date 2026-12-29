@@ -13,7 +13,7 @@ def list_workpieces(**kwargs) -> list[dict]:
     """工件查询：当前在制 + 流转快照合并。"""
     rows = flow_store.list_active()
     seen = {row["barcode"] for row in rows}
-    for overview in flow_store.list_overview():
+    for overview in flow_store.list_overview(default_limit=None):
         if overview["barcode"] in seen:
             continue
         seen.add(overview["barcode"])

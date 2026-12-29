@@ -94,7 +94,7 @@ src/py_server/
 ├── engine.py                 数据库表定义与连接
 ├── db.py                     时间工具与初始化入口
 ├── report_csv_export.py      模板化 CSV 渲染
-├── quick_search.py           快速搜索表达式解析
+├── quick_search.py           快速搜索表达式解析、字段别名与显示值匹配
 └── seed.py                   演示数据生成
 ```
 
@@ -182,11 +182,11 @@ src/py_server/
 - `base.py`：事务上下文、结果适配和通用连接工具。
 - `master_data_repo.py`：主数据快照与分类替换，覆盖工序、设备（含工位数和工位启停状态快照）、治具、载具、程序、版本、程序计划、组件、工艺、路线和前道规则；旧 `process_step_resources` 已删除，不再参与快照和业务读写。
 - `process_resource_repo.py`：工艺资源新模型的读写与校验，覆盖工序设备型号、工位治具、组件程序绑定、允许载具型号、软件删除恢复、组件可用工艺反推和程序计划引用检查。
-- `flow_store.py`：统一库中当前在制、流转总览、流转事件和锁定事件的读写辅助。
+- `flow_store.py`：统一库中当前在制、流转总览、流转事件和锁定事件的读写辅助；流转总览无条件按 `updated_at DESC, id DESC` 取最近 50 条，有条件时在全库筛选，并提供全库去重筛选项。
 - `active_product_repo.py` / `product_flow_store.py`：在制与流程兼容适配层，不改变统一库数据语义。
 - `workpiece_repo.py`：工件档案、状态和锁定字段。
 - `report_details_store.py`：写入和读取 `test_records`、`test_record_details`。
-- `report_query_store.py`：测试报告筛选、明细合并、关联报告和记录明细读取。
+- `report_query_store.py`：测试报告整库筛选、快速搜索、全库去重筛选项、明细合并、关联报告和记录明细读取；无条件按 `test_execute_time DESC, id DESC` 取最近 50 条。
 - `dashboard_repo.py` / `dashboard_statistics_repo.py` / `dashboard_device_repo.py`：看板统计、设备工位快照和按“工艺 + 设备 + 工位”保存的监控显示配置。
 - `device_heartbeat_repo.py` / `device_station_repo.py` / `fixture_testunit_repo.py` / `station_test_state_repo.py` / `station_repo.py`：看板设备心跳、工位状态全量落库与启停、治具测试单元状态全量落库与启停及使用次数/上限维护、测试单元条码状态、报告聚合和工位状态摘要。
 - `open_variable_repo.py`：开放性变量存储。
@@ -204,7 +204,7 @@ src/py_server/
 - `shared/`：同源 API 客户端、WebSocket 重连、账号权限、模态框、表格搜索与 CSV 下载、公共 CSS。
 - `dashboard/`：看板 KPI、工位状态卡片、条码槽位、实时连接、统计页、工序汇总、监控设置和监控设备管理。槽位测试时间由 `started_at_ms / ended_at_ms / last_ended_at_ms` 计算并每秒刷新；页面加载和手动刷新重建空闲基准，WebSocket 推送只校准服务端时钟。
 - `workbench/`：工件入站扫描、配置进度折叠、载具仓位、在制与载具、工件释放与解锁。
-- `product-query/`：工件流转明细、测试履历、测试报告查询与模板 CSV 下载。
+- `product-query/`：工件流转明细、测试履历、测试报告查询与模板 CSV 下载；两个结果台账初始只请求无条件最近 50 条，筛选或快速搜索时由后端整库匹配，筛选项始终从独立全库去重接口加载。
 - `process-resources/`：工艺、工序、程序（含 `.7z` 版本发布、SHA 清单与每版本的程序计划设置增改删弹窗）、组件、设备（含工位数、工位设置、汇总有效状态和启用工位数）、治具（含测试单元数、测试单元启停、汇总有效状态、启用单元数、最高使用率和次数上限设置）、载具；工艺详情按工序维护路线备注，在工序切换按钮下方以摘要 + 弹窗维护允许载具型号，并维护设备型号配置、工位治具和组件程序绑定；可用性区域只展示当前工艺已配置组件在各工序的绑定完整性与可用性。设备/治具列表的汇总状态由父级总开关与子项原始状态实时计算，不回写父级字段。
 - `variables/`：开放性变量列表、JSON 编辑、层级视图与接口示例。
 - `assets/echarts/`：本地 ECharts 资源，离线可用。

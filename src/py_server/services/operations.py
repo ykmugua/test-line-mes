@@ -220,7 +220,7 @@ def list_locked_workpieces() -> list[dict]:
         str(row.get("barcode") or ""): row for row in active_product_repo.list_active()
     }
     overview_by_barcode = {
-        str(row.get("barcode") or ""): row for row in product_flow_store.list_overview()
+        str(row.get("barcode") or ""): row for row in product_flow_store.list_overview(default_limit=None)
     }
     barcodes = set(workpieces_by_barcode)
     barcodes.update(

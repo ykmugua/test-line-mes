@@ -48,3 +48,9 @@
 - `processes.component_no` 仅因兼容旧库保留，当前 API、UI 和运行时均不读写；旧 `process_step_resources` 已物理删除。
 - 旧 `/api/test-result`、自定义 `x-device-sn` / `x-timestamp` / `x-request-id` 请求头、V1.3 多数据库和按工序分库说明均为历史方案，已被后续统一库、统一信封和 V1.4 整数协议替代。
 - 旧设备-产品程序绑定、程序漂移判定和按程序不可信锁定工件不再属于当前运行链路。
+
+## 产品查询：测试报告/工件流转台账（2026-12-29）
+- `GET /api/ui/product/report-query`：无条件且未显式传 `limit` 时按 `test_execute_time DESC, id DESC` 返回最近 50 条；任一筛选或 `quick_search` 非空时在整库范围检索并返回全部匹配项（显式 `limit` 仍生效，无条件默认不再截 200）。
+- `GET /api/ui/product/flow-overview`：无条件且未显式传 `limit` 时按 `updated_at DESC, id DESC` 返回最近 50 条；任一筛选或 `quick_search` 非空时在整库范围检索并返回全部匹配项（显式 `limit` 仍生效）。
+- 下拉筛选为精确值匹配，`quick_search` 在精确筛选之后按 AND 应用。`report-filter-options` 与 `flow-filter-options` 均从整库去重，UI 不得到当前 50 行中推导。
+- `quick_search` 以结果台账中文表头为主要字段名并保留 raw 字段别名；未知字段/非法表达式返回 HTTP 400，不静默返回全部。字段级表达式同时支持显示值和原值：结果 `PASS/FAIL` 与 `1/0`、最终报告 `是/否` 与 `1/0`；`工位/治具单元/仓位` 中文别名按 1 基界面值解析，`station_no/fixture_unit_no/tray_slot` raw 字段按 0 基数据库值解析；普通模糊搜索同时匹配页面显示文本和数据库原值，数组字段按展示文本（逗号/顿号）参与匹配。

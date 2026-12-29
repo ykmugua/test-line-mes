@@ -89,10 +89,10 @@
                   <label class="filter-search-label" for="flow-quick-search">快速搜索</label>
                   <div class="filter-search-control">
                     <span class="filter-search-glyph" aria-hidden="true">⌕</span>
-                    <input id="flow-quick-search" type="search" placeholder="输入工件条码、关键词或表达式" title="支持模糊匹配和表达式搜索" autocomplete="off">
+                    <input id="flow-quick-search" type="search" placeholder="输入工件条码、关键词或 流转状态=IN_PROCESS" title="支持模糊匹配和表达式搜索" autocomplete="off">
                     <button class="btn" type="submit">搜索</button>
                   </div>
-                  <span class="filter-search-hint">支持 barcode=、component_code!= 等表达式</span>
+                  <span class="filter-search-hint">支持 工件条码=、载具号!= 等中文表头表达式</span>
                 </form>
                 <div class="query-grid">
                   <label class="field-label">工件条码<select id="flow-barcode"></select></label>
@@ -174,10 +174,10 @@
                   <label class="filter-search-label" for="report-quick-search">快速搜索</label>
                   <div class="filter-search-control">
                     <span class="filter-search-glyph" aria-hidden="true">⌕</span>
-                    <input id="report-quick-search" type="search" placeholder="输入工件条码、产品型号、关键词或表达式" title="支持模糊匹配和表达式搜索" autocomplete="off">
+                    <input id="report-quick-search" type="search" placeholder="输入工件条码、产品型号、关键词或 结果=PASS" title="支持模糊匹配和表达式搜索" autocomplete="off">
                     <button class="btn" type="submit">搜索</button>
                   </div>
-                  <span class="filter-search-hint">支持 barcode=、component_code!= 等表达式</span>
+                  <span class="filter-search-hint">支持 工件条码=、结果!=FAIL 等中文表头表达式</span>
                 </form>
                 <div class="query-grid">
                   <label class="field-label">工件条码<select id="report-barcode"></select></label>

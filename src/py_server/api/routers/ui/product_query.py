@@ -144,21 +144,30 @@ def ui_report_query(
     result: int | None = Query(default=None, ge=0, le=1),
     is_final_report: int | None = Query(default=None, ge=0, le=1),
     quick_search: str | None = Query(default=None),
-    limit: int = Query(default=200),
+    limit: int | None = Query(default=None, ge=0),
 ) -> list[dict]:
     """按新版 test_records 业务快照字段查询测试报告。"""
-    return report_query_store.query_reports(
-        barcode=barcode,
-        component_code=component_code,
-        process_code=process_code,
-        step_no=step_no,
-        device_code=device_code,
-        fixture_code=fixture_code,
-        result=result,
-        is_final_report=is_final_report,
-        quick_search=quick_search,
-        limit=limit,
-    )
+    try:
+        return report_query_store.query_reports(
+            barcode=barcode,
+            component_code=component_code,
+            process_code=process_code,
+            step_no=step_no,
+            device_code=device_code,
+            fixture_code=fixture_code,
+            result=result,
+            is_final_report=is_final_report,
+            quick_search=quick_search,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+@router.get("/api/ui/product/flow-filter-options")
+def ui_flow_filter_options() -> dict:
+    """工件流转筛选选项：条码/产品/工艺/载具号均来自全库去重。"""
+    return product_flow_store.filter_options()
 
 
 @router.get("/api/ui/product/flow-overview")
@@ -173,18 +182,23 @@ def ui_product_flow_overview(
     current_step: str | None = Query(default=None),
     process_code: str | None = Query(default=None),
     quick_search: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=0),
 ) -> list[dict]:
-    """执行 ui_product_flow_overview。"""
-    return product_flow_store.list_overview(
-        barcode=barcode,
-        componentcode=component_code,
-        traycode=tray_code,
-        device=last_test_device_code or last_test_device_id,
-        board_status=flow_status,
-        current_step=current_step,
-        tray_slot=tray_slot, process_code=process_code,
-        quick_search=quick_search,
-    )
+    """查询工件流转台账；无条件默认最近 50 条，有条件返回全部匹配。"""
+    try:
+        return product_flow_store.list_overview(
+            barcode=barcode,
+            componentcode=component_code,
+            traycode=tray_code,
+            device=last_test_device_code or last_test_device_id,
+            board_status=flow_status,
+            current_step=current_step,
+            tray_slot=tray_slot, process_code=process_code,
+            quick_search=quick_search,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 @router.get("/api/ui/product/active-products")

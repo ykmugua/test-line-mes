@@ -143,3 +143,31 @@ def test_product_query_ui_formats_integer_result_fields(client):
     assert "value === 0" in columns_js
     assert "formatFinalReport" in common_js
     assert "formatResult(report.result)" in common_js
+
+
+def test_product_query_frontend_hints_and_request_semantics(client):
+    page = client.get("/ui/product-query/").text
+    assert "barcode=" not in page
+    assert "component_code=" not in page
+    assert "工件条码=" in page
+    assert "结果=PASS" in page
+    assert "支持 工件条码=、载具号!= 等中文表头表达式" in page
+    assert "支持 工件条码=、结果!=FAIL 等中文表头表达式" in page
+
+    flow_js = client.get("/ui/product-query/flow-query.js").text
+    assert 'api.get("/api/ui/product/flow-overview");' in flow_js
+    assert 'api.get("/api/ui/product/flow-filter-options")' in flow_js
+    assert 'api.get("/api/ui/product/flow-overview", {' in flow_js
+    assert "_populateFilterOptions" not in flow_js
+    assert 'this.elements.resultsMeta.textContent = this._hasActiveCriteria()' in flow_js
+    assert '? `匹配 ${rows.length} 条`' in flow_js
+    assert ': "最近 50 条";' in flow_js
+    assert "limit:" not in flow_js
+
+    report_js = client.get("/ui/product-query/report-query.js").text
+    assert 'api.get("/api/ui/product/report-filter-options")' in report_js
+    assert 'api.get("/api/ui/product/report-query", {' in report_js
+    assert 'this.elements.resultsMeta.textContent = this._hasActiveCriteria()' in report_js
+    assert '? `匹配 ${rows.length} 条`' in report_js
+    assert ': "最近 50 条";' in report_js
+    assert "limit:" not in report_js

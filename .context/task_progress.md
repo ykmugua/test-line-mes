@@ -285,3 +285,9 @@
 - 同步数据库约定、MES 上传协议、设备端 API、README 与 `.context`。
 - tests/test_upload_v1.py 新增 6 个幂等键测试（新格式、testlongtime 不同判重、明细/程序不同判重、barcode/device/time 不同可成功、stationunit 不同判重、旧 test_no 不回填）。
 - 验证：test_upload_v1 + test_acceptance 41 passed；全量 pytest 待本条记录后执行。
+
+## 2026-12-29 测试报告/工件流转查询修复
+- 测试报告与工件流转无条件默认最近 50 条，分别按 `test_execute_time DESC, id DESC` 与 `updated_at DESC, id DESC` 排序；任一筛选/快速搜索覆盖整库并返回全部匹配，显式 `limit` 继续生效。
+- 快速搜索支持中文表头/raw 字段别名、结果显示值/数据库原值、数组展示文本，以及工位/治具单元/仓位的中文 1 基与 raw 0 基隔离语义；未知字段与非法表达式返回 400。
+- 报告/流转筛选项改为全库去重接口；flow 新增 `/api/ui/product/flow-filter-options`，前端下拉不再从当前结果推导。
+- 新增报告/流转 >50 条、早期记录命中、AND 组合、排序、值转换、筛选项和前端提示/请求断言测试；完整 pytest（默认 6 worker）261 passed，修改 JS `node --check` 通过。

@@ -7,6 +7,7 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     page = client.get("/ui/workbench/")
     assert page.status_code == 200
     assert "工位操作台" in page.text
+    assert page.headers["cache-control"] == "no-cache"
     assert "/ui/workbench/workbench.js" in page.text
     assert "cdn.jsdelivr.net" not in page.text
     assert 'id="inbound-product"' in page.text
@@ -61,7 +62,11 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     ):
         response = client.get(asset)
         assert response.status_code == 200, asset
+        assert response.headers["cache-control"] == "no-cache", asset
 
+    api_response = client.get("/api/ui/workpieces/locked")
+    assert api_response.status_code == 200
+    assert api_response.headers.get("cache-control") != "no-cache"
     css = client.get("/ui/workbench/workbench.css").text
     assert "primary-soft" not in css
     assert "#e8f0ff" not in css
@@ -96,7 +101,10 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert "/api/ui/workbench/tray-unbind/batch" in active_js
     assert "/api/ui/unlock/batch" in unlock_js
     assert "chunkList(" in active_js
+    assert "处理中... 已完成" in active_js
+    assert "解绑中... 已完成" in active_js
     assert "chunkList(" in unlock_js
+    assert "解锁中... 已完成" in unlock_js
     shared_js = client.get("/ui/workbench/workbench-shared.js").text
     assert "export function chunkList(" in shared_js
     assert "BATCH_CHUNK_SIZE = 500" in shared_js

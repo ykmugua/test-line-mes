@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -41,6 +42,20 @@ app = FastAPI(
     docs_url=None,
 )
 
+
+def ui_page_response(path: Path) -> FileResponse:
+    """返回 /ui/ 页面文件；统一禁用浏览器缓存，保证前端代码更新后立即生效。"""
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """静态文件挂载；响应统一带 Cache-Control: no-cache，浏览器每次校验版本（304 仍可用）。"""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
 app.mount("/static/swagger", StaticFiles(directory=config.swagger_static_dir()), name="swagger_static")
 app.add_api_websocket_route("/ws/dashboard", dashboard_websocket)
 
@@ -60,40 +75,40 @@ def ui_root_redirect() -> RedirectResponse:
 @app.get("/ui/dashboard/", include_in_schema=False)
 def dashboard_page() -> FileResponse:
     """返回原生测试数据看板 HTML。"""
-    return FileResponse(config.ui_dir() / "dashboard" / "index.html")
+    return ui_page_response(config.ui_dir() / "dashboard" / "index.html")
 
 
 @app.get("/ui/workbench/", include_in_schema=False)
 def workbench_page() -> FileResponse:
     """返回原生工位操作台 HTML。"""
-    return FileResponse(config.ui_dir() / "workbench" / "index.html")
+    return ui_page_response(config.ui_dir() / "workbench" / "index.html")
 
 
 @app.get("/ui/product-query/", include_in_schema=False)
 def product_query_page() -> FileResponse:
     """返回原生产品查询 HTML。"""
-    return FileResponse(config.ui_dir() / "product-query" / "index.html")
+    return ui_page_response(config.ui_dir() / "product-query" / "index.html")
 
 
 @app.get("/ui/variables/", include_in_schema=False)
 def variables_page() -> FileResponse:
     """返回原生开放性变量 HTML。"""
-    return FileResponse(config.ui_dir() / "variables" / "index.html")
+    return ui_page_response(config.ui_dir() / "variables" / "index.html")
 
 
 @app.get("/ui/process-resources/", include_in_schema=False)
 def process_resources_page() -> FileResponse:
     """返回原生工艺与资源 HTML。"""
-    return FileResponse(config.ui_dir() / "process-resources" / "index.html")
+    return ui_page_response(config.ui_dir() / "process-resources" / "index.html")
 
 
 @app.get("/ui/feature-modules/", include_in_schema=False)
 def feature_modules_page() -> FileResponse:
     """返回原生功能模块配置 HTML。"""
-    return FileResponse(config.ui_dir() / "feature-modules" / "index.html")
+    return ui_page_response(config.ui_dir() / "feature-modules" / "index.html")
 
 
-app.mount("/ui", StaticFiles(directory=config.ui_dir(), html=True), name="ui")
+app.mount("/ui", NoCacheStaticFiles(directory=config.ui_dir(), html=True), name="ui")
 
 
 @app.get("/docs", include_in_schema=False)

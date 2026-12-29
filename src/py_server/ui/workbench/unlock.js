@@ -403,6 +403,9 @@ export class UnlockView {
       .filter(Boolean);
     const results = [];
     const failures = [];
+    const total = workpieces.length;
+    let completed = 0;
+    const progressHint = this.elements.selectionHint;
     for (const chunk of chunkList(workpieces)) {
       try {
         const result = await api.post("/api/ui/unlock/batch", {
@@ -420,6 +423,8 @@ export class UnlockView {
       } catch (error) {
         for (const barcode of chunk) failures.push(`${barcode}: ${error.message || error}`);
       }
+      completed += chunk.length;
+      if (progressHint) progressHint.textContent = `解锁中... 已完成 ${completed} / ${total}`;
     }
     const unlockedCount = results.length;
     this.busy = false;

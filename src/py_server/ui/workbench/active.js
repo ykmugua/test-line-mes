@@ -494,8 +494,12 @@ export class ActiveView {
         else failures.push(`${item.key}: ${item.error}`);
       }
     };
-    if (boundRows.length) {
-      const boundBarcodes = boundRows.map((row) => cleanText(row.barcode)).filter(Boolean);
+    const boundBarcodes = boundRows.map((row) => cleanText(row.barcode)).filter(Boolean);
+    const freeBarcodes = freeRows.map((row) => cleanText(row.barcode)).filter(Boolean);
+    const totalActions = boundBarcodes.length + freeBarcodes.length;
+    let completedActions = 0;
+    const progressHint = this.elements.selectionHint;
+    if (boundBarcodes.length) {
       for (const chunk of chunkList(boundBarcodes)) {
         try {
           const result = await api.post("/api/ui/workbench/workpiece-release/batch", {
@@ -507,10 +511,11 @@ export class ActiveView {
         } catch (error) {
           for (const barcode of chunk) failures.push(`${barcode}: ${error.message || error}`);
         }
+        completedActions += chunk.length;
+        if (progressHint) progressHint.textContent = `处理中... 已完成 ${completedActions} / ${totalActions}`;
       }
     }
-    if (freeRows.length) {
-      const freeBarcodes = freeRows.map((row) => cleanText(row.barcode)).filter(Boolean);
+    if (freeBarcodes.length) {
       for (const chunk of chunkList(freeBarcodes)) {
         try {
           const result = await api.post("/api/ui/workbench/workpiece-downline/batch", {
@@ -522,6 +527,8 @@ export class ActiveView {
         } catch (error) {
           for (const barcode of chunk) failures.push(`${barcode}: ${error.message || error}`);
         }
+        completedActions += chunk.length;
+        if (progressHint) progressHint.textContent = `处理中... 已完成 ${completedActions} / ${totalActions}`;
       }
     }
     this.busy = false;
@@ -557,6 +564,9 @@ export class ActiveView {
     const traycodes = trays.map((tray) => tray.traycode);
     const done = [];
     const failures = [];
+    const totalTrays = traycodes.length;
+    let completedTrays = 0;
+    const progressHint = this.elements.selectionHint;
     for (const chunk of chunkList(traycodes)) {
       try {
         const result = await api.post("/api/ui/workbench/tray-unbind/batch", {
@@ -576,6 +586,8 @@ export class ActiveView {
       } catch (error) {
         for (const traycode of chunk) failures.push(`${traycode}: ${error.message || error}`);
       }
+      completedTrays += chunk.length;
+      if (progressHint) progressHint.textContent = `解绑中... 已完成 ${completedTrays} / ${totalTrays}`;
     }
     this.busy = false;
     this._clearSelection();

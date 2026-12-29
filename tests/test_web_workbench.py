@@ -72,6 +72,9 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert ".workbench-tab.active" in css
     assert ".wb-slot-grid" in css
     assert ".wb-table-scroll" in css
+    assert "--table-visible-rows: 11" in css
+    assert "--table-header-height: 37px" in css
+    assert "--table-row-height: 39px" in css
     inbound_js = client.get("/ui/workbench/inbound.js").text
     unlock_js = client.get("/ui/workbench/unlock.js").text
     active_js = client.get("/ui/workbench/active.js").text
@@ -88,6 +91,10 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert "可补位" in inbound_js
     assert "/api/ui/workbench/workpiece-release" in active_js
     assert "/api/ui/workbench/workpiece-downline" in active_js
+    assert "/api/ui/workbench/workpiece-release/batch" in active_js
+    assert "/api/ui/workbench/workpiece-downline/batch" in active_js
+    assert "/api/ui/workbench/tray-unbind/batch" in active_js
+    assert "/api/ui/unlock/batch" in unlock_js
     assert "data-active-select" in active_js
     assert "data-active-tray-select" in active_js
     assert "_toggleSelectAll" in active_js

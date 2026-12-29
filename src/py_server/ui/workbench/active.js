@@ -475,32 +475,48 @@ export class ActiveView {
       danger: true,
     });
     if (!confirmed) return;
+    const operator = currentOperator();
+    if (!operator) {
+      this.error = "侧边栏操作员不能为空";
+      this.render();
+      return;
+    }
     this.busy = true;
     this.error = "";
     this.render();
     const done = [];
     const failures = [];
-    for (const row of selectedRows) {
-      const barcode = cleanText(row.barcode);
-      if (!barcode) continue;
+    const collectResults = (result, label) => {
+      const results = Array.isArray(result?.results) ? result.results : [];
+      for (const item of results) {
+        if (item.ok) done.push(`${item.key} ${label}`);
+        else failures.push(`${item.key}: ${item.error}`);
+      }
+    };
+    if (boundRows.length) {
+      const boundBarcodes = boundRows.map((row) => cleanText(row.barcode)).filter(Boolean);
       try {
-        if (isMissingTray(row.traycode)) {
-          await api.post("/api/ui/workbench/workpiece-downline", {
-            barcode,
-            operator: currentOperator(),
-            confirmed: true,
-          });
-          done.push(`${barcode} 已下线`);
-        } else {
-          await api.post("/api/ui/workbench/workpiece-release", {
-            barcode,
-            operator: currentOperator(),
-            confirmed: true,
-          });
-          done.push(`${barcode} 已解绑`);
-        }
+        const result = await api.post("/api/ui/workbench/workpiece-release/batch", {
+          barcodes: boundBarcodes,
+          operator,
+          confirmed: true,
+        });
+        collectResults(result, "已解绑");
       } catch (error) {
-        failures.push(`${barcode}: ${error.message || error}`);
+        for (const barcode of boundBarcodes) failures.push(`${barcode}: ${error.message || error}`);
+      }
+    }
+    if (freeRows.length) {
+      const freeBarcodes = freeRows.map((row) => cleanText(row.barcode)).filter(Boolean);
+      try {
+        const result = await api.post("/api/ui/workbench/workpiece-downline/batch", {
+          barcodes: freeBarcodes,
+          operator,
+          confirmed: true,
+        });
+        collectResults(result, "已下线");
+      } catch (error) {
+        for (const barcode of freeBarcodes) failures.push(`${barcode}: ${error.message || error}`);
       }
     }
     this.busy = false;
@@ -524,23 +540,35 @@ export class ActiveView {
       danger: true,
     });
     if (!confirmed) return;
+    const operator = currentOperator();
+    if (!operator) {
+      this.error = "侧边栏操作员不能为空";
+      this.render();
+      return;
+    }
     this.busy = true;
     this.error = "";
     this.render();
+    const traycodes = trays.map((tray) => tray.traycode);
     const done = [];
     const failures = [];
-    for (const tray of trays) {
-      try {
-        const result = await api.post("/api/ui/workbench/tray-unbind", {
-          traycode: tray.traycode,
-          operator: currentOperator(),
-          confirmed: true,
-        });
-        const freed = Number(result?.count ?? tray.count) || tray.count;
-        done.push(`${tray.traycode}（${freed} 个工件）`);
-      } catch (error) {
-        failures.push(`${tray.traycode}: ${error.message || error}`);
+    try {
+      const result = await api.post("/api/ui/workbench/tray-unbind/batch", {
+        traycodes,
+        operator,
+        confirmed: true,
+      });
+      const results = Array.isArray(result?.results) ? result.results : [];
+      for (const item of results) {
+        if (item.ok) {
+          const freed = Number(item.data?.count ?? trays.find((tray) => tray.traycode === item.key)?.count) || 0;
+          done.push(`${item.key}（${freed} 个工件）`);
+        } else {
+          failures.push(`${item.key}: ${item.error}`);
+        }
       }
+    } catch (error) {
+      for (const traycode of traycodes) failures.push(`${traycode}: ${error.message || error}`);
     }
     this.busy = false;
     this._clearSelection();

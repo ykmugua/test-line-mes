@@ -110,6 +110,36 @@ class UnlockIn(BaseModel):
     note: str | None = None
     confirmed: bool = False
 
+class UnlockBatchIn(BaseModel):
+    """工位操作台批量解锁请求。"""
+    workpieces: list[str] = Field(default_factory=list)
+    operator: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    target_step: str | None = None
+    note: str | None = None
+    confirmed: bool = False
+
+
+class WorkpieceReleaseBatchIn(BaseModel):
+    """批量工件解绑（释放载具仓位）请求。"""
+    barcodes: list[str] = Field(default_factory=list)
+    operator: str = Field(min_length=1)
+    confirmed: bool = False
+
+
+class WorkpieceDownlineBatchIn(BaseModel):
+    """批量无载具工件下线请求。"""
+    barcodes: list[str] = Field(default_factory=list)
+    operator: str = Field(min_length=1)
+    confirmed: bool = False
+
+
+class TrayUnbindBatchIn(BaseModel):
+    """批量载具解绑请求。"""
+    traycodes: list[str] = Field(default_factory=list)
+    operator: str = Field(min_length=1)
+    confirmed: bool = False
+
 class MasterDataIn(BaseModel):
     """MasterDataIn 类。"""
     rows: list[dict] = Field(default_factory=list)

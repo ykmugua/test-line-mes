@@ -397,29 +397,32 @@ export class UnlockView {
     this.error = "";
     this.message = "";
     this.render();
-    const unlocked = [];
-    const failures = [];
-    for (const row of selectedRows) {
-      const barcode = cleanText(row.barcode || row.workpiece);
-      if (!barcode) continue;
-      try {
-        await api.post("/api/ui/unlock", {
-          workpiece: barcode,
-          operator,
-          reason: "工位操作台列表解锁",
-          target_step: targetStep,
-          confirmed: true,
-        });
-        unlocked.push(barcode);
-      } catch (error) {
-        failures.push(`${barcode}: ${error.message || error}`);
-      }
+    const workpieces = selectedRows
+      .map((row) => cleanText(row.barcode || row.workpiece))
+      .filter(Boolean);
+    let results = [];
+    let batchError = "";
+    try {
+      const result = await api.post("/api/ui/unlock/batch", {
+        workpieces,
+        operator,
+        reason: "工位操作台列表解锁",
+        target_step: targetStep,
+        confirmed: true,
+      });
+      results = Array.isArray(result?.results) ? result.results : [];
+    } catch (error) {
+      batchError = `批量解锁失败：${error.message || error}`;
     }
+    const failures = results
+      .filter((item) => !item.ok)
+      .map((item) => `${item.key}: ${item.error}`);
+    const unlockedCount = results.length - failures.length;
     this.busy = false;
     this.selected.clear();
     this.app.markActiveStale?.();
-    this.error = failures.length ? `部分工件解锁失败：${failures.join("；")}` : "";
-    this.message = unlocked.length ? `已解锁 ${unlocked.length} 个工件：${unlocked.join("、")}` : "";
+    this.error = batchError || (failures.length ? `部分工件解锁失败：${failures.join("；")}` : "");
+    this.message = unlockedCount ? `已解锁 ${unlockedCount} 个工件` : "";
     await this.load();
     if (this.message) this.app.notify?.(this.message, "success");
     if (this.error) this.app.notify?.(this.error, "error");

@@ -5,7 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from ....services import operations as services
-from ...schemas import UnlockIn, UpstreamRulesIn
+from ....services.common import NotFoundError, ValidationError
+from ...schemas import UnlockBatchIn, UnlockIn, UpstreamRulesIn
+from .batch import batch_response, validate_batch_keys
 
 router = APIRouter(tags=["interlock"])
 
@@ -44,6 +46,26 @@ def ui_unlock(payload: UnlockIn) -> dict:
         note=payload.note,
     )
 
+
+@router.post("/api/ui/unlock/batch")
+def ui_unlock_batch(payload: UnlockBatchIn) -> dict:
+    """批量解锁工件；逐条独立事务，单条失败不影响其余。"""
+    workpieces = validate_batch_keys(payload.workpieces, "工件条码列表")
+    results: list[dict] = []
+    for workpiece in workpieces:
+        try:
+            data = services.unlock_workpiece(
+                workpiece=workpiece,
+                operator=payload.operator,
+                reason=payload.reason,
+                confirmed=payload.confirmed,
+                target_step=payload.target_step,
+                note=payload.note,
+            )
+            results.append({"key": workpiece, "ok": True, "data": data})
+        except (ValidationError, NotFoundError) as exc:
+            results.append({"key": workpiece, "ok": False, "error": str(exc)})
+    return batch_response(results)
 
 @router.get("/api/ui/upstream")
 def ui_upstream() -> list[dict]:

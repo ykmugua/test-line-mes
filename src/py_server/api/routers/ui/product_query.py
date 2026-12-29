@@ -16,7 +16,8 @@ from ....repositories import active_product_repo, master_data_repo, product_flow
 from ....services.common import NotFoundError, ValidationError
 from ....services.feature_modules import require_enabled as require_feature
 from ...schemas_workbench import WorkpieceDownlineIn, WorkpieceReleaseIn
-from ...schemas import WorkbenchInboundIn, WorkbenchTrayUnbindIn
+from ..common.batch import batch_response, validate_batch_keys
+from ...schemas import (WorkbenchInboundIn, TrayUnbindBatchIn, WorkbenchTrayUnbindIn, WorkpieceDownlineBatchIn, WorkpieceReleaseBatchIn)
 
 router = APIRouter(tags=["product_query"])
 
@@ -289,6 +290,25 @@ def ui_workbench_inbound(payload: WorkbenchInboundIn) -> dict:
     return result
 
 
+@router.post("/api/ui/workbench/workpiece-downline/batch")
+def ui_workpiece_downline_batch(payload: WorkpieceDownlineBatchIn) -> dict:
+    """批量无载具工件下线；逐条独立事务，单条失败不影响其余。"""
+    require_feature("flow")
+    barcodes = validate_batch_keys(payload.barcodes, "工件条码列表")
+    results: list[dict] = []
+    for barcode in barcodes:
+        try:
+            data = services.downline_workpiece(
+                barcode=barcode,
+                operator=payload.operator,
+                confirmed=payload.confirmed,
+            )
+            results.append({"key": barcode, "ok": True, "data": data})
+        except (ValidationError, NotFoundError) as exc:
+            results.append({"key": barcode, "ok": False, "error": str(exc)})
+    dashboard_events.notify("devices")
+    return batch_response(results)
+
 @router.post("/api/ui/workbench/workpiece-downline")
 def ui_workpiece_downline(payload: WorkpieceDownlineIn) -> dict:
     """执行 ui_workpiece_downline。"""
@@ -302,6 +322,25 @@ def ui_workpiece_downline(payload: WorkpieceDownlineIn) -> dict:
     return result
 
 
+@router.post("/api/ui/workbench/workpiece-release/batch")
+def ui_workpiece_release_batch(payload: WorkpieceReleaseBatchIn) -> dict:
+    """批量工件解绑（释放载具仓位）；逐条独立事务，单条失败不影响其余。"""
+    require_feature("flow")
+    barcodes = validate_batch_keys(payload.barcodes, "工件条码列表")
+    results: list[dict] = []
+    for barcode in barcodes:
+        try:
+            data = services.release_workpiece(
+                barcode=barcode,
+                operator=payload.operator,
+                confirmed=payload.confirmed,
+            )
+            results.append({"key": barcode, "ok": True, "data": data})
+        except (ValidationError, NotFoundError) as exc:
+            results.append({"key": barcode, "ok": False, "error": str(exc)})
+    dashboard_events.notify("devices")
+    return batch_response(results)
+
 @router.post("/api/ui/workbench/workpiece-release")
 def ui_workpiece_release(payload: WorkpieceReleaseIn) -> dict:
     """执行 ui_workpiece_release。"""
@@ -314,6 +353,25 @@ def ui_workpiece_release(payload: WorkpieceReleaseIn) -> dict:
     dashboard_events.notify("devices")
     return result
 
+
+@router.post("/api/ui/workbench/tray-unbind/batch")
+def ui_workbench_tray_unbind_batch(payload: TrayUnbindBatchIn) -> dict:
+    """批量载具解绑；逐条独立事务，单条失败不影响其余。"""
+    require_feature("flow")
+    traycodes = validate_batch_keys(payload.traycodes, "载具号列表")
+    results: list[dict] = []
+    for traycode in traycodes:
+        try:
+            data = services.unbind_tray(
+                traycode=traycode,
+                operator=payload.operator,
+                confirmed=payload.confirmed,
+            )
+            results.append({"key": traycode, "ok": True, "data": data})
+        except (ValidationError, NotFoundError) as exc:
+            results.append({"key": traycode, "ok": False, "error": str(exc)})
+    dashboard_events.notify("devices")
+    return batch_response(results)
 
 @router.post("/api/ui/workbench/tray-unbind")
 def ui_workbench_tray_unbind(payload: WorkbenchTrayUnbindIn) -> dict:

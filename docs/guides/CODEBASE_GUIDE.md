@@ -343,6 +343,13 @@ PUT /api/ui/feature-modules/{module_key}
 ```
 
 管理员可编辑，工程师只读，操作员不显示入口且写接口返回非管理员错误；页面门控不是权限边界，服务端仍校验会话与角色。`program_manage` 关闭时阻止程序管理写接口，`program_download` 关闭时只阻止设备程序获取/文件下载，程序管理页面和 API 保持可用。其他能力/校验/动作的后续接入点见 [ADR-0037](../adr/0037-configurable-feature-modules-and-scope-policy.md)。
+
+### 8.7 工位批量操作与流转查询快路径
+
+- 批量端点 `POST /api/ui/unlock/batch`、`/api/ui/workbench/workpiece-release/batch`、`/api/ui/workbench/workpiece-downline/batch`、`/api/ui/workbench/tray-unbind/batch`：单次最多 500 条、逐条独立事务、单条失败记入结果继续执行，前端按 500 条自动分片并显示进度。
+- 流转查询快路径：`get_overview_by_barcode` 走等值 + 最新日志 `LIMIT 1` 的专用查询，`list_active` 用一次设备映射替代逐行解析并下推筛选；台账字段派生单源收敛在 `flow_store._assemble_overview_item`。
+- 查询热点索引（含新增热点列时的迁移登记）与批量语义的长期约束统一见 [ADR-0038](../adr/0038-workbench-batch-operations-and-query-fast-paths.md)；索引清单见 [产品流转数据库约定](../database/产品流转数据库约定.md)。
+
 ## 9. 测试与文档维护
 
 ```powershell

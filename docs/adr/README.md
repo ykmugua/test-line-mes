@@ -45,6 +45,7 @@
 | [0035](./0035-drop-legacy-process-step-resources.md) | 物理删除旧工序资源宽表 | 已接受 |
 | [0036](./0036-test-record-idempotency-key.md) | 测试报告幂等键改为 barcode/devicecode/testexecutetime | 已接受 |
 | [0037](./0037-configurable-feature-modules-and-scope-policy.md) | 可配置功能模块与作用域策略 | 已接受 |
+| [0038](./0038-workbench-batch-operations-and-query-fast-paths.md) | 工位批量操作端点与流转查询快路径 | 已接受 |
 
 ## 维护约定
 

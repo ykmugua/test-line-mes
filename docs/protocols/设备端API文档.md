@@ -775,11 +775,11 @@ GET /api/fixture/code?fixture_number=NB-NO-001
 - `/api/ui/program/*`
 - `/api/ui/product/*`
 - `/api/ui/interlock-check`
-- `/api/ui/workbench/*`
+- `/api/ui/workbench/*`（含 `/api/ui/workbench/workpiece-release/batch`、`/api/ui/workbench/workpiece-downline/batch`、`/api/ui/workbench/tray-unbind/batch`）
 - `/api/ui/open-variables`
 - `/api/ui/dashboard`
 - `/api/ui/stations/*`
-- `/api/ui/unlock`
+- `/api/ui/unlock`（含 `/api/ui/unlock/batch`）
 - `/api/ui/upstream`
 
 这些接口用于工艺与资源、产品查询、工位操作台、看板展示和页面管理。

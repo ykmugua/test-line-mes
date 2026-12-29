@@ -110,9 +110,10 @@
 当前 `test_records` 的 CSV 报告上下文中可使用以下字段（字段名与数据库列一致）：
 
 ```text
-id test_no barcode component_code process_code step_no device_code station_no
-fixture_code fixture_unit_no program_code program_version program_plan_name test_execute_time
-test_long_time result is_final_report fail_count fail_test_steps create_time
+id test_no workpiece_id barcode component_id component_code process_id process_code
+step_id step_no device_id device_code fixture_id station_no fixture_unit_no fixture_code
+program_id program_code program_version_id program_version program_plan_id program_plan_name
+test_execute_time test_long_time result is_final_report fail_count fail_test_steps create_time
 ```
 
 `test_record_details` 的明细上下文中可使用以下字段：
@@ -124,7 +125,8 @@ measure_value measure_unit test_result test_begin_time test_end_time
 
 说明：
 
-- `test_records` 的程序快照字段为 `program_code`、`program_version`、`program_plan_name`（内部 ID `program_id`、`program_version_id`、`program_plan_id` 不用于报告展示）；旧列 `program_name` 已废弃，不要在模板或协议中引用。
+- `test_records` 的程序快照字段为 `program_code`、`program_version`、`program_plan_name`（内部 ID `program_id`、`program_version_id`、`program_plan_id` 与工件关联列 `workpiece_id` 在模板中可用，但一般不用于报告展示）；旧列 `program_name` 兼容保留但已废弃，不要在模板或协议中引用。
+- `test_no` 是业务幂等键，由 `barcode|devicecode|testexecutetime` 组成（见 [ADR-0036](../adr/0036-test-record-idempotency-key.md)），同一报告重复上传不会产生新记录。
 - 旧记录新字段为 NULL 时导出为 `/`（模板默认值 `/`）。
 - 包含明细字段的模板行会按每条测试明细展开；不含明细字段的行只输出一次。报告头字段和明细字段可同时用于明细行。
 - 明细行的 `id` 指明细主键；报告头行的 `id` 指测试记录主键。模板若同时需要二者，建议使用业务字段或 `test_no` 避免歧义。

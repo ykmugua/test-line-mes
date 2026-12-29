@@ -15,7 +15,8 @@ from .websocket.dashboard import dashboard_websocket, run_dashboard_broadcaster
 from .routers.common import interlock
 from .routers.device import control, fixture, program, test_result, workpiece_check_in
 from .routers.device import open_variables
-from .routers.ui import dashboard, dashboard_devices, master_data, product_query, users
+from .routers.ui import dashboard, dashboard_devices, feature_modules, master_data, product_query, users
+from ..domain import FeatureDisabledError
 from ..services.common import ServiceError
 
 
@@ -86,6 +87,12 @@ def process_resources_page() -> FileResponse:
     return FileResponse(config.ui_dir() / "process-resources" / "index.html")
 
 
+@app.get("/ui/feature-modules/", include_in_schema=False)
+def feature_modules_page() -> FileResponse:
+    """返回原生功能模块配置 HTML。"""
+    return FileResponse(config.ui_dir() / "feature-modules" / "index.html")
+
+
 app.mount("/ui", StaticFiles(directory=config.ui_dir(), html=True), name="ui")
 
 
@@ -107,6 +114,12 @@ async def service_error_handler(_: Request, exc: ServiceError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
 
+@app.exception_handler(FeatureDisabledError)
+async def feature_disabled_error_handler(_: Request, exc: FeatureDisabledError) -> JSONResponse:
+    """功能模块关闭时统一返回 403 JSON。"""
+    return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+
 # 设备接口
 app.include_router(control.router)
 app.include_router(fixture.router)
@@ -118,6 +131,7 @@ app.include_router(interlock.router)
 app.include_router(open_variables.router)
 # UI 接口
 app.include_router(dashboard.router)
+app.include_router(feature_modules.router)
 app.include_router(dashboard_devices.router)
 app.include_router(master_data.router)
 app.include_router(product_query.router)

@@ -30,7 +30,7 @@
           <span class="nav-icon">▦</span>
           <span>测试数据看板</span>
         </a>
-        <a class="nav-item" href="/ui/workbench/">
+        <a class="nav-item" href="/ui/workbench/" data-feature-module="flow">
           <span class="nav-icon">⌘</span>
           <span>工位操作台</span>
         </a>
@@ -49,6 +49,10 @@
         <a class="nav-item" href="/ui/variables/">
           <span class="nav-icon">⌗</span>
           <span>开放性变量</span>
+        </a>
+        <a class="nav-item" href="/ui/feature-modules/" data-min-role="engineer">
+          <span class="nav-icon">▧</span>
+          <span>功能模块</span>
         </a>
       </nav>
 
@@ -82,7 +86,7 @@
             <div class="dashboard-tabs" role="tablist">
               <button class="dashboard-tab active" type="button" role="tab" data-tab="devices" aria-selected="true">设备页</button>
               <button class="dashboard-tab" type="button" role="tab" data-tab="steps" aria-selected="false">工序页</button>
-              <button class="dashboard-tab" type="button" role="tab" data-tab="statistics" aria-selected="false">统计页</button>
+              <button class="dashboard-tab" type="button" role="tab" data-tab="statistics" data-feature-module="test_report" aria-selected="false">统计页</button>
             </div>
             <div class="dashboard-tabs-actions">
               <button id="fullscreen-toggle" class="btn small" type="button">全屏</button>

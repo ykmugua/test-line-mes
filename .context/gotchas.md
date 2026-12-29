@@ -62,7 +62,7 @@
 
 - `station_test_states` 由 `test-start` / `test-end` 驱动，`stationunit`、`fixtureunit` 均为 0 基；同一 `(device_id, station_no, fixture_unit_no)` 同一时刻只有一条状态，`test-start` 可开启新一轮，`test-end` 重复相同结果幂等、不同结果冲突。
 - `test-end` 请求严格只收 `device_id / stationunit / fixtureunit / barcode / result`，额外字段返回 422；结束时间固定取服务端业务时间，客户端不能覆盖，`reason` 列保留但固定写空串。
-- `/api/v1/test-results` 不修改看板工位/条码状态；成功写入新报告后按 `fixture_id + fixture_unit_no` 给 `fixture_testunit_states.usage_count` 加 1，PASS/FAIL 都计、重复幂等上传不计，达到上限不阻止报告上传。
+- `/api/v1/test-results` 不修改看板工位/条码状态；`fixture_usage.track` 开启时成功写入新报告后按 `fixture_id + fixture_unit_no` 给 `fixture_testunit_states.usage_count` 加 1，PASS/FAIL 都计、重复幂等上传不计，达到上限不阻止报告上传；该计量独立于 `flow`。
 - `usage_limit_reached` 是 `max_usage_count IS NOT NULL AND usage_count >= max_usage_count` 的派生值，不能回写 `enabled`；人工重置只清零次数，保留启停和上限。
 - `GET /api/fixture/code` 按去首尾空格的 `fixture_number` 精确查询未删除治具；不设唯一约束，命中多条返回 409，已禁用仍返回但不拦截。
 
@@ -71,7 +71,7 @@
 - `station_no`、`fixture_unit_no`、`tray_slot` 在数据库、后端内部、API 和设备协议中统一 0 基；UI 文本和 CSV 单字段占位符显示 +1。不要在代码里用 `or 1`、`|| 1` 或 `if (!stationNo)` 把合法 0 改成 1；数量字段才用 `max(1, ... or 1)`。
 - 原有 `station_fixtures_json` 迁移必须沿用旧库兼容逻辑；新功能不得解析 JSON 或在新表中复制宽表字段。
 - 设备端 JSON 响应必须用 `DeviceEnvelope` 统一信封；路由注解同时出现 dict/JSONResponse 时要显式声明 `response_model`，否则 FastAPI 可能在导入时响应模型失败。
-- `/api/program` 当前不是设备绑定查询：`device_id` 只回显，`product` 仅按 `programs.program_name` 过滤；`/api/program/status` 与联锁程序可信兼容项恒为可信，不能在新功能里重新假设存在设备-产品绑定表。
+- `/api/program` 默认（`program.download.resolve_by_binding` 关闭）仍是旧行为：`device_id` 必填回显，`product` 仅按 `programs.program_name` 过滤；模块开启后才按显式程序标识/组件程序绑定/barcode 当前流程/唯一绑定解析。`/api/program/status` 与联锁程序可信兼容项恒为可信，不能重新假设存在设备-产品绑定表。
 - 报告 CSV 模板目录为 `data/db_to_csv_template/`；`docs/report-csv/示例模板.csv` 是仓库参考，两个文件字段必须一致。模板使用当前 `test_records` / `test_record_details` 字段，序号字段按 1 基显示；明细行只要引用任一明细字段就按每条明细展开，空模板保留空行，输出统一为逗号分隔。
 - CSV 时间解析必须只接受含日期的字符串或含冒号的时间串，避免把普通数值误判为日期；时间差输出 `HH:MM:SS[.mmm]`，超过 24 小时保留总小时位。
 - 数据表组件/接口代码中不要把模板空占位符误当作合法业务键；该系统的缺失值常量是 `/`，正常空字符串与 `/` 在模板层都按空值处理。
@@ -104,3 +104,15 @@
 - `quick_search` 表达式中的中文 `工位`、`治具单元`、`仓位` 是 UI 1 基语义，匹配前需减 1；使用 raw 字段名 `station_no`、`fixture_unit_no`、`tray_slot` 时直接按数据库 0 基值比较，不能同时匹配两种含义。普通模糊搜索则同时匹配显示文本与数据库原值。
 - `flow_store.list_overview()` 默认无条件是最近 50 条；内部需要全量流转快照的调用（如 `product_query_repo`、锁定工件聚合）必须显式传 `default_limit=None`，否则会被默认 50 截断。
 - 测试报告/流转筛选项必须调用全库去重接口，不能由前端当前 50 条结果生成；快速搜索 placeholder/hint 只能展示中文表头示例。
+
+
+## 55. 2026-12-29 功能模块与解耦上传
+
+- 功能模块只注册真实实现处理器：首批 15 个 key 在 `domain/feature_modules.py`；不要在 UI 暴露 `program_status`、`station_monitor`、`workbench`、`open_variables` 等尚未接入的开关。
+- 依赖强制关闭必须递归求值，并按 `工序覆盖 > 工艺覆盖 > 全局覆盖 > 默认值` 取基值；依赖判断发生在基值之后，返回给页面的 `blocked_by` 是直接依赖，`effective_source` 为 `dependency`。
+- `flow_store.get_overview_by_barcode()` 通过 `_overview_items()` 用最新流转事件的 `to_step` 覆盖快照 `current_step`；上传失败时不要把 `LOCK` 写进事件 `to_step`，否则后续按 overview 解析会得到非法工序。失败事件保留当前工序为 `to_step`，`next_step` 仍可保存 `LOCK`。
+- `test_records.workpiece_id` 的 NOT NULL 约束不能靠 ALTER TABLE 取消；迁移必须在关闭外键的 rebuild session 中按 `test_records` 元数据重建并复制数据。新库直接可空，旧库迁移幂等。
+- `program.download.enabled_only=false` 只放宽 `/api/program` 查询选择；`GET /programs/{filename}` 仍必须拒绝停用/删除版本，避免把停用版本文件直接交给设备。
+- 流关闭上传报告仍要写 `test_records` 并保留 `test_record_details`；不要因为 `workpiece_id` 为空而跳过明细或让报告查询/CSV 依赖 `flow_workpieces`。
+- `test_report` 能力不只门控上传，还覆盖报告索引/查询/明细/筛选项、看板统计接口/选项和报告 CSV；对应 UI 页签必须同步置灰，前后端都不能只检查上传。
+- 历史补传判断必须逐个解析同条码已有 `test_execute_time` 后再比较 datetime，不能直接比较未补零字符串；历史补传仍写报告、明细、治具计量和统计，但跳过 `_apply_flow_actions`，且当前工序配置不可用时应走只读上下文兜底而不是拒绝报告事实。

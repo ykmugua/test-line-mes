@@ -12,6 +12,7 @@ from ..repositories.base import Conn, with_read_conn
 from datetime import timedelta
 from typing import Iterable
 from .common import ConflictError, NotFoundError, ValidationError, _clean_text, _read, _tx
+from .feature_modules import require_enabled as require_feature
 from .programs import _resolve_product
 
 
@@ -293,6 +294,7 @@ def unlock_workpiece(
     workpiece, operator, reason, confirmed=False, target_step=None, note=None
 ) -> dict:
     """解锁workpiece。"""
+    require_feature("flow")
     workpiece = _clean_text(workpiece, "工件码", max_len=128)
     operator = _clean_text(operator, "解锁人", max_len=64)
     reason = _clean_text(reason, "解锁原因", max_len=512)

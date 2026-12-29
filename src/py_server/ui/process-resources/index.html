@@ -30,7 +30,7 @@
           <span class="nav-icon">▦</span>
           <span>测试数据看板</span>
         </a>
-        <a class="nav-item" href="/ui/workbench/">
+        <a class="nav-item" href="/ui/workbench/" data-feature-module="flow">
           <span class="nav-icon">⌘</span>
           <span>工位操作台</span>
         </a>
@@ -49,6 +49,10 @@
         <a class="nav-item" href="/ui/variables/">
           <span class="nav-icon">⌗</span>
           <span>开放性变量</span>
+        </a>
+        <a class="nav-item" href="/ui/feature-modules/" data-min-role="engineer">
+          <span class="nav-icon">▧</span>
+          <span>功能模块</span>
         </a>
       </nav>
 
@@ -83,7 +87,7 @@
             <button class="resource-tab" type="button" role="tab" data-resource-tab="steps" aria-selected="false">
               <span>工序</span>
             </button>
-            <button class="resource-tab" type="button" role="tab" data-resource-tab="programs" aria-selected="false">
+            <button class="resource-tab" type="button" role="tab" data-resource-tab="programs" data-feature-module="program_manage" aria-selected="false">
               <span>程序</span>
             </button>
             <button class="resource-tab" type="button" role="tab" data-resource-tab="components" aria-selected="false">

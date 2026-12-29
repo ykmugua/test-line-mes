@@ -14,6 +14,7 @@ from ...websocket.dashboard import dashboard_events
 from .... import config, report_csv_export, services
 from ....repositories import active_product_repo, master_data_repo, product_flow_store, report_query_store
 from ....services.common import NotFoundError, ValidationError
+from ....services.feature_modules import require_enabled as require_feature
 from ...schemas_workbench import WorkpieceDownlineIn, WorkpieceReleaseIn
 from ...schemas import WorkbenchInboundIn, WorkbenchTrayUnbindIn
 
@@ -39,6 +40,7 @@ def ui_query_workpieces(
     limit: int = Query(default=200),
 ) -> list[dict]:
     """执行 ui_query_workpieces。"""
+    require_feature("flow")
     return services.query_workpieces(
         product=product, workpiece=workpiece, device=device,
         board_status=board_status, current_step=current_step, test_step=test_step,
@@ -49,6 +51,7 @@ def ui_query_workpieces(
 @router.get("/api/ui/product/workpiece/{workpiece}/detail")
 def ui_workpiece_detail(workpiece: str) -> dict:
     """执行 ui_workpiece_detail。"""
+    require_feature("flow")
     data = services.workpiece_detail(workpiece)
     if data is None:
         raise NotFoundError(f"工件 {workpiece} 不存在")
@@ -58,6 +61,7 @@ def ui_workpiece_detail(workpiece: str) -> dict:
 @router.get("/api/ui/product/workpiece/{workpiece}/history")
 def ui_workpiece_history(workpiece: str) -> dict:
     """执行 ui_workpiece_history。"""
+    require_feature("flow")
     return {
         "tests": services.workpiece_test_history(workpiece),
         "unlocks": services.workpiece_unlock_history(workpiece),
@@ -67,6 +71,7 @@ def ui_workpiece_history(workpiece: str) -> dict:
 @router.get("/api/ui/product/route/{component_code}")
 def ui_product_route(component_code: str) -> dict:
     """执行 ui_product_route。"""
+    require_feature("flow")
     return services.product_route_detail(component_code)
 
 
@@ -76,6 +81,7 @@ def ui_report_index(
     step_no: str | None = Query(default=None),
 ) -> list[dict]:
     """执行 ui_report_index。"""
+    require_feature("test_report")
     from ....repositories import flow_store
 
     if barcode:
@@ -87,6 +93,7 @@ def ui_report_index(
 @router.get("/api/ui/product/report-csv/templates")
 def ui_report_csv_templates() -> dict:
     """列出测试报告 CSV 模板。"""
+    require_feature("test_report")
     return {"templates": [path.name for path in report_csv_export.list_templates()]}
 
 
@@ -97,6 +104,7 @@ def ui_report_csv(
     step_no: str | None = Query(default=None),
 ) -> dict:
     """按模板生成指定测试报告的 CSV 内容。"""
+    require_feature("test_report")
     report = report_query_store.get_report(record_id)
     if report is None:
         raise NotFoundError(f"测试记录 {record_id} 不存在")
@@ -118,18 +126,21 @@ def ui_report_details(
     step_no: str | None = Query(default=None),
 ) -> list[dict]:
     """按 test_records 主键读取 test_record_details。"""
+    require_feature("test_report")
     return report_query_store.list_details(str(record_id), step_no=step_no)
 
 
 @router.get("/api/ui/product/report-traycodes")
 def ui_report_traycodes() -> list[dict]:
     """按产品条码返回最后一次测试上报的托盘码（产品查询展示用）。"""
+    require_feature("test_report")
     return report_query_store.latest_traycodes()
 
 
 @router.get("/api/ui/product/report-filter-options")
 def ui_report_filter_options() -> dict:
     """测试报告筛选选项：产品/条码/设备/治具/工序来自 test_records。"""
+    require_feature("test_report")
     return report_query_store.filter_options()
 
 
@@ -147,6 +158,7 @@ def ui_report_query(
     limit: int | None = Query(default=None, ge=0),
 ) -> list[dict]:
     """按新版 test_records 业务快照字段查询测试报告。"""
+    require_feature("test_report")
     try:
         return report_query_store.query_reports(
             barcode=barcode,
@@ -167,6 +179,7 @@ def ui_report_query(
 @router.get("/api/ui/product/flow-filter-options")
 def ui_flow_filter_options() -> dict:
     """工件流转筛选选项：条码/产品/工艺/载具号均来自全库去重。"""
+    require_feature("flow")
     return product_flow_store.filter_options()
 
 
@@ -185,6 +198,7 @@ def ui_product_flow_overview(
     limit: int | None = Query(default=None, ge=0),
 ) -> list[dict]:
     """查询工件流转台账；无条件默认最近 50 条，有条件返回全部匹配。"""
+    require_feature("flow")
     try:
         return product_flow_store.list_overview(
             barcode=barcode,
@@ -207,24 +221,28 @@ def ui_list_active_products(
     traycode: str | None = Query(default=None),
 ) -> list[dict]:
     """列出 flow_active_products 中维护的当前在制产品。"""
+    require_feature("flow")
     return active_product_repo.list_active(barcode=barcode, traycode=traycode)
 
 
 @router.get("/api/ui/product/flow-details")
 def ui_product_flow_details(barcode: str = Query(min_length=1)) -> list[dict]:
     """执行 ui_product_flow_details。"""
+    require_feature("flow")
     return product_flow_store.list_flow(barcode)
 
 
 @router.delete("/api/ui/product/flow")
 def ui_delete_product_flow(barcode: str = Query(min_length=1)) -> dict:
     """执行 ui_delete_product_flow。"""
+    require_feature("flow")
     return services.delete_product_flow(barcode=barcode)
 
 
 @router.delete("/api/ui/product/tray-flow")
 def ui_delete_tray_flow(traycode: str = Query(min_length=1)) -> dict:
     """执行 ui_delete_tray_flow。"""
+    require_feature("flow")
     return services.delete_tray_flow(traycode=traycode)
 
 
@@ -243,18 +261,21 @@ def ui_step_options() -> list[dict]:
 @router.get("/api/ui/workbench/recipe")
 def ui_workbench_recipe(product: str = Query(min_length=1), process_code: str | None = Query(default=None)) -> dict:
     """执行 ui_workbench_recipe。"""
+    require_feature("flow")
     return services.workbench_recipe(product, process_code)
 
 
 @router.get("/api/ui/workbench/processes")
 def ui_workbench_processes(product: str = Query(min_length=1)) -> list[dict]:
     """列出产品型号下已启用的工艺。"""
+    require_feature("flow")
     return services.workbench_processes(product)
 
 
 @router.post("/api/ui/workbench/inbound")
 def ui_workbench_inbound(payload: WorkbenchInboundIn) -> dict:
     """执行 ui_workbench_inbound。"""
+    require_feature("flow")
     result = services.manual_inbound(
         product=payload.product,
         process_code=payload.process_code,
@@ -271,6 +292,7 @@ def ui_workbench_inbound(payload: WorkbenchInboundIn) -> dict:
 @router.post("/api/ui/workbench/workpiece-downline")
 def ui_workpiece_downline(payload: WorkpieceDownlineIn) -> dict:
     """执行 ui_workpiece_downline。"""
+    require_feature("flow")
     result = services.downline_workpiece(
         barcode=payload.barcode,
         operator=payload.operator,
@@ -283,6 +305,7 @@ def ui_workpiece_downline(payload: WorkpieceDownlineIn) -> dict:
 @router.post("/api/ui/workbench/workpiece-release")
 def ui_workpiece_release(payload: WorkpieceReleaseIn) -> dict:
     """执行 ui_workpiece_release。"""
+    require_feature("flow")
     result = services.release_workpiece(
         barcode=payload.barcode,
         operator=payload.operator,
@@ -295,6 +318,7 @@ def ui_workpiece_release(payload: WorkpieceReleaseIn) -> dict:
 @router.post("/api/ui/workbench/tray-unbind")
 def ui_workbench_tray_unbind(payload: WorkbenchTrayUnbindIn) -> dict:
     """执行 ui_workbench_tray_unbind。"""
+    require_feature("flow")
     result = services.unbind_tray(
         traycode=payload.traycode,
         operator=payload.operator,

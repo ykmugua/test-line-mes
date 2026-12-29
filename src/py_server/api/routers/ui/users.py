@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 
 from .... import constants
 from ....repositories import user_repo
@@ -23,11 +23,24 @@ def list_users() -> list[dict]:
 
 @router.post("/api/ui/users/login")
 def login(payload: LoginIn) -> dict:
-    """校验账号密码。"""
+    """校验账号密码，并签发服务端会话 token。"""
     user = user_repo.authenticate(payload.username.strip(), payload.password)
     if user is None:
         raise HTTPException(status_code=401, detail="账号或密码错误")
-    return user
+    session = user_repo.create_session(user["username"])
+    return {**user, **session}
+
+
+@router.post("/api/ui/users/logout")
+def logout(authorization: str | None = Header(default=None)) -> dict:
+    """注销当前 Bearer 会话。"""
+    token = ""
+    if authorization:
+        parts = str(authorization).strip().split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            token = parts[1].strip()
+    user_repo.revoke_session(token)
+    return {"logged_out": True}
 
 
 @router.post("/api/ui/users", status_code=201)

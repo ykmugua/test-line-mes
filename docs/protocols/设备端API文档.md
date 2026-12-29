@@ -100,12 +100,31 @@
 
 ### 4.1 GET `/api/program`
 
-读取当前启用的程序版本及其程序清单。当前代码已移除设备-产品程序绑定表，`device_id` 仍为必填但只用于请求校验和回显，不再决定设备绑定；`product` 是兼容筛选项，按 `programs.program_name` 精确过滤。
+读取设备可下载的程序版本及其程序清单。`device_id` 必填；`product` 保留旧兼容筛选；`program_manage` 关闭时 `program_download` 自动关闭，本节两个设备程序获取接口都返回明确业务失败。
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `device_id` | query | 是 | 设备号；当前只用于响应回显，不参与绑定或权限判断 |
-| `product` | query | 否 | 按 `programs.program_name` 精确过滤的兼容参数；不传时返回最新启用的程序版本 |
+| `device_id` | query | 是 | 设备号；兼容模式下用于回显，绑定解析模式下用于查设备型号 |
+| `product` | query | 否 | 旧兼容参数；`program.download.resolve_by_binding` 关闭时按 `programs.program_name` 精确过滤，取最新启用版本 |
+| `component_code` | query | 否 | 组件型号；绑定解析模式使用 |
+| `process_code` | query | 否 | 工艺编号；绑定解析模式使用 |
+| `step_no` | query | 否 | 工序号；绑定解析模式使用 |
+| `barcode` | query | 否 | 工件条码；绑定解析模式在 `flow` 开启时读取当前流程上下文 |
+| `program_code` | query | 否 | 显式程序号；绑定解析模式下优先使用 |
+| `program_version` | query | 否 | 显式程序版本 |
+| `program_plan_name` | query | 否 | 显式程序计划名称 |
+
+解析规则：
+
+- `program.download.resolve_by_binding` **默认关闭**：保持旧 `device_id + product` 行为，`product` 过滤 `programs.program_name`，按 `program_versions.id` 取最新版本；新参数不改变旧逻辑。
+- 模块开启时按顺序解析：
+  1. 显式程序标识（`program_code` / `program_version` / `program_plan_name`）；
+  2. 设备型号 + `component_code` + `process_code` + `step_no` 的组件程序绑定；
+  3. `barcode` 当前流程上下文（需要 `flow` 开启）；
+  4. 设备型号 + 组件的唯一程序绑定。
+  无匹配或匹配到多个候选时返回明确业务失败，不静默选择最新版本。
+- `program.download.enabled_only` **默认开启**：查询只返回未删除且启用的程序/版本，程序计划排除已删除；关闭后允许查询到停用版本，但程序文件下载接口仍拒绝停用或已删除版本。
+- `program_manage` / `program_download` 关闭时返回 HTTP 200 + `success=false`、`code="403"`，不产生任何程序文件或数据库写入。
 
 响应示例：
 
@@ -117,8 +136,10 @@
   "data": {
     "device_id": "TEST-01",
     "product": "P-1001",
+    "program_code": "1",
+    "program_plan_name": "MAIN-PLAN",
     "program_version": "v1.2.0",
-    "download_url": "http://192.168.1.50:8000/programs/TEST-01_v1.2.0.7z",
+    "download_url": "http://192.168.1.50:8000/programs/1_TEST_MAIN_v1.2.0.7z",
     "sha256": "压缩包SHA256（仅用于下载完整性校验）",
     "manifest_hash": "程序内容指纹（大写 SHA256）",
     "manifest": {
@@ -131,7 +152,6 @@
         }
       ]
     },
-    "last_pull_at": "2026/11/27 09:00:00.000",
     "server_time": "2026/11/27 09:00:01.000"
   }
 }
@@ -139,18 +159,19 @@
 
 说明：
 
-- 当前只查询未删除且启用的程序和程序版本，按 `program_versions.id` 倒序取第一条；没有设备-产品绑定过滤。
-- 程序版本上传只接受 `.7z`；压缩包根目录就是程序根目录，不剥离唯一的顶层文件夹。
-- `manifest` 由服务端从 `.7z` 解压后的全部文件计算：忽略根目录 `manifest-sha256.json`，路径使用相对路径和 `/`，按 Python 默认 `sorted()` 排序，文件摘要使用大写 SHA-256，拼接 `path:sha256` 后用 `\n` 连接（末尾无换行），再对 UTF-8 字节计算 SHA-256 并大写得到 `manifestHash`。
+- `program_code` 在能够确定程序时返回；`program_plan_name` 在显式指定、绑定解析或版本只有一个未删除计划时返回，无法确定时为空字符串。
+- 响应已移除 `last_pull_at`；保留 `server_time` 与原有版本、下载地址、`sha256`、`manifest_hash`、`manifest` 字段。
+- 程序版本上传只接受 `.7z`；压缩包根目录就是程序根目录，不剥离唯一的顶层文件夹。`manifest` 计算规则沿用服务端统一算法，忽略根目录 `manifest-sha256.json`。
 - 旧版本或没有程序清单的版本返回 `manifest: null`，同时保留可能已有的 `manifest_hash`；当前启动迁移不回填旧版本清单。
+- 旧兼容模式没有匹配时仍返回 `success=true`、`code="200"` 和空字段；绑定解析模式无匹配/多匹配返回业务失败。
 - `sha256` 是上传压缩包本身的 SHA-256，仅用于下载完整性校验；`manifestHash` 用于判断程序内容是否变化。
-- 当前没有匹配结果时仍返回 `success=true`、`code="200"`，`data` 中 `program_version`、`download_url`、`sha256`、`manifest_hash` 为空字符串，`manifest` 为 `null`。
 
 主要错误：
 
 - 参数缺失或格式错误：HTTP 422
+- 能力关闭：HTTP 200 + `success=false`、`code="403"`
+- 绑定解析无匹配/多匹配或程序管理校验失败：HTTP 200 + `success=false`、`code="400"`（或对应业务码）
 - MES 内部异常：HTTP 500 + `success=false`、`code="500"`
-- 业务校验失败按统一业务信封返回 HTTP 200 + `success=false`
 
 设备端更新判断：
 
@@ -160,17 +181,18 @@
 
 ### 4.2 GET `/programs/{filename}`
 
-下载 `.7z` 程序压缩包。`filename` 取 `/api/program` 返回的 `download_url` 文件名部分。
+下载 `.7z` 程序压缩包。`filename` 取 `/api/program` 返回的 `download_url` 文件名部分。服务端必须校验文件属于未删除且启用的程序版本，不能提供已删除或停用版本的文件。
 
-响应：二进制文件流，`Content-Disposition` 带原文件名。该接口不使用业务信封；文件不存在返回 HTTP 404。
+响应：二进制文件流，`Content-Disposition` 带原文件名。能力关闭时返回 HTTP 403 业务失败信封；文件不存在或版本不可用返回 HTTP 404。
 
 主要错误：
 
-- `404`：程序文件不存在
+- `403`：`program_download`（或其父能力 `program_manage`）已关闭
+- `404`：程序文件不存在，或所属程序/版本已删除/停用
 
 ### 4.3 POST `/api/program/status`
 
-设备下载/加载程序后可继续上报当前程序状态，以兼容既有设备客户端。当前代码已移除设备-产品程序绑定表，评估函数固定返回可信，不比较 `program_version`、`manifest_hash` 或 `sha256_ok`，也不写绑定状态日志。
+设备下载/加载程序后可继续上报当前程序状态，以兼容既有设备客户端。当前代码已移除设备-产品程序绑定表，评估函数固定返回可信，不比较 `program_version`、`manifest_hash` 或 `sha256_ok`，也不写绑定状态日志。 本批不新增 `program_status` 校验、进站程序可信或程序拉取/状态历史日志表；`GET /api/ui/program/pulls`、`GET /api/ui/program/status-logs`、`GET /api/ui/program/drift` 继续保持无副作用兼容空壳或兼容行为。
 
 请求体：
 
@@ -225,7 +247,15 @@
 
 ### POST `/api/v1/test-results`
 
-上传 V1.4 整单测试报告。接口不使用自定义请求头，只要求标准 `Content-Type: application/json`；`result`、`isfinalreport`、`TestResult` 只接受 JSON 整数 `1/0`；旧字符串、布尔值或 `null` 返回 HTTP 422，超出 `0/1` 范围的整数返回业务失败 `400`。此接口写入测试报告、测试履历、工序流转和统计；每次成功写入新报告时，对报告对应的治具测试单元增加 1 次使用次数（`result=1/0` 均计入，重复幂等上传不计）。此接口不改变看板卡片上的工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；监控状态由 `test-start` / `test-end` 控制。
+上传 V1.4 整单测试报告。接口不使用自定义请求头，只要求标准 `Content-Type: application/json`；`result`、`isfinalreport`、`TestResult` 只接受 JSON 整数 `1/0`；旧字符串、布尔值或 `null` 返回 HTTP 422，超出 `0/1` 范围的整数返回业务失败 `400`。请求字段格式、必填项与 `/` 组合规则不可关闭；`test_report` 能力关闭时返回 HTTP 200 + `success=false`、`code="403"`，不得部分写入。
+
+- 报告主表、明细表、已启用的治具测试单元计量和已启用的流转动作在同一数据库事务中提交；任一已启用动作失败则整单回滚，设备可按同一幂等键重试。
+- 整单 `result` 决定工件 PASS/FAIL/锁定/流转推进；明细 `TestResult` 只记录细节与失败步骤，不再直接改工件状态。
+- `flow` 能力关闭时报告仍可完成并写入 `test_records` / `test_record_details`，`workpiece_id` 为 `NULL`，不创建/更新任何 `flow_*` 表，也不要求流程/工序路线配置；报告查询、看板统计和 CSV 仍可用。
+- `flow` 开启时，工件状态、流转事件、流转快照和适用时的当前在制始终写入；`upload.fail_lock`、`upload.fail_offline`、`upload.pass_advance_step` 分别控制失败锁定、失败标记 OFFLINE、PASS 推进/终站完成。失败标记离线保留载具与在制位置。
+- 治具测试单元计量由独立 `fixture_usage.track` 控制，只依赖 `test_report`，不依赖 `flow`；每次成功写入新报告（PASS/FAIL）计 1 次，重复幂等上传不计。
+- 程序字段由 `program.report.registered`（默认开启）、`program.report.enabled`（默认关闭）和 `program.report.binding_match`（默认关闭，依赖 `flow`）校验；`program.report.required` 不在首批开关范围。
+- 本接口不改变看板卡片上的工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；监控状态由 `test-start` / `test-end` 控制。
 
 业务防重键：
 
@@ -340,7 +370,7 @@ barcode|devicecode|testexecutetime
 
 ### 6.1 POST `/api/workpiece/check-in`
 
-设备扫描产品条码后调用。本接口只查询和校验，不执行真正进站：不修改 `flow_active_components` / `flow_product_overview`，不写流转历史，不改变产品工序，不修改载具绑定或测试报告，也不修改看板监控状态。
+设备扫描产品条码后调用。本接口始终存在，不设置进站校验总开关；只查询和校验，不执行真正进站，不修改任何业务状态。首批可配置校验为 `checkin.flow_route`（产品、工艺、工序、路线、工序配置、工位/治具/载具资源与联锁等流程相关判定）和 `checkin.fixture_usage_limit`（治具测试单元使用次数上限）。`flow` 关闭时 `checkin.flow_route` 自动关闭；`fixture_usage.track` 关闭时 `checkin.fixture_usage_limit` 自动关闭。两项业务校验都关闭时，接口在请求格式与必填项校验通过后直接放行；请求格式错误仍返回 HTTP 422 或业务失败，不使用状态写入。
 
 请求体：
 
@@ -393,7 +423,7 @@ barcode|devicecode|testexecutetime
 
 参数格式错误返回 HTTP 422；MES 内部异常返回 HTTP 500 且 `success=false`。
 
-校验顺序：参数检查 → 产品/在制信息 → 组件可用工艺（组件在工艺每个工序下至少有一条有效组件程序绑定） → 当前工序/工艺路线 → 工序设备型号与工位治具配置 → 设备注册与工位范围 → 设备与工位启用状态 → 当前设备型号 + 工位治具配置 → 治具注册、型号、治具启用状态、`fixtureunit` 范围、测试单元启用状态与使用次数上限（工位配置了治具型号时才检查，否则要求 `fixturecode=/`、`fixtureunit=/`） → 载具型号（工序配置了载具型号时才检查） → 既有锁定/FAIL/前道放行规则。空值按 `/` 上报；未配置治具或载具型号时，不检查对应主数据。设备、工位、治具、治具测试单元禁用以及达到使用次数上限只在本接口拦截；`test-start`、`test-end` 和报告上传不拦截这些状态。
+校验顺序：请求格式/必填项 → `checkin.flow_route`（产品/在制信息 → 组件可用工艺 → 当前工序/工艺路线 → 工序设备型号与工位治具配置 → 设备注册与工位范围 → 设备/工位启用状态 → 治具注册、型号、治具启用状态、`fixtureunit` 范围与测试单元启用状态 → 载具型号与绑定 → 既有锁定/FAIL/前道放行规则）→ `checkin.fixture_usage_limit`（治具测试单元使用次数上限）。工位配置了治具型号时才检查治具，否则要求 `fixturecode=/`、`fixtureunit=/`；工序未配置载具型号时不检查对应主数据。除首批两项外的进站校验先保留在 `checkin.flow_route` 内、默认开启，后续批次再拆分为独立模块。设备、工位、治具、测试单元禁用或达到使用次数上限只在本接口拦截；`test-start`、`test-end` 和报告上传不拦截这些状态。
 
 ## 7. 开放性变量
 
@@ -607,10 +637,10 @@ barcode|devicecode|testexecutetime
 ### 8.4 状态计算规则
 
 - 工位状态：`禁用 > 离线 > 在线`。
-- 禁用状态和治具测试单元达到使用次数上限的状态只在 `/api/workpiece/check-in` 拦截；`test-start`、`test-end` 和 `/api/v1/test-results` 不做这些拦截。
+- 禁用状态和治具测试单元达到使用次数上限的状态只在对应进站校验模块开启时由 `/api/workpiece/check-in` 拦截；`test-start`、`test-end` 和 `/api/v1/test-results` 不做这些拦截。
 - 条码槽位状态只由 `test-start` / `test-end` 决定；空槽或没有测试状态时为空闲。
 - 通过/失败/取消超过页面配置的“空闲阈值”没有新测试时，槽位恢复为空闲；测试中不会自动超时。
-- `/api/v1/test-results` 不修改工位状态和槽位状态；成功写入新报告时按治具测试单元累计使用次数，重复幂等上传不计。
+- `/api/v1/test-results` 不修改工位状态和槽位状态；`fixture_usage.track` 生效且成功写入新报告时按治具测试单元累计使用次数，重复幂等上传不计，计量独立于 `flow`。
 
 ---
 

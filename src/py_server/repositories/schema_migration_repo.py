@@ -797,6 +797,37 @@ def ensure_test_record_station_fields(*, conn: Conn | None = None) -> bool:
         return _run(active)
 
 
+def _test_record_workpiece_id_needs_nullable(active) -> bool:
+    """判断旧 test_records.workpiece_id 是否仍为 NOT NULL。"""
+
+    if not _table_exists(active, "test_records"):
+        return False
+    for row in _execute_sql(active, "PRAGMA table_info(test_records)").fetchall():
+        if str(row[1]) == "workpiece_id":
+            return int(row[3] or 0) != 0
+    return True
+
+
+def ensure_test_record_workpiece_nullable(*, conn: Conn | None = None) -> bool:
+    """把 test_records.workpiece_id 迁移为可空，保持全部记录和子表外键引用。
+
+    Flow 关闭时测试报告不创建/关联 flow_workpieces，因此 workpiece_id 必须存 NULL。
+    迁移只在检测到旧库 NOT NULL 约束时进行一次，重复调用幂等返回 False。
+    """
+
+    def _run(active) -> bool:
+        if not _test_record_workpiece_id_needs_nullable(active):
+            return False
+        return bool(_rebuild_table_in_order(active, eg.test_records, force=True))
+
+    if conn is not None:
+        return _run(conn)
+    with with_read_conn() as own:
+        if not _test_record_workpiece_id_needs_nullable(own):
+            return False
+    with _sqlite_rebuild_session() as active:
+        return _run(active)
+
 ZERO_BASED_NUMBERING_VERSION = 1
 
 _RESULT_INTEGER_TABLES = (

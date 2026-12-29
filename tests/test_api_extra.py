@@ -439,6 +439,11 @@ def test_backfilled_old_result_does_not_override_newer_state(client, bench):
     ).json()
     assert allowed["allowed"] is True
 
+    # 历史补传仍保留报告事实与明细，只是不回写当前工件状态。
+    history = services.workpiece_test_history("W-BF")
+    assert len(history) == 2
+    assert any(int(item.get("result")) == 0 for item in history)
+
     snapshot = services.dashboard_snapshot()
     assert snapshot["total"] == 1
     assert snapshot["fail"] == 0

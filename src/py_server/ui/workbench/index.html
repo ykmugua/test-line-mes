@@ -30,7 +30,7 @@
           <span class="nav-icon">▦</span>
           <span>测试数据看板</span>
         </a>
-        <a class="nav-item active" href="/ui/workbench/" aria-current="page">
+        <a class="nav-item active" href="/ui/workbench/" data-feature-module="flow" aria-current="page">
           <span class="nav-icon">⌘</span>
           <span>工位操作台</span>
         </a>
@@ -49,6 +49,11 @@
         <a class="nav-item" href="/ui/variables/">
           <span class="nav-icon">⌗</span>
           <span>开放性变量</span>
+        </a>
+
+        <a class="nav-item" href="/ui/feature-modules/" data-min-role="engineer">
+          <span class="nav-icon">▧</span>
+          <span>功能模块</span>
         </a>
       </nav>
 
@@ -80,6 +85,13 @@
           <div>
             <strong>当前为只读模式</strong>
             <p>操作员角色只能查看工位信息；访客、管理员和工程师可执行入站、下线、解绑与解锁。</p>
+          </div>
+        </div>
+        <div id="workbench-feature-disabled" class="notice-banner" hidden>
+          <span aria-hidden="true">⛔</span>
+          <div>
+            <strong>工件流转功能已关闭</strong>
+            <p>工位操作台的入站、在制载具、下线、释放与解锁操作已停用；如需恢复，请管理员在“基础配置 → 功能模块”中开启“工件流转”。</p>
           </div>
         </div>
 

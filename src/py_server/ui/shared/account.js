@@ -25,6 +25,7 @@ export function initAccountUI({ button, avatar, name, onToast, onUserChanged } =
       button.title = user ? `${label}（${ROLE_LABELS[user.role] || user.role}）` : "点击登录";
       button.dataset.authenticated = user ? "true" : "false";
     }
+    window.dispatchEvent(new CustomEvent("mes:user-changed", { detail: user || null }));
   }
 
   async function openLoginModal() {
@@ -38,7 +39,7 @@ export function initAccountUI({ button, avatar, name, onToast, onUserChanged } =
           <button class="btn primary" type="submit">登录</button>
         </div>
       </form>
-      <p class="account-hint">当前阶段保持内网无服务端鉴权模型，登录信息保存在本标签页会话中。</p>`;
+      <p class="account-hint">登录成功后服务端签发会话 token；页面仅在当前标签页保存用户信息与 token，功能模块配置写接口会校验管理员会话。</p>`;
     const form = modal.body.querySelector('[data-role="login-form"]');
     const errorEl = modal.body.querySelector('[data-role="login-error"]');
     form.querySelector("input")?.focus();
@@ -108,7 +109,12 @@ export function initAccountUI({ button, avatar, name, onToast, onUserChanged } =
         </section>
         ${isAdmin ? renderAdminSection(users, loadError) : '<p class="account-hint">当前账号没有管理员权限，仅可查看账号信息。</p>'}`;
 
-      modal.body.querySelector('[data-role="logout"]')?.addEventListener("click", () => {
+      modal.body.querySelector('[data-role="logout"]')?.addEventListener("click", async () => {
+        try {
+          await api.post("/api/ui/users/logout");
+        } catch {
+          // 本地仍按退出处理，避免 token 失效后无法清理页面会话。
+        }
         clearCurrentUser();
         refreshBadge();
         onUserChanged?.(null);

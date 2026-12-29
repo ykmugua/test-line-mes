@@ -49,6 +49,16 @@ users = Table(
     CheckConstraint("enabled IN (0, 1)"),
 )
 
+user_sessions = Table(
+    "user_sessions", metadata,
+    _pk(),
+    Column("user_id", Integer, nullable=False),
+    Column("token_hash", Text, nullable=False, unique=True),
+    Column("created_at", Text, nullable=False, default="", server_default=""),
+    Column("expires_at", Text, nullable=False, default="", server_default=""),
+    ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+)
+
 
 dashboard_devices = Table(
     "dashboard_devices", metadata,
@@ -353,6 +363,40 @@ dashboard_settings = Table(
     CheckConstraint("idle_threshold_seconds > 0"),
 )
 
+feature_module_settings = Table(
+    "feature_module_settings", metadata,
+    _pk(),
+    Column("module_key", Text, nullable=False),
+    Column("scope_type", Text, nullable=False),
+    Column("scope_id", Text, nullable=False, default="", server_default=""),
+    Column("enabled", Integer, nullable=False),
+    Column("updated_at", Text, nullable=False, default="", server_default=""),
+    Column("updated_by", Text, nullable=False, default="", server_default=""),
+    UniqueConstraint("module_key", "scope_type", "scope_id"),
+    CheckConstraint("scope_type IN ('global', 'process', 'step')"),
+    CheckConstraint("enabled IN (0, 1)"),
+)
+
+feature_module_audit_logs = Table(
+    "feature_module_audit_logs", metadata,
+    _pk(),
+    Column("module_key", Text, nullable=False),
+    Column("scope_type", Text, nullable=False),
+    Column("scope_id", Text, nullable=False, default="", server_default=""),
+    Column("old_value", Integer),
+    Column("new_value", Integer),
+    Column("changed_by", Text, nullable=False, default="", server_default=""),
+    Column("changed_at", Text, nullable=False, default="", server_default=""),
+    CheckConstraint("scope_type IN ('global', 'process', 'step')"),
+    CheckConstraint("old_value IS NULL OR old_value IN (0, 1)"),
+    CheckConstraint("new_value IS NULL OR new_value IN (0, 1)"),
+)
+Index(
+    "ix_feature_module_audit_module_time",
+    feature_module_audit_logs.c.module_key,
+    feature_module_audit_logs.c.changed_at,
+)
+
 flow_workpieces = Table(
     "flow_workpieces", metadata,
     _pk(),
@@ -430,7 +474,7 @@ test_records = Table(
     "test_records", metadata,
     _pk(),
     Column("test_no", Text, nullable=False, unique=True),
-    Column("workpiece_id", Integer, nullable=False),
+    Column("workpiece_id", Integer, nullable=True),
     Column("barcode", Text, nullable=False),
     Column("component_id", Integer),
     Column("component_code", Text),

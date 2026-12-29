@@ -1,0 +1,61 @@
+/* 功能模块配置页：保持与现有原生 UI 主题一致。 */
+.feature-modules-content { display: grid; gap: 18px; }
+.feature-scope-card,
+.feature-module-card,
+.feature-audit-card { padding: 18px 20px; }
+.feature-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.feature-scope-grid .field-label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.feature-scope-grid select { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--surface); }
+.feature-scope-grid .is-scope-hidden { display: none; }
+.feature-context-summary { margin-top: 14px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-muted); color: var(--text-secondary); font-size: 12px; }
+.feature-module-list { display: grid; gap: 14px; margin-top: 14px; }
+.feature-category-group { display: grid; gap: 10px; }
+.feature-category-title { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
+.feature-module-row {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.4fr) minmax(170px, 0.7fr) minmax(210px, 0.8fr);
+  gap: 14px;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.feature-module-row.is-blocked { background: var(--surface-muted); }
+.feature-module-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.feature-module-heading h3 { margin: 0; font-size: 14px; }
+.feature-module-key { color: var(--muted); font-family: Consolas, "SFMono-Regular", monospace; font-size: 11px; }
+.feature-module-description { margin: 7px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+.feature-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.feature-badge--capability { color: var(--primary); background: var(--primary-soft); }
+.feature-badge--validation { color: var(--info); background: var(--info-soft); }
+.feature-badge--action { color: var(--warning); background: var(--warning-soft); }
+.feature-meta { display: grid; gap: 5px; align-content: start; color: var(--text-secondary); font-size: 12px; }
+.feature-meta strong { color: var(--text); font-weight: 600; }
+.feature-status { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.feature-status.is-on { color: var(--success); }
+.feature-status.is-off { color: var(--danger); }
+.feature-dependency-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.feature-dependency-chip { padding: 1px 7px; border-radius: 999px; background: var(--neutral-soft); color: var(--neutral); font-size: 11px; }
+.feature-override-control { display: grid; gap: 7px; align-content: start; }
+.feature-override-control label { color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.feature-override-control select { width: 100%; min-height: 34px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.feature-override-control select:disabled { cursor: not-allowed; opacity: 0.6; background: var(--surface-muted); }
+.feature-override-note { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.feature-blocked-note { color: var(--danger); font-size: 11px; }
+.feature-audit-table-wrap { margin-top: 12px; max-height: 360px; overflow: auto; }
+.feature-audit-table td, .feature-audit-table th { white-space: nowrap; }
+.feature-audit-value { font-size: 12px; }
+@media (max-width: 1180px) {
+  .feature-module-row { grid-template-columns: minmax(220px, 1fr) minmax(170px, 0.7fr); }
+  .feature-module-row .feature-override-control { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .feature-scope-grid { grid-template-columns: 1fr; }
+  .feature-module-row { grid-template-columns: 1fr; }
+}

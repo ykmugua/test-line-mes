@@ -3,6 +3,7 @@ import { api } from "../shared/api.js";
 import { initAccountUI } from "../shared/account.js";
 import { escapeHtml, formatDateTime } from "../shared/format.js";
 import { createDashboardSocket } from "../shared/websocket.js";
+import { applyFeatureGating, applyNavigationFeatureGating, installUserChangeRefresh, isModuleEffective, loadFeatureModules } from "../shared/feature-modules.js";
 import { openModal } from "../shared/modal.js";
 import { DeviceCardsView } from "./device-cards.js";
 import { openDeviceManager } from "./device-manager.js";
@@ -148,6 +149,7 @@ const processSteps = new ProcessStepsView(elements.stepsContent);
 const statistics = new StatisticsView(elements.statisticsRoot, {
   onError: (message) => showToast(message, "error"),
 });
+let testReportEnabled = true;
 
 function applyLiveSnapshot(data, { resetIdleBaseline = false } = {}) {
   deviceCards.setServerClock(data?.generated_at_ms, resetIdleBaseline);
@@ -382,7 +384,8 @@ function toggleFullscreen(force) {
 }
 
 function activateTab(name) {
-  const tab = ["devices", "steps", "statistics"].includes(name) ? name : "devices";
+  let tab = ["devices", "steps", "statistics"].includes(name) ? name : "devices";
+  if (tab === "statistics" && !testReportEnabled) tab = "devices";
   state.activeTab = tab;
   sessionStorage.setItem("mes_dashboard_tab", tab);
   elements.tabButtons.forEach((button) => {
@@ -393,7 +396,7 @@ function activateTab(name) {
   elements.tabPanels.forEach((panel) => {
     panel.classList.toggle("active", panel.dataset.panel === tab);
   });
-  if (tab === "statistics") statistics.ensureLoaded();
+  if (tab === "statistics" && testReportEnabled) statistics.ensureLoaded();
   window.requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
 }
 
@@ -439,7 +442,7 @@ function bindInteractions() {
     elements.refreshButton.disabled = true;
     try {
       await loadLiveSnapshot({ resetIdleBaseline: true });
-      if (state.activeTab === "statistics") await statistics.refresh();
+      if (state.activeTab === "statistics" && testReportEnabled) await statistics.refresh();
       showToast("看板数据已刷新", "info");
     } finally {
       elements.refreshButton.disabled = false;
@@ -488,6 +491,21 @@ const socket = createDashboardSocket({
   onMessage: handleSocketMessage,
 });
 
+async function syncFeatureAvailability() {
+  const snapshot = await loadFeatureModules({ force: true });
+  applyFeatureGating(snapshot);
+  testReportEnabled = isModuleEffective(snapshot, "test_report");
+  const statisticsTab = elements.tabButtons.find((button) => button.dataset.tab === "statistics");
+  if (statisticsTab) {
+    statisticsTab.disabled = !testReportEnabled;
+    statisticsTab.title = testReportEnabled ? "" : "测试报告功能已关闭";
+  }
+  if (!testReportEnabled && state.activeTab === "statistics") {
+    state.activeTab = "devices";
+  }
+  activateTab(state.activeTab);
+}
+
 async function bootstrap() {
   try {
     const snapshot = await api.get("/api/ui/dashboard/live");
@@ -514,6 +532,8 @@ initAccountUI({
   name: elements.userName,
   onToast: showToast,
 });
-activateTab(state.activeTab);
 setWsState("connecting");
 bootstrap();
+installUserChangeRefresh();
+void applyNavigationFeatureGating();
+void syncFeatureAvailability().catch(() => activateTab(state.activeTab));

@@ -23,3 +23,9 @@ class ConflictError(DomainError):
     """幂等冲突。"""
 
     status_code = 409
+
+
+class FeatureDisabledError(DomainError):
+    """功能模块能力已关闭，当前操作不可用。"""
+
+    status_code = 403

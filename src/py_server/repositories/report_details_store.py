@@ -40,22 +40,25 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
                   process_id: int | None = None, step_id: int | None = None,
                   step_no: str | None = None, process_code: str | None = None,
                   testexecutetime: str, testlongtime: str, result: int, isfinalreport: int,
-                  create_time: str, details: list[dict[str, Any]]) -> int:
+                  create_time: str, details: list[dict[str, Any]],
+                  workpiece_id: int | None = None, bind_workpiece: bool = True) -> int:
     failed_steps = [
         str(detail.get("TestStep") or "") for detail in details
         if detail.get("TestResult") == constants.DETAIL_RESULT_FAIL
     ]
     failed_steps = [step for step in failed_steps if step]
-    from . import flow_store
-    workpiece_id = _workpiece_id(conn, barcode)
-    if workpiece_id is None:
-        workpiece_id = flow_store.get_or_create_workpiece(conn, barcode, componentcode, "")["id"]
+    if bind_workpiece:
+        from . import flow_store
+        if workpiece_id is None:
+            workpiece_id = _workpiece_id(conn, barcode)
+        if workpiece_id is None:
+            workpiece_id = flow_store.get_or_create_workpiece(conn, barcode, componentcode, "")["id"]
     device_code = devicecode or ""
     tray_code = traycode or None
     fixture_code = fixturecode or constants.MISSING_VALUE
     payload = {
         "test_no": test_no,
-        "workpiece_id": int(workpiece_id),
+        "workpiece_id": None if workpiece_id is None else int(workpiece_id),
         "barcode": barcode,
         "component_code": componentcode,
         "component_id": component_id,
@@ -126,6 +129,19 @@ def get_by_test_no(conn: Conn, test_no: str) -> dict | None:
 def has_barcode(conn: Conn, barcode: str) -> bool:
     row = conn.execute(select(func.count()).select_from(eg.test_records).where(eg.test_records.c.barcode == barcode)).fetchone()
     return int(row[0] or 0) > 0
+
+def list_test_execute_times(conn: Conn, barcode: str) -> list[str]:
+    """返回指定条码已有报告的原始 test_execute_time 字符串列表。
+
+    由 application 解析为时间后比较，避免未补零日期字符串的字典序误判。
+    """
+
+    rows = conn.execute(
+        select(eg.test_records.c.test_execute_time).where(
+            eg.test_records.c.barcode == barcode
+        )
+    ).fetchall()
+    return [str(row[0]) for row in rows if row[0] not in (None, "")]
 
 
 def list_records(*, barcode: str | None = None, devicecode: str | None = None,

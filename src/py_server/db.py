@@ -44,6 +44,7 @@ def init_db() -> None:
     schema_migration_repo.ensure_fixture_testunit_rows()
     schema_migration_repo.ensure_test_record_detail_measure_unit()
     schema_migration_repo.ensure_test_result_integer_fields()
+    schema_migration_repo.ensure_test_record_workpiece_nullable()
     open_variable_migration_repo.migrate_legacy_storage()
     user_repo.ensure_initial_users()
 

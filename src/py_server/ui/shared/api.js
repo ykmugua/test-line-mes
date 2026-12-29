@@ -1,4 +1,5 @@
-/** 同源 FastAPI JSON 客户端。 */
+/** 同源 FastAPI JSON 客户端；自动携带服务端会话 token。 */
+import { getCurrentUser } from "./auth.js";
 export class ApiError extends Error {
   constructor(message, status = 0) {
     super(message);
@@ -16,6 +17,8 @@ async function request(method, path, { params, body } = {}) {
     }
   }
   const init = { method, headers: { Accept: "application/json" } };
+  const token = getCurrentUser()?.token;
+  if (token) init.headers.Authorization = `Bearer ${token}`;
   if (body instanceof FormData) {
     init.body = body;
   } else if (body !== undefined) {

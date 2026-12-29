@@ -4,6 +4,7 @@ import { initAccountUI } from "../shared/account.js";
 import { getCurrentUser } from "../shared/auth.js";
 import { escapeHtml, formatDateTime } from "../shared/format.js";
 import { confirmDialog } from "../shared/modal.js";
+import { applyNavigationFeatureGating, installUserChangeRefresh } from "../shared/feature-modules.js";
 
 const EDIT_ROLES = new Set(["admin", "engineer"]);
 
@@ -595,3 +596,5 @@ initAccountUI({
 });
 refreshAll({ silent: true });
 syncPermissions();
+installUserChangeRefresh();
+void applyNavigationFeatureGating();

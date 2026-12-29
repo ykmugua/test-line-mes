@@ -52,7 +52,7 @@
 - 仅使用标准 HTTP Header：`Content-Type: application/json; charset=UTF-8`。
 - 不再要求 `x-device-sn`、`x-timestamp`、`x-request-id`。
 - `devicecode` 直接取请求体字段，作为设备号；写入 `test_records.device_code`。
-- 协议不再携带 `traycode`；测试报告不保存载具字段，载具绑定和流转只由 Flow 模块维护。
+- 协议不再携带 `traycode`；测试报告不保存独立载具字段，载具绑定和流转只在 Flow 开启时由流转账本维护。
 - 普通字段空字符串传 `/`；关键字段不允许 `/`。
 
 **业务幂等键：**
@@ -282,12 +282,12 @@ flowchart TD
 - 请求路径：`POST /api/v1/test-results`，默认服务地址 `http://<服务器内网IP>:8000`。
 - 响应码：`"200"` 成功，`"400"` 业务失败；`message` 返回具体原因。
 - 请求体字段顺序与示例文件 [mesUploadTestDataFormat.json](mesUploadTestDataFormat.json) 保持一致。
-- 服务端写入 `test_records` 与 `test_record_details`，并更新流转总览、当前在制和流转事件；`test_records` 当前只保存 `program_version_id`、`program_name`、`program_version` 三个程序相关字段，不保存 `program_id`、`program_code`、`program_plan_id`、`program_plan_name`。
-- 本接口只写入测试报告、测试履历、工序流转和统计，不修改看板工位状态或条码槽位状态，也不因设备、工位、治具、治具测试单元禁用或达到使用次数上限而拦截；看板监控状态由 `/api/device/test-start` 和 `/api/device/test-end` 控制。
-- 每次成功写入一条新的整单报告时，服务端对报告对应的 `fixture_id + fixture_unit_no` 增加 1 次使用次数；`result=1/0` 均计入，一条整单报告只计 1 次，不按 `details` 条数计，重复幂等上传不增加。
-- 服务端按设备编号校验 `stationunit`（协议 0 基整数）满足 `0 <= stationunit < station_count`；按当前工序的设备型号 + 工位号（0 基）查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`（须满足 `0 <= fixtureunit < unit_count`），未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
+- 服务端写入 `test_records` 与 `test_record_details`，并保存六程序字段快照（`program_id` / `program_code` / `program_version_id` / `program_version` / `program_plan_id` / `program_plan_name`）。`test_report` 关闭时返回 `success=false`、`code="403"`，不产生部分写入。
+- 整单 `result` 决定工件 PASS/FAIL/锁定/流转推进，明细 `TestResult` 只记录细节和失败步骤。`flow` 开启时，测试报告、明细、已启用的治具计量与流程动作在同一事务提交，并写入流程核心账本；`upload.fail_lock` / `upload.fail_offline` / `upload.pass_advance_step` 控制可选联动。同一条码历史补传（解析后本次时间早于已有最新 `test_execute_time`）仍写报告/明细、累计使用次数并计入统计，但跳过流程联动，不覆盖当前工件与流转状态。`flow` 关闭时仍写报告与明细，`workpiece_id` 为 `NULL`，不读写任何 `flow_*` 表，也不要求流程/工序路线配置。
+- 每次成功写入一条新的整单报告时，若独立 `fixture_usage.track` 模块生效，服务端对报告对应的 `fixture_id + fixture_unit_no` 增加 1 次使用次数；`result=1/0` 均计入，一条整单报告只计 1 次，不按 `details` 条数计，重复幂等上传不增加。该计量只依赖 `test_report`，不依赖 `flow`。
+- 服务端按设备编号校验 `stationunit`（协议 0 基整数）满足 `0 <= stationunit < station_count`；`flow` 开启时按当前工序的设备型号 + 工位号（0 基）查找工位治具配置，配置了治具时校验治具型号和 `fixtureunit`（须满足 `0 <= fixtureunit < unit_count`），未配置治具时要求 `fixturecode`、`fixtureunit` 均为 `/`。
 - 上传协议不携带 `traycode`，测试报告不保存载具字段。
 
 ---
 
-*版本：V1.4 | 最后同步：2026-12-28*
+*版本：V1.4 | 最后同步：2026-12-29*

@@ -117,7 +117,7 @@ export class ProgramsView {
 
   render() {
     if (this.programDrafts === null) this.reset();
-    const editable = this.app.isEditable();
+    const editable = this.app.isEditable() && this.app.isFeatureEnabled("program_manage");
     this.container.innerHTML = `
       ${editable ? this._renderCreate() : ""}
       ${this._renderList(editable)}
@@ -546,7 +546,7 @@ export class ProgramsView {
         </section>`;
       return;
     }
-    const editable = this.app.isEditable();
+    const editable = this.app.isEditable() && this.app.isFeatureEnabled("program_manage");
     const versions = this.store.data.program_versions
       .filter((item) => String(item.program_code) === String(program.program_code))
       .sort((a, b) => compareVersionsDesc(a.program_version, b.program_version));
@@ -561,8 +561,11 @@ export class ProgramsView {
       const archiveHashCell = `<input class="resource-table-input program-archive-sha-input" type="text" readonly value="${escapeHtml(archiveHash)}" title="${escapeHtml(version.sha256 || "")}" aria-label="压缩包SHA256">`;
       const manifestCell = `<button class="btn small" type="button" data-program-manifest-view="${escapeHtml(id)}" ${hasManifest ? "" : 'disabled title="该版本没有程序清单"'}>SHA清单</button>`;
       const href = downloadHref(version.download_url);
+      const canDownload = this.app.isFeatureEnabled("program_download");
       const downloadCell = href
-        ? `<a class="btn small" href="${escapeHtml(href)}" target="_blank" rel="noreferrer">下载</a>`
+        ? (canDownload
+          ? `<a class="btn small" href="${escapeHtml(href)}" target="_blank" rel="noreferrer">下载</a>`
+          : '<span class="resource-muted" title="程序下载功能已关闭">下载已关闭</span>')
         : '<span class="resource-muted">—</span>';
       const planCount = this._plansForVersion(version.id).length;
       const planCell = `<button class="btn small" type="button" data-program-plan-manager="${escapeHtml(id)}" ${editable ? "" : "disabled"}>程序计划设置（${planCount}）</button>`;
@@ -809,7 +812,7 @@ export class ProgramsView {
 
   _renderProgramPlanModal(modal, version, program) {
     const plans = this._plansForVersion(version.id);
-    const editable = this.app.isEditable();
+    const editable = this.app.isEditable() && this.app.isFeatureEnabled("program_manage");
     const items = plans.length
       ? plans.map((plan) => {
           const planId = escapeHtml(String(plan.id));

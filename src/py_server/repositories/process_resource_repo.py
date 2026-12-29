@@ -1084,3 +1084,66 @@ def program_version_references(conn: Conn, version_id: int) -> list[dict]:
     for plan_row in plan_ids:
         references.extend(program_plan_references(conn, int(plan_row[0])))
     return references
+
+
+def find_component_program_binding(
+    conn: Conn,
+    *,
+    process_code: str,
+    step_no: str,
+    device_model: str,
+    component_code: str,
+) -> dict | None:
+    """读取指定工艺/工序/设备型号下的组件程序绑定（仅未删除关系）。"""
+
+    stmt = (
+        select(
+            eg.process_step_program_bindings.c.id.label("binding_id"),
+            eg.process_step_program_bindings.c.component_id.label("component_id"),
+            eg.components.c.component_code.label("component_code"),
+            eg.process_step_device_models.c.id.label("step_device_model_id"),
+            eg.process_step_device_models.c.device_model.label("device_model"),
+            eg.process_routes.c.process_code.label("process_code"),
+            eg.process_routes.c.step_no.label("step_no"),
+            eg.program_plans.c.id.label("program_plan_id"),
+            eg.program_plans.c.program_plan_name.label("program_plan_name"),
+            eg.program_versions.c.id.label("program_version_id"),
+            eg.program_versions.c.program_version.label("program_version"),
+            eg.program_versions.c.enabled.label("version_enabled"),
+            eg.programs.c.id.label("program_id"),
+            eg.programs.c.program_code.label("program_code"),
+            eg.programs.c.program_name.label("program_name"),
+            eg.programs.c.enabled.label("program_enabled"),
+        )
+        .select_from(eg.process_step_program_bindings)
+        .join(
+            eg.process_step_device_models,
+            eg.process_step_device_models.c.id == eg.process_step_program_bindings.c.step_device_model_id,
+        )
+        .join(eg.process_routes, eg.process_routes.c.id == eg.process_step_device_models.c.route_step_id)
+        .join(eg.components, eg.components.c.id == eg.process_step_program_bindings.c.component_id)
+        .join(eg.program_plans, eg.program_plans.c.id == eg.process_step_program_bindings.c.program_plan_id)
+        .join(eg.program_versions, eg.program_versions.c.id == eg.program_plans.c.program_version_id)
+        .join(eg.programs, eg.programs.c.id == eg.program_versions.c.program_id)
+        .where(
+            eg.process_routes.c.process_code == process_code,
+            eg.process_routes.c.step_no == step_no,
+            eg.process_step_device_models.c.device_model == device_model,
+            eg.components.c.component_code == component_code,
+            eg.process_step_program_bindings.c.deleted == 0,
+            eg.process_step_device_models.c.deleted == 0,
+            eg.process_routes.c.deleted == 0,
+            eg.components.c.deleted == 0,
+            eg.program_plans.c.deleted == 0,
+            eg.program_versions.c.deleted == 0,
+            eg.programs.c.deleted == 0,
+        )
+        .limit(1)
+    )
+    row = conn.execute(stmt).fetchone()
+    if row is None:
+        return None
+    data = _dict(row)
+    data["version_enabled"] = bool(data.get("version_enabled"))
+    data["program_enabled"] = bool(data.get("program_enabled"))
+    return data

@@ -446,34 +446,70 @@ def find_program_version_id(conn: Conn, program_id: int, program_version: str) -
     ).fetchone()
     return None if row is None else int(row["id"])
 
-def list_program_versions_for_device(conn: Conn, product: str | None) -> list[dict]:
-    """读取程序版本及程序名，供设备端程序查询使用。"""
+def list_program_versions_for_device(
+    conn: Conn,
+    product: str | None,
+    *,
+    enabled_only: bool = True,
+) -> list[dict]:
+    """读取程序版本及程序名，供设备端程序查询使用。
+
+    ``enabled_only=False`` 允许旧逻辑查询到停用版本，用于关闭
+    ``program.download.enabled_only`` 后保持可配置行为；已删除程序/版本仍不返回。
+    """
     stmt = (
         select(
+            eg.programs.c.id.label("program_id"),
             eg.programs.c.program_code.label("program_code"),
             eg.programs.c.program_name.label("program_name"),
+            eg.programs.c.enabled.label("program_enabled"),
+            eg.program_versions.c.id.label("program_version_id"),
             eg.program_versions.c.program_version,
             eg.program_versions.c.sha256,
             eg.program_versions.c.manifest_hash,
             eg.program_versions.c.manifest_json,
             eg.program_versions.c.download_url,
+            eg.program_versions.c.enabled.label("version_enabled"),
         )
         .select_from(eg.program_versions)
         .join(eg.programs, eg.programs.c.id == eg.program_versions.c.program_id)
         .where(
-            eg.programs.c.enabled == 1,
-            eg.program_versions.c.enabled == 1,
             eg.programs.c.deleted == 0,
             eg.program_versions.c.deleted == 0,
         )
         .order_by(eg.program_versions.c.id.desc())
     )
+    if enabled_only:
+        stmt = stmt.where(
+            eg.programs.c.enabled == 1,
+            eg.program_versions.c.enabled == 1,
+        )
     if product:
         stmt = stmt.where(eg.programs.c.program_name == product)
     rows = [_dict(row) for row in conn.execute(stmt).fetchall()]
     for row in rows:
-        row["program_code"] = str(row.get("program_code") or row.get("program_id") or "")
+        row["program_code"] = str(row.get("program_code") or "")
+        row["program_enabled"] = bool(row.get("program_enabled"))
+        row["version_enabled"] = bool(row.get("version_enabled"))
+        row["program_plan_name"] = _single_program_plan_name(
+            conn, int(row.get("program_version_id") or 0)
+        )
     return rows
+
+
+def _single_program_plan_name(conn: Conn, version_id: int) -> str:
+    """仅当版本只有一个未删除计划时返回计划名，供响应补充。"""
+    rows = conn.execute(
+        select(eg.program_plans.c.program_plan_name)
+        .where(
+            eg.program_plans.c.program_version_id == int(version_id),
+            eg.program_plans.c.deleted == 0,
+        )
+        .order_by(eg.program_plans.c.id)
+    ).fetchall()
+    if len(rows) == 1:
+        return str(rows[0][0] or "")
+    return ""
 
 def list_program_versions(conn: Conn | None = None) -> list[dict]:
     """列出程序版本；只返回文件数，不把完整 manifest_json 放进总快照。"""
@@ -1128,3 +1164,100 @@ def snapshot(conn: Conn | None = None) -> dict:
         "process_step_program_bindings": process_resource_repo.list_process_step_program_bindings(conn),
         "process_step_tray_models": process_resource_repo.list_process_step_tray_models(conn),
     }
+
+
+# --- 内部反查辅助：供 application 层解析代理键，不直接拼 SQL ---
+def find_component_by_code(conn: Conn, component_code: str) -> dict[str, Any] | None:
+    """按组件业务编号读取主数据（含软删除标记，供上层判定）。"""
+
+    row = conn.execute(
+        select(eg.components).where(eg.components.c.component_code == component_code).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_device_by_code(conn: Conn, device_code: str) -> dict[str, Any] | None:
+    """按设备编号读取设备主数据（含软删除/启用标记）。"""
+
+    row = conn.execute(
+        select(eg.devices).where(eg.devices.c.device_code == device_code).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_fixture_by_code(conn: Conn, fixture_code: str) -> dict[str, Any] | None:
+    """按治具码读取治具主数据（含软删除/启用标记）。"""
+
+    row = conn.execute(
+        select(eg.fixtures).where(eg.fixtures.c.fixture_code == fixture_code).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_process_by_code(conn: Conn, process_code: str) -> dict[str, Any] | None:
+    """按工艺编号读取工艺主数据。"""
+
+    row = conn.execute(
+        select(eg.processes).where(eg.processes.c.process_code == process_code).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_step_by_code(conn: Conn, step_no: str) -> dict[str, Any] | None:
+    """按工序号读取工序主数据。"""
+
+    row = conn.execute(
+        select(eg.steps).where(eg.steps.c.step_no == step_no).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_program_by_code_any(conn: Conn, program_code: str) -> dict[str, Any] | None:
+    """按程序号读取程序记录，不过滤软删除，交由上层校验模块判定。"""
+
+    row = conn.execute(
+        select(eg.programs).where(eg.programs.c.program_code == program_code).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_program_version_any(
+    conn: Conn,
+    program_id: int,
+    program_version: str,
+) -> dict[str, Any] | None:
+    """读取指定程序下的版本记录，不过滤软删除。"""
+
+    row = conn.execute(
+        select(eg.program_versions).where(
+            eg.program_versions.c.program_id == int(program_id),
+            eg.program_versions.c.program_version == program_version,
+        ).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_program_plan_any(
+    conn: Conn,
+    program_version_id: int,
+    program_plan_name: str,
+) -> dict[str, Any] | None:
+    """读取指定版本下的程序计划，不过滤软删除。"""
+
+    row = conn.execute(
+        select(eg.program_plans).where(
+            eg.program_plans.c.program_version_id == int(program_version_id),
+            eg.program_plans.c.program_plan_name == program_plan_name,
+        ).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def find_program_plan_row(
+    conn: Conn,
+    program_version_id: int,
+    program_plan_name: str,
+) -> dict[str, Any] | None:
+    """兼容短名称：读取指定版本下的程序计划（含软删除标记）。"""
+
+    return find_program_plan_any(conn, program_version_id, program_plan_name)

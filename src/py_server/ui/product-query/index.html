@@ -29,7 +29,7 @@
           <span class="nav-icon">▦</span>
           <span>测试数据看板</span>
         </a>
-        <a class="nav-item" href="/ui/workbench/">
+        <a class="nav-item" href="/ui/workbench/" data-feature-module="flow">
           <span class="nav-icon">⌘</span>
           <span>工位操作台</span>
         </a>
@@ -47,6 +47,10 @@
         <a class="nav-item" href="/ui/variables/">
           <span class="nav-icon">⌗</span>
           <span>开放性变量</span>
+        </a>
+        <a class="nav-item" href="/ui/feature-modules/" data-min-role="engineer">
+          <span class="nav-icon">▧</span>
+          <span>功能模块</span>
         </a>
       </nav>
       <div class="sidebar-footer">
@@ -75,8 +79,15 @@
 
         <section class="query-tabs-bar" aria-label="产品查询视图">
           <div class="query-tabs" role="tablist">
-            <button class="query-tab active" type="button" role="tab" data-pq-tab="flow" aria-selected="true">工件流转查询</button>
-            <button class="query-tab" type="button" role="tab" data-pq-tab="report" aria-selected="false">测试报告查询</button>
+            <button class="query-tab active" type="button" role="tab" data-pq-tab="flow" data-feature-module="flow" aria-selected="true">工件流转查询</button>
+            <button class="query-tab" type="button" role="tab" data-pq-tab="report" data-feature-module="test_report" aria-selected="false">测试报告查询</button>
+          </div>
+        </section>
+        <section id="product-query-unavailable" class="notice-banner" hidden>
+          <span aria-hidden="true">⛔</span>
+          <div>
+            <strong>产品查询功能不可用</strong>
+            <p>“工件流转”和“测试报告”功能均已关闭，请联系管理员在“基础配置 → 功能模块”中开启后再试。</p>
           </div>
         </section>
 
@@ -129,7 +140,7 @@
                       <span>工件流转明细</span>
                       <span id="flow-detail-count" class="detail-tab__count">0</span>
                     </button>
-                    <button id="flow-history-tab" class="detail-tab" type="button" role="tab" data-flow-detail-tab="history" aria-selected="false" aria-controls="flow-history-panel" tabindex="-1">
+                    <button id="flow-history-tab" class="detail-tab" type="button" role="tab" data-flow-detail-tab="history" data-feature-module="test_report" aria-selected="false" aria-controls="flow-history-panel" tabindex="-1">
                       <span>测试履历</span>
                       <span id="flow-history-count" class="detail-tab__count">0</span>
                     </button>

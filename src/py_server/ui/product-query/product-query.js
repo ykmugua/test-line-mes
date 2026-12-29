@@ -3,6 +3,7 @@ import { initAccountUI } from "../shared/account.js";
 import { escapeHtml } from "../shared/format.js";
 import { FlowQueryView } from "./flow-query.js";
 import { ReportQueryView } from "./report-query.js";
+import { applyFeatureGating, applyNavigationFeatureGating, installUserChangeRefresh, isModuleEffective, loadFeatureModules } from "../shared/feature-modules.js";
 
 const state = {
   activeTab: sessionStorage.getItem("mes_product_query_tab") || "flow",
@@ -21,6 +22,7 @@ const elements = {
   toasts: document.querySelector("#toast-stack"),
   tabButtons: [...document.querySelectorAll("[data-pq-tab]")],
   tabPanels: [...document.querySelectorAll("[data-pq-panel]")],
+  unavailable: document.querySelector("#product-query-unavailable"),
 };
 
 function showToast(message, tone = "info") {
@@ -45,13 +47,44 @@ const reportView = new ReportQueryView({
   onToast: showToast,
 });
 
-function activeView() {
-  return state.activeTab === "report" ? reportView : flowView;
+let flowEnabled = true;
+let testReportEnabled = true;
+
+function availableTabs() {
+  const tabs = [];
+  if (flowEnabled) tabs.push("flow");
+  if (testReportEnabled) tabs.push("report");
+  return tabs;
 }
 
+function activeView() {
+  if (state.activeTab === "report" && testReportEnabled) return reportView;
+  if (state.activeTab === "flow" && flowEnabled) return flowView;
+  return null;
+}
+
+function showUnavailableState() {
+  state.activeTab = "";
+  if (elements.unavailable) elements.unavailable.hidden = false;
+  elements.tabButtons.forEach((button) => {
+    button.classList.remove("active");
+    button.setAttribute("aria-selected", "false");
+  });
+  elements.tabPanels.forEach((panel) => {
+    panel.classList.remove("active");
+    panel.hidden = true;
+  });
+}
 
 function activateTab(name) {
-  const tab = ["flow", "report"].includes(name) ? name : "flow";
+  const available = availableTabs();
+  if (!available.length) {
+    showUnavailableState();
+    return;
+  }
+  if (elements.unavailable) elements.unavailable.hidden = true;
+  let tab = ["flow", "report"].includes(name) ? name : "";
+  if (!available.includes(tab)) tab = available[0];
   state.activeTab = tab;
   sessionStorage.setItem("mes_product_query_tab", tab);
   elements.tabButtons.forEach((button) => {
@@ -64,7 +97,7 @@ function activateTab(name) {
     panel.classList.toggle("active", active);
     panel.hidden = !active;
   });
-  if (tab === "report") reportView.ensureLoaded();
+  if (tab === "report" && testReportEnabled) reportView.ensureLoaded();
 }
 
 let sidebarStateReady = false;
@@ -107,6 +140,10 @@ function bindInteractions() {
   });
 
   elements.refreshButton?.addEventListener("click", async () => {
+    if (!activeView()) {
+      showToast("当前没有可用的产品查询功能", "info");
+      return;
+    }
     elements.refreshButton.disabled = true;
     try {
       if (state.activeTab === "report") await reportView.refresh();
@@ -118,6 +155,30 @@ function bindInteractions() {
   });
 }
 
+async function syncFeatureAvailability() {
+  const snapshot = await loadFeatureModules({ force: true });
+  applyFeatureGating(snapshot);
+  flowEnabled = isModuleEffective(snapshot, "flow");
+  testReportEnabled = isModuleEffective(snapshot, "test_report");
+  flowView.setCapabilities({ testReportEnabled });
+
+  const flowTab = elements.tabButtons.find((button) => button.dataset.pqTab === "flow");
+  const reportTab = elements.tabButtons.find((button) => button.dataset.pqTab === "report");
+  if (flowTab) {
+    flowTab.disabled = !flowEnabled;
+    flowTab.title = flowEnabled ? "" : "工件流转功能已关闭";
+  }
+  if (reportTab) {
+    reportTab.disabled = !testReportEnabled;
+    reportTab.title = testReportEnabled ? "" : "测试报告功能已关闭";
+  }
+  if (!availableTabs().length) {
+    showUnavailableState();
+    return;
+  }
+  activateTab(state.activeTab);
+  if (flowEnabled) flowView.init();
+}
 bindInteractions();
 syncSidebarState();
 initAccountUI({
@@ -126,5 +187,9 @@ initAccountUI({
   name: elements.userName,
   onToast: showToast,
 });
-activateTab(state.activeTab);
-flowView.init();
+installUserChangeRefresh();
+void applyNavigationFeatureGating();
+void syncFeatureAvailability().catch(() => {
+  activateTab(state.activeTab);
+  flowView.init();
+});

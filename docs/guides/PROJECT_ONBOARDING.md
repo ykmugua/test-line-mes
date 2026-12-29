@@ -14,7 +14,7 @@
 - 数据库只有一个：`data/mes.db`。
 - 主数据与工艺配置、Flow 流转、Test 测试记录是同一个库内的三个逻辑区域。
 - 页面位于 `src/py_server/ui/`，由 FastAPI 同源托管。
-- 当前 Schema 共 31 张表，表清单见 [代码详解](CODEBASE_GUIDE.md#6-数据库设计)。
+- 当前 Schema 共 34 张表，表清单见 [代码详解](CODEBASE_GUIDE.md#6-数据库设计)。
 
 最重要的边界：
 
@@ -48,7 +48,7 @@ uv sync
 目标：
 
 - 知道 FastAPI 同时托管 API、页面和 WebSocket；
-- 能访问 `/ui/dashboard/`、`/ui/workbench/`、`/ui/product-query/`、`/ui/process-resources/`、`/ui/variables/`；
+- 能访问 `/ui/dashboard/`、`/ui/workbench/`、`/ui/product-query/`、`/ui/process-resources/`、`/ui/variables/`、`/ui/feature-modules/`；
 - 知道 `scripts/stop.ps1` 停止本地服务；UI 与 API 共用唯一 FastAPI 进程，`-Target`/`-T` 支持 `all`、`api`、`ui`；
 - 知道监听地址和端口由 `scripts/service.json` 的 `bindAddress`、`port` 统一配置；
 - 知道服务日志按日期写入 `logs/yyyy-MM-dd/`：`api.log`（访问日志，成功心跳不记）与 `api.err.log`（启动/异常/应用日志），保留最近 30 天。
@@ -89,6 +89,7 @@ uv sync
 - `domain/trust/fingerprint.py`
 - `domain/interlock/policy.py`
 - `domain/workpiece/model.py`
+- `domain/feature_modules.py`（功能模块注册表、作用域优先级与依赖规则）
 
 目标：理解程序清单/内容指纹算法、现有联锁放行和工件状态模型；当前运行期已移除设备-产品程序绑定，程序可信兼容判定固定放行。
 
@@ -103,10 +104,11 @@ uv sync
 - `application/report_program_status.py`
 - `application/report_test_result.py`
 - `application/device_status.py`
+- `application/feature_modules.py`
 
 目标：
 
-- V1.4 上报如何完成幂等、测试入库与流转更新；
+- V1.4 上报如何完成幂等、整单 result 驱动、报告/计量/可选流转动作同事务，以及 flow 关闭时的解耦入库；
 - 手动入站如何校验组件可用工艺、工序路线、允许载具型号、载具载荷和仓位；
 - 载具解绑、工件释放和无载具下线如何只清理当前态；
 - 解锁如何保留原因和事件历史。
@@ -118,7 +120,8 @@ uv sync
 | 模块 | 主要职责 |
 | --- | --- |
 | `common.py` | 输入清洗、服务异常 |
-| `programs.py` | 程序主数据、`.7z` 版本发布与服务端清单、兼容程序查询/状态 |
+| `programs.py` | 程序主数据、`.7z` 版本发布与服务端清单、兼容/绑定解析程序查询、状态与能力门禁 |
+| `feature_modules.py` | 功能模块配置、生效值与审计 |
 | `operations.py` | 测试上报、兼容可信判定、联锁与解锁 |
 | `workbench.py` | 工位配方、入站与仓位校验 |
 | `flows.py` | 解绑、释放、下线和当前态清理 |
@@ -179,11 +182,13 @@ uv sync
 POST /api/v1/test-results
   -> api/routers/device/test_result.py
   -> application/upload_test_result_v1.py: execute()
-      -> services.operations：逐项调用当前兼容可信判定（恒为可信）并更新工件状态
-      -> repositories/report_details_store.py：写 test_records、test_record_details
-      -> repositories/flow_store.py：更新 flow_product_overview、flow_active_components
-      -> repositories/flow_store.py：追加 flow_product_route_logs、flow_product_lock_logs
-      -> 驱动报告查询和统计（不修改工位/条码监控状态）
+      -> test_report 能力门禁；flow 开启时解析当前工艺/工序配置
+      -> 程序字段由 program.report.* 模块校验
+      -> 同一事务：写 test_records / test_record_details
+      -> fixture_usage.track 生效时累计治具测试单元使用次数（独立于 flow）
+      -> flow 开启时写核心账本，并按 upload.fail_lock / fail_offline / pass_advance_step 执行动作
+      -> flow 关闭时 workpiece_id=NULL，不读写 flow_*，不要求流程路线配置
+      -> 提交后通知看板刷新；驱动报告查询、统计与 CSV（不修改工位/条码监控状态）
 ```
 
 ### 链路 B：手动入站与当前态释放

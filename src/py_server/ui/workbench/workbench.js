@@ -5,6 +5,7 @@ import { InboundView } from "./inbound.js";
 import { ActiveView } from "./active.js";
 import { UnlockView } from "./unlock.js";
 import { canOperate, currentOperator, showToast } from "./workbench-shared.js";
+import { applyFeatureGating, applyNavigationFeatureGating, installUserChangeRefresh, isModuleEffective, loadFeatureModules } from "../shared/feature-modules.js";
 
 const TABS = ["inbound", "active", "unlock"];
 
@@ -26,6 +27,7 @@ const elements = {
   userAvatar: document.querySelector("#user-avatar"),
   userName: document.querySelector("#user-name"),
   readonlyNotice: document.querySelector("#workbench-readonly-notice"),
+  featureDisabledNotice: document.querySelector("#workbench-feature-disabled"),
   toasts: document.querySelector("#toast-stack"),
   tabButtons: [...document.querySelectorAll("[data-workbench-tab]")],
   panels: [...document.querySelectorAll("[data-workbench-panel]")],
@@ -183,6 +185,18 @@ function bindInteractions() {
   });
 }
 
+async function syncFeatureAvailability() {
+  const snapshot = await loadFeatureModules({ force: true });
+  applyFeatureGating(snapshot);
+  const flowEnabled = isModuleEffective(snapshot, "flow");
+  if (elements.featureDisabledNotice) elements.featureDisabledNotice.hidden = flowEnabled;
+  if (!flowEnabled) {
+    elements.tabButtons.forEach((button) => { button.disabled = true; });
+    elements.refreshButton?.setAttribute("disabled", "disabled");
+  }
+  return flowEnabled;
+}
+
 bindInteractions();
 setTabVisual(state.activeTab);
 syncSidebarState();
@@ -197,6 +211,13 @@ initAccountUI({
   },
 });
 
-void refreshAll({ silent: true }).then(() => {
+installUserChangeRefresh();
+void applyNavigationFeatureGating();
+void syncFeatureAvailability().then(async (flowEnabled) => {
+  if (!flowEnabled) return;
+  await refreshAll({ silent: true });
+  if (state.activeTab === "inbound") inboundView.activate({ focus: true });
+}).catch(async () => {
+  await refreshAll({ silent: true });
   if (state.activeTab === "inbound") inboundView.activate({ focus: true });
 });

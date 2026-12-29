@@ -28,6 +28,7 @@ export class FlowQueryView {
     this.root = root;
     this.onToast = onToast;
     this.onReset = onReset;
+    this.testReportEnabled = true;
     this.elements = {
       barcode: root.querySelector("#flow-barcode"),
       component: root.querySelector("#flow-component"),
@@ -83,6 +84,24 @@ export class FlowQueryView {
     this._activateDetailTab(this.state.activeDetailTab);
   }
 
+  setCapabilities({ testReportEnabled = true } = {}) {
+    this.testReportEnabled = Boolean(testReportEnabled);
+    const historyTab = this.elements.detailTabs.find(
+      (button) => button.dataset.flowDetailTab === "history",
+    );
+    if (historyTab) {
+      historyTab.disabled = !this.testReportEnabled;
+      historyTab.title = this.testReportEnabled ? "" : "测试报告功能已关闭";
+    }
+    if (!this.testReportEnabled) {
+      this.state.historyRows = [];
+      this.state.historyTemplates = [];
+      this.state.historyTemplatesLoaded = false;
+      this._activateDetailTab("flow");
+      this._renderHistory();
+    }
+  }
+
   _bind() {
     this.elements.queryButton?.addEventListener("click", () => this.query());
     this.elements.resetButton?.addEventListener("click", () => this.reset());
@@ -113,7 +132,8 @@ export class FlowQueryView {
   }
 
   _activateDetailTab(name) {
-    const tab = ["flow", "history"].includes(name) ? name : "flow";
+    let tab = ["flow", "history"].includes(name) ? name : "flow";
+    if (tab === "history" && !this.testReportEnabled) tab = "flow";
     this.state.activeDetailTab = tab;
     this.elements.detailTabs.forEach((button) => {
       const active = button.dataset.flowDetailTab === tab;
@@ -147,16 +167,13 @@ export class FlowQueryView {
   }
 
   async init() {
-    await Promise.all([
-      this.loadOptions(),
-      this.loadOverview(),
-      this.loadStepOptions(),
-      this.loadHistoryTemplates(),
-    ]);
+    const tasks = [this.loadOptions(), this.loadOverview(), this.loadStepOptions()];
+    if (this.testReportEnabled) tasks.push(this.loadHistoryTemplates());
+    await Promise.all(tasks);
   }
 
   async refresh() {
-    if (!this.state.historyTemplatesLoaded) await this.loadHistoryTemplates();
+    if (this.testReportEnabled && !this.state.historyTemplatesLoaded) await this.loadHistoryTemplates();
     await this.loadOptions();
     if (this.state.selectedBarcode || this._hasActiveCriteria()) await this.query();
     else await this.loadOverview();
@@ -207,6 +224,12 @@ export class FlowQueryView {
   }
 
   async loadHistoryTemplates() {
+    if (!this.testReportEnabled) {
+      this.state.historyTemplates = [];
+      this.state.historyTemplatesLoaded = false;
+      this._renderHistoryCsvOptions();
+      return;
+    }
     if (this.state.historyTemplatesLoaded) return;
     try {
       const payload = await api.get("/api/ui/product/report-csv/templates");
@@ -341,10 +364,14 @@ export class FlowQueryView {
     if (this.elements.historyCount) this.elements.historyCount.textContent = "…";
     this._activateDetailTab(this.state.activeDetailTab);
     this.elements.detailMeta.textContent = "正在加载流转明细...";
-    this.elements.historyMeta.textContent = "正在加载测试履历...";
+    this.elements.historyMeta.textContent = this.testReportEnabled
+      ? "正在加载测试履历..."
+      : "测试报告功能已关闭";
     this.elements.detailTable.innerHTML = '<div class="empty-state compact">正在加载...</div>';
     this.elements.historySteps.innerHTML = "";
-    this.elements.historyTable.innerHTML = '<div class="empty-state compact">正在加载...</div>';
+    this.elements.historyTable.innerHTML = this.testReportEnabled
+      ? '<div class="empty-state compact">正在加载...</div>'
+      : '<div class="empty-state compact">测试报告功能已关闭，无法查看测试履历</div>';
     const token = ++this.state.requestToken;
     this.state.flowDetails = [];
     this.state.historyRows = [];
@@ -353,10 +380,13 @@ export class FlowQueryView {
     this.state.selectedHistoryRow = null;
     this.state.historyDetails = [];
     this._renderHistoryRecordDetail();
-    const [detailsResult, historyResult] = await Promise.allSettled([
-      api.get("/api/ui/product/flow-details", { barcode: value }),
-      api.get("/api/ui/product/report-index", { barcode: value }),
-    ]);
+    const requests = [api.get("/api/ui/product/flow-details", { barcode: value })];
+    if (this.testReportEnabled) {
+      requests.push(api.get("/api/ui/product/report-index", { barcode: value }));
+    }
+    const results = await Promise.allSettled(requests);
+    const detailsResult = results[0];
+    const historyResult = this.testReportEnabled ? results[1] : null;
     if (token !== this.state.requestToken || this.state.selectedBarcode !== value) return;
     const errors = [];
     if (detailsResult.status === "fulfilled") {
@@ -369,7 +399,14 @@ export class FlowQueryView {
       if (this.elements.detailCount) this.elements.detailCount.textContent = "--";
       errors.push(detailsResult.reason);
     }
-    if (historyResult.status === "fulfilled") {
+    if (!this.testReportEnabled) {
+      this.state.historyRows = [];
+      this.elements.historyMeta.textContent = "测试报告功能已关闭";
+      this.elements.historySteps.innerHTML = "";
+      this.elements.historyTable.innerHTML = '<div class="empty-state compact">测试报告功能已关闭，无法查看测试履历</div>';
+      this._renderHistoryRecordDetail();
+      if (this.elements.historyCount) this.elements.historyCount.textContent = "--";
+    } else if (historyResult.status === "fulfilled") {
       this.state.historyRows = Array.isArray(historyResult.value) ? historyResult.value : [];
       this._renderHistory();
     } else {
@@ -410,6 +447,14 @@ export class FlowQueryView {
   }
 
   _renderHistory() {
+    if (!this.testReportEnabled) {
+      if (this.elements.historyCount) this.elements.historyCount.textContent = "--";
+      this.elements.historyMeta.textContent = "测试报告功能已关闭";
+      this.elements.historySteps.innerHTML = "";
+      this.elements.historyTable.innerHTML = '<div class="empty-state compact">测试报告功能已关闭，无法查看测试履历</div>';
+      this._renderHistoryRecordDetail();
+      return;
+    }
     const rows = this.state.historyRows;
     if (this.elements.historyCount) this.elements.historyCount.textContent = String(rows.length);
     this.elements.historyMeta.textContent = `${rows.length} 条测试记录`;
@@ -479,6 +524,7 @@ export class FlowQueryView {
   }
 
   async _selectHistoryRecord(row) {
+    if (!this.testReportEnabled) return;
     if (!row || !row.record_id) return;
     this.state.selectedHistoryRecordId = row.record_id;
     this.state.selectedHistoryRow = row;
@@ -500,6 +546,7 @@ export class FlowQueryView {
   }
 
   async downloadHistoryCsv() {
+    if (!this.testReportEnabled) return;
     const row = this.state.selectedHistoryRow;
     const template = this.state.selectedHistoryTemplate;
     if (!row || !template) return;

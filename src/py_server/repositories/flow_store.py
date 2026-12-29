@@ -501,27 +501,14 @@ def backfill_overview_device_code(conn: Conn | None = None) -> int:
 
 
 def list_test_record_ids(barcode: str, conn: Conn | None = None) -> list[int]:
-    """按工件列出流转明细中出现过的所有测试记录 ID（去重，保持由新到旧）。"""
+    """按条码列出测试记录 ID（由新到旧）；不依赖 flow_workpieces 关联。"""
     def _query(active: Conn) -> list[int]:
-        wp = get_workpiece(active, barcode)
-        if wp is None:
-            return []
         rows = active.execute(
-            select(eg.flow_product_route_logs.c.test_record_id)
-            .where(
-                eg.flow_product_route_logs.c.workpiece_id == wp["id"],
-                eg.flow_product_route_logs.c.test_record_id.isnot(None),
-            )
-            .order_by(eg.flow_product_route_logs.c.id.desc())
+            select(eg.test_records.c.id)
+            .where(eg.test_records.c.barcode == barcode)
+            .order_by(eg.test_records.c.id.desc())
         ).fetchall()
-        seen: set[int] = set()
-        result: list[int] = []
-        for row in rows:
-            value = int(row[0]) if row[0] is not None else 0
-            if value and value not in seen:
-                seen.add(value)
-                result.append(value)
-        return result
+        return [int(row[0]) for row in rows if row[0] is not None]
     if conn is not None:
         return _query(conn)
     with with_read_conn() as own:

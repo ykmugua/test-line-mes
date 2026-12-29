@@ -19,7 +19,8 @@ def get_by_request_id(conn: Conn, request_id: str) -> dict | None:
     }
 
 
-def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engine=None) -> int:
+def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engine=None,
+                  workpiece_id: int | None = None, bind_workpiece: bool = True) -> int:
     return report_details_store.insert_record(
         conn,
         test_no=report["request_id"],
@@ -49,6 +50,8 @@ def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engin
         isfinalreport=report["isfinalreport"],
         create_time=report["created_at"],
         details=details,
+        workpiece_id=workpiece_id,
+        bind_workpiece=bind_workpiece,
     )
 
 
@@ -71,3 +74,6 @@ def list_reports(barcode: str, conn: Conn, limit: int = 50, report_engine=None) 
 
 def has_barcode(conn: Conn, barcode: str) -> bool:
     return report_details_store.has_barcode(conn, barcode)
+
+def list_test_execute_times(conn: Conn, barcode: str) -> list[str]:
+    return report_details_store.list_test_execute_times(conn, barcode)

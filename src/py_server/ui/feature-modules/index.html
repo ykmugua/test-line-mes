@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>功能模块 - 产线 MES</title>
+  <link rel="icon" href="/ui/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/shared/theme.css">
+  <link rel="stylesheet" href="/ui/feature-modules/feature-modules.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <button class="sidebar-toggle" type="button" data-menu-toggle aria-label="折叠侧边栏">
+        <span class="sidebar-toggle__icon" aria-hidden="true">☰</span>
+        <span class="sidebar-toggle__label">折叠导航</span>
+      </button>
+      <div class="sidebar-brand">
+        <span class="brand-mark">M</span>
+        <div class="brand-copy">
+          <strong>产线 MES</strong>
+          <span>制造执行与测试追踪</span>
+        </div>
+      </div>
+
+      <div class="nav-group-label">生产监控</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/ui/dashboard/">
+          <span class="nav-icon">▦</span>
+          <span>测试数据看板</span>
+        </a>
+        <a class="nav-item" href="/ui/workbench/" data-feature-module="flow">
+          <span class="nav-icon">⌘</span>
+          <span>工位操作台</span>
+        </a>
+        <a class="nav-item" href="/ui/product-query/">
+          <span class="nav-icon">⌕</span>
+          <span>产品查询</span>
+        </a>
+      </nav>
+
+      <div class="nav-group-label">基础配置</div>
+      <nav class="nav-list">
+        <a class="nav-item" href="/ui/process-resources/">
+          <span class="nav-icon">⚙</span>
+          <span>工艺与资源</span>
+        </a>
+        <a class="nav-item" href="/ui/variables/">
+          <span class="nav-icon">⌗</span>
+          <span>开放性变量</span>
+        </a>
+        <a class="nav-item active" href="/ui/feature-modules/" aria-current="page" data-min-role="engineer">
+          <span class="nav-icon">▧</span>
+          <span>功能模块</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div><a class="api-link" href="/docs" target="_blank" rel="noreferrer">FastAPI 接口文档</a></div>
+        <div>功能模块 · 原生 Web UI</div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <button class="mobile-menu-btn" type="button" data-mobile-menu-toggle aria-label="打开导航">☰</button>
+        <div class="page-heading">
+          <h1>功能模块</h1>
+          <p>能力开关、业务校验与联动动作的全局/工艺/工序配置及审计</p>
+        </div>
+        <div class="topbar-spacer"></div>
+        <button id="refresh-feature-modules" class="btn icon-only" type="button" title="刷新配置" aria-label="刷新配置">⟳</button>
+        <button id="account-button" class="user-chip" type="button" title="账号登录">
+          <span id="user-avatar" class="user-avatar">访</span>
+          <span id="user-name" class="user-name">访客</span>
+        </button>
+      </header>
+
+      <main class="content feature-modules-content">
+        <section id="feature-readonly-notice" class="notice-banner" hidden>
+          <span aria-hidden="true">ℹ</span>
+          <div>
+            <strong>当前为只读模式</strong>
+            <p id="feature-readonly-text">仅管理员可修改功能模块配置；其他角色可查看生效值、依赖关系和审计历史。</p>
+          </div>
+        </section>
+
+        <section class="surface feature-scope-card">
+          <div class="section-heading">
+            <div>
+              <h2>作用域与上下文</h2>
+              <p>实际生效优先级：工序覆盖 &gt; 工艺覆盖 &gt; 全局覆盖 &gt; 代码默认值；父能力关闭时依赖项自动关闭。</p>
+            </div>
+          </div>
+          <div class="feature-scope-grid">
+            <label class="field-label" for="feature-scope-type">配置作用域
+              <select id="feature-scope-type">
+                <option value="global">全局</option>
+                <option value="process">工艺</option>
+                <option value="step">工序</option>
+              </select>
+            </label>
+            <label class="field-label" for="feature-process-code" id="feature-process-field">工艺
+              <select id="feature-process-code"><option value="">全部 / 不指定</option></select>
+            </label>
+            <label class="field-label" for="feature-step-no" id="feature-step-field">工序
+              <select id="feature-step-no"><option value="">全部 / 不指定</option></select>
+            </label>
+          </div>
+          <div id="feature-context-summary" class="feature-context-summary">正在加载模块配置...</div>
+          <div id="feature-module-error" class="form-error" role="alert"></div>
+        </section>
+
+        <section class="surface feature-module-card">
+          <div class="section-heading">
+            <div>
+              <h2>模块目录</h2>
+              <p>点击作用域内的下拉框修改覆盖值；选择“继承”会清除当前作用域覆盖并回落到上级配置。</p>
+            </div>
+          </div>
+          <div id="feature-module-list" class="feature-module-list">
+            <div class="empty-state compact">正在加载功能模块...</div>
+          </div>
+        </section>
+
+        <section class="surface feature-audit-card">
+          <div class="section-heading">
+            <div>
+              <h2>配置审计历史</h2>
+              <p>每次覆盖修改都在同一数据库事务内写入审计日志，显示旧值、新值、操作人、时间与作用域。</p>
+            </div>
+          </div>
+          <div class="table-scroll feature-audit-table-wrap">
+            <table class="data-table feature-audit-table">
+              <thead>
+                <tr><th>时间</th><th>模块</th><th>作用域</th><th>旧值</th><th>新值</th><th>操作人</th></tr>
+              </thead>
+              <tbody id="feature-audit-body"><tr><td colspan="6">暂无审计记录</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script type="module" src="/ui/feature-modules/feature-modules.js"></script>
+</body>
+</html>

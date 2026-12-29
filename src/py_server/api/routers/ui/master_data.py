@@ -8,7 +8,7 @@ from fastapi import APIRouter
 
 from ....repositories import fixture_testunit_repo, master_data_repo, process_resource_repo
 from ....repositories.base import with_conn
-from ....services.programs import get_program_version_manifest
+from ....services.programs import get_program_version_manifest, require_program_manage
 from ...websocket.dashboard import dashboard_events
 from ...schemas import (
     FixtureTestUnitEnabledIn,
@@ -44,6 +44,7 @@ def get_program_version_manifest_api(version_id: int) -> dict:
 @router.delete("/api/ui/program-version/{version_id}")
 def delete_program_version(version_id: int) -> dict:
     """停用或删除程序版本。"""
+    require_program_manage()
     from ....repositories.base import with_conn
 
     try:
@@ -63,6 +64,7 @@ def delete_program_version(version_id: int) -> dict:
 @router.patch("/api/ui/program-versions/{version_id}")
 def update_program_version(version_id: int, payload: ProgramVersionPatch) -> dict:
     """更新程序版本说明或启用状态。"""
+    require_program_manage()
     with with_conn() as conn:
         result = master_data_repo.update_program_version(
             conn,
@@ -80,6 +82,7 @@ def update_program_version(version_id: int, payload: ProgramVersionPatch) -> dic
 @router.post("/api/ui/program-versions/{version_id}/plans")
 def create_program_plan(version_id: int, payload: ProgramPlanIn) -> dict:
     """为程序版本新增程序计划；同名软删除记录会被恢复。"""
+    require_program_manage()
     try:
         with with_conn() as conn:
             result = master_data_repo.add_program_plan(conn, version_id, payload.program_plan_name)
@@ -101,6 +104,7 @@ def update_program_plan(
     payload: ProgramPlanPatch,
 ) -> dict:
     """原地修改程序计划名称；已引用计划仍可改名。"""
+    require_program_manage()
     try:
         with with_conn() as conn:
             result = master_data_repo.update_program_plan(
@@ -123,6 +127,7 @@ def update_program_plan(
 @router.delete("/api/ui/program-versions/{version_id}/plans/{plan_id}")
 def delete_program_plan(version_id: int, plan_id: int) -> dict:
     """软删除程序版本下的程序计划；仍被组件程序绑定时返回 400。"""
+    require_program_manage()
     try:
         with with_conn() as conn:
             result = master_data_repo.delete_program_plan(conn, version_id, plan_id)
@@ -140,6 +145,8 @@ def delete_program_plan(version_id: int, plan_id: int) -> dict:
 @router.patch("/api/ui/master/{key}/enabled")
 def update_master_enabled(key: str, payload: MasterEnabledPatch) -> dict:
     """更新单条主数据启用状态。"""
+    if key == "programs":
+        require_program_manage()
     if key not in master_data_repo.ENABLED_KEYS:
         from ....services.common import NotFoundError
 
@@ -256,6 +263,8 @@ def get_master_key(key: str) -> list[dict]:
 @router.post("/api/ui/master/{key}")
 def save_master_key(key: str, payload: MasterDataIn) -> dict:
     """保存主数据或工艺资源关系；工艺配置保存接口按关系表拆分。"""
+    if key in {"programs", "program_versions"}:
+        require_program_manage()
     old_rows: list[dict] = []
     if key in {"components", "processes"}:
         with with_conn() as conn:

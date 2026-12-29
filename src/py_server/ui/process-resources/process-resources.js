@@ -2,6 +2,7 @@
 import { initAccountUI } from "../shared/account.js";
 import { getCurrentUser } from "../shared/auth.js";
 import { confirmDialog } from "../shared/modal.js";
+import { applyFeatureGating, applyNavigationFeatureGating, installUserChangeRefresh, isModuleEffective, loadFeatureModules } from "../shared/feature-modules.js";
 import { escapeHtml } from "./shared.js";
 import { store } from "./resource-store.js";
 import { SIMPLE_CONFIGS, SimpleResourceView } from "./simple-views.js";
@@ -12,6 +13,7 @@ const TABS = ["processes", "steps", "programs", "components", "devices", "fixtur
 const EDIT_ROLES = new Set(["admin", "engineer"]);
 const state = {
   activeTab: sessionStorage.getItem("mes_process_resources_tab") || "processes",
+  featureSnapshot: null,
 };
 
 const elements = {
@@ -48,6 +50,10 @@ function isEditable() {
 
 const app = {
   isEditable,
+  isFeatureEnabled: (key) => {
+    if (!state.featureSnapshot) return true;
+    return isModuleEffective(state.featureSnapshot, key);
+  },
   notify,
   confirm: confirmDialog,
   reload: () => refreshAll({ silent: true }),
@@ -73,7 +79,8 @@ function renderTabs() {
 }
 
 function activateTab(name) {
-  const tab = TABS.includes(name) ? name : "processes";
+  let tab = TABS.includes(name) ? name : "processes";
+  if (tab === "programs" && !app.isFeatureEnabled("program_manage")) tab = "processes";
   state.activeTab = tab;
   sessionStorage.setItem("mes_process_resources_tab", tab);
   renderTabs();
@@ -89,6 +96,8 @@ async function refreshAll({ silent = false } = {}) {
   store.loading = true;
   if (elements.refreshButton) elements.refreshButton.disabled = true;
   try {
+    state.featureSnapshot = await loadFeatureModules({ force: true });
+    applyFeatureGating(state.featureSnapshot);
     await store.load();
     for (const view of Object.values(views)) view.reset();
     activateTab(state.activeTab);
@@ -165,9 +174,12 @@ initAccountUI({
   name: elements.userName,
   onToast: notify,
   onUserChanged: () => {
+    state.featureSnapshot = null;
     for (const view of Object.values(views)) view.reset();
     syncPermissions();
-    views[state.activeTab]?.render();
+    void refreshAll({ silent: true });
   },
 });
+installUserChangeRefresh();
+void applyNavigationFeatureGating();
 refreshAll({ silent: true });

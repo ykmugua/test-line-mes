@@ -296,3 +296,20 @@
 - `renderDataTable` 新增可选 `maxVisibleRows`（默认 0 不限制）；统计页 `_renderDetailTable` 的 6 个详情钻取表统一传入 10，表体固定最多约 10 行高度并在内部纵向滚动，表头 sticky，滚动容器可键盘聚焦。
 - 仅限制前端可见区域，不修改统计接口返回范围、表格搜索和 CSV 导出；超过 10 行的记录通过滚轮在表体内查看。
 - 同步 `docs/GLOSSARY.md` 新增“统计页 / 不良数量 / 不良数量明细”术语；新增统计页详情表源码断言测试。全量 pytest 262 passed，修改 JS `node --check` 通过。
+
+## 2026-12-29 功能模块化与可配置校验/动作首批垂直切片
+- 新增纯领域功能模块注册表与作用域解析：能力模块只有 global；校验/动作支持 global/process/step；优先级工序 > 工艺 > 全局 > 默认；依赖递归强制关闭；首批只注册 15 个真实实现模块，其余在 ADR-0037 列为后续接入点。
+- 新增 `feature_module_settings`、`feature_module_audit_logs`、`user_sessions`；覆盖写入与审计同事务；配置读取按请求即时解析。新增服务端会话 token（仅存 SHA-256），功能模块写接口校验存在/启用/role=admin，前端 API 自动携带 Bearer。
+- 新增 `/ui/feature-modules/` 页面与基础配置导航；支持作用域选择、生效值/来源/依赖展示、父模块关闭置灰、管理员即时保存、审计历史；工程师只读、操作员入口隐藏；现有页面/导航按能力隐藏或置灰。
+- 上传报告重构：整单 `payload.result` 驱动 PASS/FAIL/锁定/流转推进，明细只记录；报告、明细、治具计量与已启用流转动作同事务，动作失败整单回滚；移除逐明细 `report_one` 调用；flow 关闭时报告仍可写、`workpiece_id` 为 NULL、不读写 `flow_*` 且不要求流程路线；`test_records.workpiece_id` 增加幂等可空迁移。
+- 治具计量与进站拆分：`fixture_usage.track` 只依赖 `test_report`（独立于 flow）；`checkin.flow_route` / `checkin.fixture_usage_limit` 独立且支持 flow/track 依赖强制关闭；两项全关时格式校验后放行，保持只读。
+- 程序与下载：`program_manage` / `program_download` 能力门禁；`/api/program` 新参数、`program_code/program_plan_name` 响应、移除 `last_pull_at`、绑定解析顺序与无匹配/多匹配错误；文件下载仅允许未删除且启用版本；报告程序三项校验按默认/启用/绑定模块接入；`/api/program/status` 保持兼容成功。
+- 文档同步：新增 ADR-0037 与 `docs/database/功能模块配置数据库约定.md`，更新 GLOSSARY、设备端 API、上传接口、数据库约定、README、CODEBASE_GUIDE、PROJECT_ONBOARDING 和 `.context` 相关条目；未执行 `/sync-save`。
+- 验证：完整 pytest 默认 6 worker `293 passed`；修改/新增 JS `node --check` 通过；Python 修改文件 `py_compile` 通过；Kettu 浏览器在临时数据库上检查功能模块页渲染、管理员登录、flow 关闭后依赖项/导航置灰与审计记录刷新，控制台无错误；未修改运行中的 `data/mes.db`，未 commit/push。
+
+## 2026-12-29 父会话复核修正
+- 恢复历史补传保护：同条码本次 `testexecutetime` 解析后早于已有最新 `test_execute_time` 时，仍写入报告/明细、累计治具使用次数并计入统计，但跳过 `_apply_flow_actions`，不覆盖当前 workpiece_status/is_locked/flow_product_overview/route log/active product；时间比较使用解析后的 datetime，支持未补零日期字符串；历史补传不创建新的 flow 工件，仅复用已有工件关联。
+- 补齐 `test_report` 全链路门控：产品查询的 report-index/report-csv/templates、report-csv、report-details、report-traycodes、report-filter-options、report-query，以及看板 statistics/statistics/options 后端接口均返回明确 403；flow 关闭时 workpieces/workpiece detail/history/route 等流程查询接口也返回 403。
+- 前端门控：产品查询报告页签、流程详情测试履历页签、看板统计页签绑定 `test_report`；报告关闭时自动落到可用页签且不请求 report-index/templates/csv，flow 与 test_report 都关闭时显示不可用状态且不发起请求；看板统计关闭时回到设备页且不调用 statistics.ensureLoaded()。
+- 更新 `test_report` 模块描述、ADR-0037、GLOSSARY、API notes、architecture、gotchas、数据库/协议/README 指南；`tests/test_database_split.py` docstring 按父会话语义修正为 34 张表。
+- 验证：完整 pytest 默认 6 worker `296 passed`；Python `py_compile` 36 个文件通过；UI JS `node --check` 32 个文件通过；未修改运行中的 `data/mes.db`，未 commit/push，未执行 `/sync-save`。

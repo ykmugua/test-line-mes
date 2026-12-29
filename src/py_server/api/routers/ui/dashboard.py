@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from ...websocket.dashboard import dashboard_events
 from ....services import dashboard as services
+from ....services.feature_modules import require_enabled as require_feature
 from ...schemas import DashboardSettingsIn, StationEnabledIn
 
 router = APIRouter(tags=["dashboard"])
@@ -44,6 +45,7 @@ def ui_dashboard_statistics(
     device_code: str | None = None,
 ) -> dict:
     """读取监控统计页数据。"""
+    require_feature("test_report")
     return services.dashboard_statistics(
         monthly_start_year=monthly_start_year,
         monthly_end_year=monthly_end_year,
@@ -60,6 +62,7 @@ def ui_dashboard_statistics(
 @router.get("/api/ui/dashboard/statistics/options")
 def ui_dashboard_statistics_options() -> dict:
     """读取统计页下拉筛选选项。"""
+    require_feature("test_report")
     return services.dashboard_statistics_options()
 
 

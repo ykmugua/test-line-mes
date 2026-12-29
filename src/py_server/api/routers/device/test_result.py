@@ -7,9 +7,9 @@ import logging
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from ....services import operations as services
 from ...device_response import DeviceEnvelope, fail, internal_error, ok
 from ...websocket.dashboard import dashboard_events
+from ....domain import FeatureDisabledError
 from ....application.upload_test_result_v1 import (
     UploadConflictError,
     UploadValidationError,
@@ -31,11 +31,9 @@ async def post_test_results_v1(
     """整单测试结果上报；按协议返回 {success,code,message,data} 信封。"""
     try:
         body = payload.model_dump()
-        upload_execute(
-            payload=body,
-            headers={},
-            report_one=services.report_test_result,
-        )
+        upload_execute(payload=body)
+    except FeatureDisabledError as exc:
+        return JSONResponse(status_code=200, content=fail("403", str(exc)))
     except UploadValidationError as exc:
         reason = str(exc) or "测试报告上传失败"
         return JSONResponse(

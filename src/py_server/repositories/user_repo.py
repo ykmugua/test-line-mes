@@ -150,3 +150,90 @@ def set_password(username: str, password: str) -> None:
         ))
         if not result.rowcount:
             raise ValueError("账号不存在")
+
+
+SESSION_TTL_SECONDS = 12 * 60 * 60
+
+
+def _token_hash(token: str) -> str:
+    """会话 token 仅以 SHA-256 摘要形式保存。"""
+
+    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+
+
+def create_session(username: str, *, ttl_seconds: int = SESSION_TTL_SECONDS) -> dict:
+    """为已认证用户签发服务端会话 token，返回 token 与过期时间。"""
+
+    from datetime import timedelta
+    from .. import db
+
+    now = db.utc_now()
+    expires_at = db.to_iso(now + timedelta(seconds=max(60, int(ttl_seconds))))
+    token = secrets.token_urlsafe(32)
+    with with_conn() as conn:
+        user = conn.execute(
+            select(eg.users.c.id, eg.users.c.username).where(
+                eg.users.c.username == username,
+                eg.users.c.enabled == 1,
+            )
+        ).fetchone()
+        if user is None:
+            raise ValueError("账号不存在或已停用")
+        # 清理该用户已过期的会话，避免会话表无限增长。
+        conn.execute(
+            delete(eg.user_sessions).where(
+                eg.user_sessions.c.user_id == int(user["id"]),
+                eg.user_sessions.c.expires_at < db.to_iso(now),
+            )
+        )
+        conn.execute(
+            eg.user_sessions.insert().values(
+                user_id=int(user["id"]),
+                token_hash=_token_hash(token),
+                created_at=db.to_iso(now),
+                expires_at=expires_at,
+            )
+        )
+    return {"token": token, "expires_at": expires_at}
+
+
+def get_user_for_session(token: str) -> dict | None:
+    """解析服务端会话 token；无效、过期、账号停用均返回 None。"""
+
+    token = str(token or "").strip()
+    if not token:
+        return None
+    from .. import db
+
+    now = db.utc_now()
+    with with_read_conn() as conn:
+        row = conn.execute(
+            select(eg.users, eg.user_sessions.c.expires_at)
+            .select_from(eg.user_sessions)
+            .join(eg.users, eg.users.c.id == eg.user_sessions.c.user_id)
+            .where(
+                eg.user_sessions.c.token_hash == _token_hash(token),
+                eg.users.c.enabled == 1,
+            )
+        ).fetchone()
+    if row is None:
+        return None
+    data = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
+    expires = db.parse_ts(data.pop("expires_at", None))
+    if expires is None or expires <= now:
+        return None
+    return _public(data)
+
+
+def revoke_session(token: str) -> None:
+    """注销一个服务端会话 token。"""
+
+    token = str(token or "").strip()
+    if not token:
+        return
+    with with_conn() as conn:
+        conn.execute(
+            delete(eg.user_sessions).where(
+                eg.user_sessions.c.token_hash == _token_hash(token)
+            )
+        )

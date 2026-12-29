@@ -271,8 +271,83 @@ def get_or_create_overview(conn: Conn, *, barcode: str, process_code: str,
     return get_overview_by_barcode(barcode, conn=conn) or values
 
 
+def _assemble_overview_item(
+    row: dict, wp: dict, active_data: dict, latest_event: dict | None, device_codes: dict[int, str]
+) -> dict:
+    """组装单条流转台账行。
+
+    _overview_items 与 _overview_item_by_barcode 共用本函数；字段派生逻辑
+    （board_status、tray/最新事件覆盖、设备编号解析等）只在这里定义一处，
+    任何变化两处路径自动同步，不要复制派生逻辑。
+    """
+
+    def device_code(device_id: Any) -> str:
+        try:
+            internal_id = int(device_id)
+        except (TypeError, ValueError):
+            return str(device_id or "")
+        return device_codes.get(internal_id, str(internal_id))
+
+    row_device_code = (
+        device_code(row.get("last_test_device_id"))
+        if row.get("last_test_device_id") else ""
+    )
+    item = {
+        **row,
+        "barcode": wp.get("barcode") or "",
+        "component_code": wp.get("component_code") or "",
+        "tray_code": active_data.get("traycode") or constants.MISSING_VALUE,
+        "tray_slot": (
+            active_data.get("tray_slot")
+            if active_data.get("tray_slot") is not None
+            else constants.MISSING_VALUE
+        ),
+        "lock_status": "LOCKED" if wp.get("is_locked") else "NORMAL",
+        "last_test_device_id": row.get("last_test_device_id") or "",
+        "last_test_device_code": row_device_code,
+        # 兼容其他页面沿用旧字段；产品查询 UI 使用上方新字段。
+        "componentcode": wp.get("component_code") or "",
+        "traycode": active_data.get("traycode") or "",
+        "board_status": constants.BOARD_LOCK if wp.get("is_locked") else (
+            constants.BOARD_FINAL if row.get("flow_status") in {
+                constants.FLOW_STATUS_COMPLETED,
+                constants.FLOW_STATUS_OFFLINE,
+            } else constants.BOARD_NORMAL
+        ),
+        "last_report_device": row_device_code,
+        "last_report_note": row.get("last_event_note") or "",
+    }
+    if latest_event is not None:
+        event_device = str(latest_event.get("device_code") or "")
+        if not event_device and latest_event.get("device_id"):
+            event_device = device_code(latest_event.get("device_id"))
+        item["flow_status"] = str(latest_event.get("flow_status_after") or "")
+        item["current_step"] = str(
+            latest_event.get("to_step")
+            or latest_event.get("from_step")
+            or ""
+        )
+        item["tray_code"] = str(latest_event.get("traycode") or "")
+        item["traycode"] = item["tray_code"]
+        item["tray_slot"] = (
+            "" if latest_event.get("tray_slot") is None
+            else str(latest_event.get("tray_slot"))
+        )
+        item["latest_event_device_code"] = event_device
+        item["last_test_device_code"] = event_device
+        item["last_event_type"] = str(latest_event.get("event_type") or "")
+        item["last_event_note"] = str(latest_event.get("note") or "")
+        item["updated_at"] = str(latest_event.get("occurred_at") or "")
+        item["last_test_at"] = str(latest_event.get("occurred_at") or "")
+    return item
+
+
 def _overview_items(active: Conn) -> list[dict]:
-    """组装全库流转台账行；最新事件覆盖快照，排序字段与展示保持一致。"""
+    """组装全库流转台账行；最新事件覆盖快照，排序字段与展示保持一致。
+
+    单行字段派生在 _assemble_overview_item；快路径 _overview_item_by_barcode
+    与本函数共用同一组装逻辑。
+    """
     workpieces = {
         row["id"]: row
         for row in rows_to_dicts(active.execute(select(eg.flow_workpieces)).fetchall())
@@ -288,13 +363,6 @@ def _overview_items(active: Conn) -> list[dict]:
         ).fetchall())
     }
 
-    def device_code(device_id: Any) -> str:
-        try:
-            internal_id = int(device_id)
-        except (TypeError, ValueError):
-            return str(device_id or "")
-        return device_codes.get(internal_id, str(internal_id))
-
     latest_events: dict[Any, dict] = {}
     event_rows = rows_to_dicts(active.execute(
         select(eg.flow_product_route_logs).order_by(
@@ -307,61 +375,13 @@ def _overview_items(active: Conn) -> list[dict]:
 
     items: list[dict] = []
     for row in _overview_rows(active):
-        wp = workpieces.get(row.get("workpiece_id"), {})
-        active_data = active_rows.get(row.get("workpiece_id"), {})
-        row_device_code = (
-            device_code(row.get("last_test_device_id"))
-            if row.get("last_test_device_id") else ""
-        )
-        item = {
-            **row,
-            "barcode": wp.get("barcode") or "",
-            "component_code": wp.get("component_code") or "",
-            "tray_code": active_data.get("traycode") or constants.MISSING_VALUE,
-            "tray_slot": (
-                active_data.get("tray_slot")
-                if active_data.get("tray_slot") is not None
-                else constants.MISSING_VALUE
-            ),
-            "lock_status": "LOCKED" if wp.get("is_locked") else "NORMAL",
-            "last_test_device_id": row.get("last_test_device_id") or "",
-            "last_test_device_code": row_device_code,
-            # 兼容其他页面沿用旧字段；产品查询 UI 使用上方新字段。
-            "componentcode": wp.get("component_code") or "",
-            "traycode": active_data.get("traycode") or "",
-            "board_status": constants.BOARD_LOCK if wp.get("is_locked") else (
-                constants.BOARD_FINAL if row.get("flow_status") in {
-                    constants.FLOW_STATUS_COMPLETED,
-                    constants.FLOW_STATUS_OFFLINE,
-                } else constants.BOARD_NORMAL
-            ),
-            "last_report_device": row_device_code,
-            "last_report_note": row.get("last_event_note") or "",
-        }
-        latest_event = latest_events.get(row.get("workpiece_id"))
-        if latest_event is not None:
-            event_device = str(latest_event.get("device_code") or "")
-            if not event_device and latest_event.get("device_id"):
-                event_device = device_code(latest_event.get("device_id"))
-            item["flow_status"] = str(latest_event.get("flow_status_after") or "")
-            item["current_step"] = str(
-                latest_event.get("to_step")
-                or latest_event.get("from_step")
-                or ""
-            )
-            item["tray_code"] = str(latest_event.get("traycode") or "")
-            item["traycode"] = item["tray_code"]
-            item["tray_slot"] = (
-                "" if latest_event.get("tray_slot") is None
-                else str(latest_event.get("tray_slot"))
-            )
-            item["latest_event_device_code"] = event_device
-            item["last_test_device_code"] = event_device
-            item["last_event_type"] = str(latest_event.get("event_type") or "")
-            item["last_event_note"] = str(latest_event.get("note") or "")
-            item["updated_at"] = str(latest_event.get("occurred_at") or "")
-            item["last_test_at"] = str(latest_event.get("occurred_at") or "")
-        items.append(item)
+        items.append(_assemble_overview_item(
+            row,
+            workpieces.get(row.get("workpiece_id"), {}),
+            active_rows.get(row.get("workpiece_id"), {}),
+            latest_events.get(row.get("workpiece_id")),
+            device_codes,
+        ))
     return items
 
 
@@ -463,11 +483,102 @@ def filter_options(*, conn: Conn | None = None) -> dict:
         return _query(own)
 
 
+def _overview_item_by_barcode(active: Conn, barcode: str) -> dict | None:
+    """按条码精确取一条流转台账（快路径）。
+
+    语义与 ``list_overview(barcode=barcode, limit=1)`` 的首条一致：精确等值匹配，
+    多条候选取 _flow_sort_key（updated_at, id）降序首条。字段组装复用
+    _assemble_overview_item，与 _overview_items 同源；派生逻辑变化两处自动同步。
+    """
+    workpieces = rows_to_dicts(
+        active.execute(select(eg.flow_workpieces).where(eg.flow_workpieces.c.barcode == barcode)).fetchall()
+    )
+    if not workpieces:
+        return None
+    wp_by_id = {row["id"]: row for row in workpieces}
+    wp_ids = list(wp_by_id.keys())
+
+    overview_rows = rows_to_dicts(
+        active.execute(
+            select(eg.flow_product_overview).where(eg.flow_product_overview.c.workpiece_id.in_(wp_ids))
+        ).fetchall()
+    )
+    if not overview_rows:
+        return None
+
+    active_rows = {
+        row["workpiece_id"]: row
+        for row in rows_to_dicts(
+            active.execute(
+                select(eg.flow_active_components).where(eg.flow_active_components.c.workpiece_id.in_(wp_ids))
+            ).fetchall()
+        )
+    }
+
+    latest_events: dict[Any, dict] = {}
+    event_rows = rows_to_dicts(active.execute(
+        select(eg.flow_product_route_logs)
+        .where(eg.flow_product_route_logs.c.workpiece_id.in_(wp_ids))
+        .order_by(
+            eg.flow_product_route_logs.c.occurred_at.desc(),
+            eg.flow_product_route_logs.c.id.desc(),
+        )
+    ).fetchall())
+    for event in event_rows:
+        latest_events.setdefault(event.get("workpiece_id"), event)
+
+    device_ids: set[int] = set()
+    for row in overview_rows:
+        if row.get("last_test_device_id"):
+            try:
+                device_ids.add(int(row["last_test_device_id"]))
+            except (TypeError, ValueError):
+                pass
+    for event in latest_events.values():
+        if event.get("device_id"):
+            try:
+                device_ids.add(int(event["device_id"]))
+            except (TypeError, ValueError):
+                pass
+    device_codes: dict[int, str] = {}
+    if device_ids:
+        device_codes = {
+            int(row["id"]): str(row.get("device_code") or "")
+            for row in rows_to_dicts(
+                active.execute(
+                    select(eg.devices.c.id, eg.devices.c.device_code).where(eg.devices.c.id.in_(device_ids))
+                ).fetchall()
+            )
+        }
+
+    items = [
+        _assemble_overview_item(
+            row,
+            wp_by_id.get(row.get("workpiece_id"), {}),
+            active_rows.get(row.get("workpiece_id"), {}),
+            latest_events.get(row.get("workpiece_id")),
+            device_codes,
+        )
+        for row in overview_rows
+    ]
+    items.sort(key=_flow_sort_key, reverse=True)
+    return items[0]
+
+
 def get_overview_by_barcode(barcode: str, conn: Conn | None = None) -> dict | None:
-    return next((
-        row for row in list_overview(barcode=barcode, limit=1, conn=conn)
-        if row.get("barcode") == barcode
-    ), None)
+    """按条码精确取一条流转台账；优先走快路径，避免全库加载。
+
+    返回结构与 list_overview(barcode=..., limit=1) 的首条完全一致
+    （找不到工件或快照时返回 None）。
+    """
+
+    def _query(active: Conn) -> dict | None:
+        return _overview_item_by_barcode(active, barcode)
+
+    if conn is not None:
+        return _query(conn)
+    with with_read_conn() as own:
+        return _query(own)
 
 
 def backfill_overview_device_code(conn: Conn | None = None) -> int:

@@ -942,6 +942,7 @@ FLOW_QUERY_INDEXES = (
     ("idx_flow_workpieces_barcode", "flow_workpieces", "barcode"),
     ("idx_flow_active_components_workpiece", "flow_active_components", "workpiece_id"),
     ("idx_flow_product_overview_workpiece", "flow_product_overview", "workpiece_id"),
+    ("idx_flow_product_route_logs_workpiece", "flow_product_route_logs", "workpiece_id"),
 )
 
 

@@ -445,3 +445,173 @@ def test_backfill_time_comparison_uses_parsed_datetime(client, seeded_master):
     assert after_routes == before_routes
     assert after_active == before_active
     assert _usage_count() == before_usage + 1
+
+
+def _active_row(barcode: str):
+    with with_read_conn() as conn:
+        return conn.execute(
+            text(
+                "SELECT a.traycode, a.tray_slot, a.updated_at "
+                "FROM flow_active_components a "
+                "JOIN flow_workpieces w ON w.id=a.workpiece_id "
+                "WHERE w.barcode=:barcode"
+            ),
+            {"barcode": barcode},
+        ).fetchone()
+
+
+def _barcode_active_exists(barcode: str) -> bool:
+    with with_read_conn() as conn:
+        row = conn.execute(
+            text(
+                "SELECT 1 FROM flow_active_components a "
+                "JOIN flow_workpieces w ON w.id=a.workpiece_id WHERE w.barcode=:barcode"
+            ),
+            {"barcode": barcode},
+        ).fetchone()
+    return row is not None
+
+
+def _turn_off_all_upload_actions(client) -> None:
+    _set_module(client, "upload.fail_lock", False)
+    _set_module(client, "upload.fail_offline", False)
+    _set_module(client, "upload.pass_advance_step", False)
+
+
+def test_all_actions_off_pass_final_skips_active_upsert_but_keeps_ledger(client, seeded_master):
+    _turn_off_all_upload_actions(client)
+    before_records = _count("test_records")
+    response = client.post(
+        "/api/v1/test-results",
+        json=_payload(barcode="FM-ALL-OFF-PASS", result=1),
+    )
+    assert response.json()["success"] is True
+    assert _count("test_records") == before_records + 1
+    assert _count("flow_workpieces") >= 1
+    assert not _barcode_active_exists("FM-ALL-OFF-PASS")
+    with with_read_conn() as conn:
+        wp = conn.execute(
+            text(
+                "SELECT workpiece_status, is_locked FROM flow_workpieces "
+                "WHERE barcode='FM-ALL-OFF-PASS'"
+            )
+        ).fetchone()
+        overview = conn.execute(
+            text(
+                "SELECT o.flow_status, o.current_step FROM flow_product_overview o "
+                "JOIN flow_workpieces w ON w.id=o.workpiece_id "
+                "WHERE w.barcode='FM-ALL-OFF-PASS'"
+            )
+        ).fetchone()
+        events = conn.execute(
+            text(
+                "SELECT event_type FROM flow_product_route_logs l "
+                "JOIN flow_workpieces w ON w.id=l.workpiece_id "
+                "WHERE w.barcode='FM-ALL-OFF-PASS'"
+            )
+        ).fetchall()
+    assert wp["workpiece_status"] == "PASS"
+    assert int(wp["is_locked"]) == 0
+    assert overview is not None
+    assert overview["flow_status"] == "IN_PROCESS"
+    assert str(overview["current_step"]) == "1"
+    assert [row["event_type"] for row in events] == ["TEST_PASS"]
+
+
+def test_all_actions_off_fail_final_skips_active_upsert_without_lock(client, seeded_master):
+    _turn_off_all_upload_actions(client)
+    response = client.post(
+        "/api/v1/test-results",
+        json=_payload(barcode="FM-ALL-OFF-FAIL", result=0),
+    )
+    assert response.json()["success"] is True
+    assert not _barcode_active_exists("FM-ALL-OFF-FAIL")
+    with with_read_conn() as conn:
+        wp = conn.execute(
+            text(
+                "SELECT workpiece_status, is_locked FROM flow_workpieces "
+                "WHERE barcode='FM-ALL-OFF-FAIL'"
+            )
+        ).fetchone()
+        overview = conn.execute(
+            text(
+                "SELECT o.flow_status FROM flow_product_overview o "
+                "JOIN flow_workpieces w ON w.id=o.workpiece_id "
+                "WHERE w.barcode='FM-ALL-OFF-FAIL'"
+            )
+        ).fetchone()
+        events = conn.execute(
+            text(
+                "SELECT event_type FROM flow_product_route_logs l "
+                "JOIN flow_workpieces w ON w.id=l.workpiece_id "
+                "WHERE w.barcode='FM-ALL-OFF-FAIL'"
+            )
+        ).fetchall()
+    assert wp["workpiece_status"] == "FAIL"
+    assert int(wp["is_locked"]) == 0
+    assert overview["flow_status"] == "IN_PROCESS"
+    assert [row["event_type"] for row in events] == ["TEST_FAIL"]
+
+
+def test_fail_lock_enabled_still_upserts_active_and_locks(client, seeded_master):
+    _set_module(client, "upload.fail_lock", True)
+    _set_module(client, "upload.fail_offline", False)
+    _set_module(client, "upload.pass_advance_step", False)
+    response = client.post(
+        "/api/v1/test-results",
+        json=_payload(barcode="FM-LOCK-ON", result=0),
+    )
+    assert response.json()["success"] is True
+    assert _barcode_active_exists("FM-LOCK-ON")
+    with with_read_conn() as conn:
+        wp = conn.execute(
+            text(
+                "SELECT workpiece_status, is_locked FROM flow_workpieces "
+                "WHERE barcode='FM-LOCK-ON'"
+            )
+        ).fetchone()
+    assert wp["workpiece_status"] == "FAIL"
+    assert int(wp["is_locked"]) == 1
+
+
+def test_pass_advance_enabled_still_upserts_active(client, seeded_master):
+    _set_module(client, "upload.fail_lock", True)
+    _set_module(client, "upload.fail_offline", True)
+    _set_module(client, "upload.pass_advance_step", True)
+    response = client.post(
+        "/api/v1/test-results",
+        json=_payload(barcode="FM-ADV-ON", result=1),
+    )
+    assert response.json()["success"] is True
+    assert _barcode_active_exists("FM-ADV-ON")
+    overview = flow_store.get_overview_by_barcode("FM-ADV-ON")
+    assert overview is not None
+    assert str(overview["current_step"]) == "2"
+
+
+def test_all_actions_off_active_component_untouched(client, seeded_master):
+    barcode = "FM-ALL-OFF-KEEP"
+    inbound = client.post(
+        "/api/ui/workbench/inbound",
+        json={
+            "product": "P-1001",
+            "process_code": "PROC-001",
+            "step_no": "1",
+            "traycode": "T02001",
+            "barcodes": [barcode],
+            "tray_slots": ["0"],
+            "operator": "op",
+        },
+    )
+    assert inbound.status_code == 200, inbound.text
+    before = _active_row(barcode)
+    assert before is not None
+    _turn_off_all_upload_actions(client)
+    response = client.post(
+        "/api/v1/test-results",
+        json=_payload(barcode=barcode, result=1, fixturecode="F-NBA-1"),
+    )
+    assert response.json()["success"] is True
+    after = _active_row(barcode)
+    assert after is not None
+    assert tuple(after) == tuple(before)

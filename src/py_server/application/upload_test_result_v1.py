@@ -482,7 +482,18 @@ def _apply_flow_actions(
         occurred_at=now,
     )
 
-    if final:
+    # Final-report active upsert follows the action switches:
+    # PASS is driven only by pass_advance_step; FAIL still upserts when
+    # any fail action stays enabled. With all switches off, skip the
+    # upsert entirely and let check-in / station operations own state.
+    fail_actions_enabled = bool(
+        modules["upload.fail_lock"].effective
+        or modules["upload.fail_offline"].effective
+    )
+    should_upsert_active = final and (
+        pass_advance if result == TEST_RESULT_PASS else fail_actions_enabled
+    )
+    if should_upsert_active:
         # 当前在制适用时更新；下线/释放仍由工位操作台人工执行。
         active_product_repo.upsert(
             {

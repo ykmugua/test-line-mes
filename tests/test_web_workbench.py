@@ -95,6 +95,11 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert "/api/ui/workbench/workpiece-downline/batch" in active_js
     assert "/api/ui/workbench/tray-unbind/batch" in active_js
     assert "/api/ui/unlock/batch" in unlock_js
+    assert "chunkList(" in active_js
+    assert "chunkList(" in unlock_js
+    shared_js = client.get("/ui/workbench/workbench-shared.js").text
+    assert "export function chunkList(" in shared_js
+    assert "BATCH_CHUNK_SIZE = 500" in shared_js
     assert "data-active-select" in active_js
     assert "data-active-tray-select" in active_js
     assert "_toggleSelectAll" in active_js

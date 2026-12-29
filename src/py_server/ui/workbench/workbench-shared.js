@@ -21,6 +21,17 @@ export function toBool(value, fallback = true) {
   return fallback;
 }
 
+export const BATCH_CHUNK_SIZE = 500;
+
+export function chunkList(items, size = BATCH_CHUNK_SIZE) {
+  const list = Array.isArray(items) ? items : [];
+  const chunks = [];
+  for (let index = 0; index < list.length; index += size) {
+    chunks.push(list.slice(index, index + size));
+  }
+  return chunks;
+}
+
 export function isMissingTray(value) {
   const text = cleanText(value).toLowerCase();
   return !text || text === MISSING_VALUE || text === "no traycode";

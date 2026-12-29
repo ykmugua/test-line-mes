@@ -4,6 +4,7 @@ import { escapeHtml } from "../shared/format.js";
 import { confirmDialog } from "../shared/modal.js";
 import {
   canOperate,
+  chunkList,
   cleanText,
   currentOperator,
   displaySlot,
@@ -495,28 +496,32 @@ export class ActiveView {
     };
     if (boundRows.length) {
       const boundBarcodes = boundRows.map((row) => cleanText(row.barcode)).filter(Boolean);
-      try {
-        const result = await api.post("/api/ui/workbench/workpiece-release/batch", {
-          barcodes: boundBarcodes,
-          operator,
-          confirmed: true,
-        });
-        collectResults(result, "已解绑");
-      } catch (error) {
-        for (const barcode of boundBarcodes) failures.push(`${barcode}: ${error.message || error}`);
+      for (const chunk of chunkList(boundBarcodes)) {
+        try {
+          const result = await api.post("/api/ui/workbench/workpiece-release/batch", {
+            barcodes: chunk,
+            operator,
+            confirmed: true,
+          });
+          collectResults(result, "已解绑");
+        } catch (error) {
+          for (const barcode of chunk) failures.push(`${barcode}: ${error.message || error}`);
+        }
       }
     }
     if (freeRows.length) {
       const freeBarcodes = freeRows.map((row) => cleanText(row.barcode)).filter(Boolean);
-      try {
-        const result = await api.post("/api/ui/workbench/workpiece-downline/batch", {
-          barcodes: freeBarcodes,
-          operator,
-          confirmed: true,
-        });
-        collectResults(result, "已下线");
-      } catch (error) {
-        for (const barcode of freeBarcodes) failures.push(`${barcode}: ${error.message || error}`);
+      for (const chunk of chunkList(freeBarcodes)) {
+        try {
+          const result = await api.post("/api/ui/workbench/workpiece-downline/batch", {
+            barcodes: chunk,
+            operator,
+            confirmed: true,
+          });
+          collectResults(result, "已下线");
+        } catch (error) {
+          for (const barcode of chunk) failures.push(`${barcode}: ${error.message || error}`);
+        }
       }
     }
     this.busy = false;
@@ -552,23 +557,25 @@ export class ActiveView {
     const traycodes = trays.map((tray) => tray.traycode);
     const done = [];
     const failures = [];
-    try {
-      const result = await api.post("/api/ui/workbench/tray-unbind/batch", {
-        traycodes,
-        operator,
-        confirmed: true,
-      });
-      const results = Array.isArray(result?.results) ? result.results : [];
-      for (const item of results) {
-        if (item.ok) {
-          const freed = Number(item.data?.count ?? trays.find((tray) => tray.traycode === item.key)?.count) || 0;
-          done.push(`${item.key}（${freed} 个工件）`);
-        } else {
-          failures.push(`${item.key}: ${item.error}`);
+    for (const chunk of chunkList(traycodes)) {
+      try {
+        const result = await api.post("/api/ui/workbench/tray-unbind/batch", {
+          traycodes: chunk,
+          operator,
+          confirmed: true,
+        });
+        const results = Array.isArray(result?.results) ? result.results : [];
+        for (const item of results) {
+          if (item.ok) {
+            const freed = Number(item.data?.count ?? trays.find((tray) => tray.traycode === item.key)?.count) || 0;
+            done.push(`${item.key}（${freed} 个工件）`);
+          } else {
+            failures.push(`${item.key}: ${item.error}`);
+          }
         }
+      } catch (error) {
+        for (const traycode of chunk) failures.push(`${traycode}: ${error.message || error}`);
       }
-    } catch (error) {
-      for (const traycode of traycodes) failures.push(`${traycode}: ${error.message || error}`);
     }
     this.busy = false;
     this._clearSelection();

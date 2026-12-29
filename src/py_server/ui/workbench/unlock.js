@@ -4,6 +4,7 @@ import { escapeHtml } from "../shared/format.js";
 import { confirmDialog } from "../shared/modal.js";
 import {
   canOperate,
+  chunkList,
   cleanText,
   currentOperator,
   displaySlot,
@@ -400,28 +401,31 @@ export class UnlockView {
     const workpieces = selectedRows
       .map((row) => cleanText(row.barcode || row.workpiece))
       .filter(Boolean);
-    let results = [];
-    let batchError = "";
-    try {
-      const result = await api.post("/api/ui/unlock/batch", {
-        workpieces,
-        operator,
-        reason: "工位操作台列表解锁",
-        target_step: targetStep,
-        confirmed: true,
-      });
-      results = Array.isArray(result?.results) ? result.results : [];
-    } catch (error) {
-      batchError = `批量解锁失败：${error.message || error}`;
+    const results = [];
+    const failures = [];
+    for (const chunk of chunkList(workpieces)) {
+      try {
+        const result = await api.post("/api/ui/unlock/batch", {
+          workpieces: chunk,
+          operator,
+          reason: "工位操作台列表解锁",
+          target_step: targetStep,
+          confirmed: true,
+        });
+        const items = Array.isArray(result?.results) ? result.results : [];
+        for (const item of items) {
+          if (item.ok) results.push(item);
+          else failures.push(`${item.key}: ${item.error}`);
+        }
+      } catch (error) {
+        for (const barcode of chunk) failures.push(`${barcode}: ${error.message || error}`);
+      }
     }
-    const failures = results
-      .filter((item) => !item.ok)
-      .map((item) => `${item.key}: ${item.error}`);
-    const unlockedCount = results.length - failures.length;
+    const unlockedCount = results.length;
     this.busy = false;
     this.selected.clear();
     this.app.markActiveStale?.();
-    this.error = batchError || (failures.length ? `部分工件解锁失败：${failures.join("；")}` : "");
+    this.error = failures.length ? `部分工件解锁失败：${failures.join("；")}` : "";
     this.message = unlockedCount ? `已解锁 ${unlockedCount} 个工件` : "";
     await this.load();
     if (this.message) this.app.notify?.(this.message, "success");

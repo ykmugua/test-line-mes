@@ -25,6 +25,7 @@ export function renderDataTable(container, {
   selectedIndex = -1,
   onSelect,
   emptyText = "暂无数据",
+  maxVisibleRows = 0,
 }) {
   if (!container) return;
   const sourceRows = Array.isArray(rows) ? rows : [];
@@ -47,12 +48,28 @@ export function renderDataTable(container, {
   const count = container.querySelector(".data-table-count");
   const tableScroll = container.querySelector(".table-scroll");
   const downloadButton = container.querySelector('[data-role="csv-download"]');
+  const visibleRowLimit = Math.max(0, Math.trunc(Number(maxVisibleRows) || 0));
+
+  function syncVisibleRowLimit(rowCount) {
+    const limited = visibleRowLimit > 0 && rowCount > visibleRowLimit;
+    tableScroll.classList.toggle("table-scroll--limited", limited);
+    if (!limited) {
+      tableScroll.style.removeProperty("--table-visible-rows");
+      tableScroll.removeAttribute("tabindex");
+      tableScroll.removeAttribute("aria-label");
+      return;
+    }
+    tableScroll.style.setProperty("--table-visible-rows", String(visibleRowLimit));
+    tableScroll.tabIndex = 0;
+    tableScroll.setAttribute("aria-label", `可纵向滚动，当前最多显示 ${visibleRowLimit} 行`);
+  }
 
   function draw() {
     const query = String(search?.value || "").trim().toLowerCase();
     filtered = query
       ? indexedRows.filter(({ row }) => columns.some((column) => String(valueOf(row, column) ?? "").toLowerCase().includes(query)))
       : indexedRows;
+    syncVisibleRowLimit(filtered.length);
     if (count) count.textContent = `${filtered.length} / ${sourceRows.length} 条`;
     if (!filtered.length) {
       tableScroll.innerHTML = `<div class="empty-state compact">${escapeHtml(emptyText)}</div>`;

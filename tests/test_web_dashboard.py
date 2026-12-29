@@ -691,3 +691,21 @@ def test_dashboard_card_stats_and_failure_details_are_process_today_scoped(clien
         "/api/ui/stations/TEST-01/0/fail-details",
         params={"process_code": "PROC-001"},
     ).json() == []
+
+
+def test_statistics_detail_tables_limit_visible_rows_with_internal_scroll(client):
+    """统计页全部明细表最多显示 10 行，超出在表体内部滚动。"""
+    data_table_js = client.get("/ui/shared/data-table.js").text
+    statistics_js = client.get("/ui/dashboard/statistics.js").text
+    css = client.get("/ui/shared/theme.css").text
+
+    assert "maxVisibleRows = 0" in data_table_js
+    assert "rowCount > visibleRowLimit" in data_table_js
+    assert "table-scroll--limited" in data_table_js
+    assert "--table-visible-rows" in data_table_js
+    assert "DETAIL_TABLE_MAX_VISIBLE_ROWS = 10" in statistics_js
+    assert statistics_js.count("maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS") == 6
+    assert ".table-scroll--limited" in css
+    assert "max-height: calc(" in css
+    assert "overflow-y: auto" in css
+    assert "position: sticky" in css

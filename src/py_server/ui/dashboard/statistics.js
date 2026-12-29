@@ -20,6 +20,8 @@ const DETAIL_TITLES = {
   failures: "不良原因统计详情",
 };
 
+const DETAIL_TABLE_MAX_VISIBLE_ROWS = 10;
+
 function addDays(date, days) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
@@ -498,6 +500,7 @@ export class StatisticsView {
     ];
     if (view === "production") {
       renderDataTable(container, {
+        maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
         columns: [
           { key: "device_name", label: "设备" },
           { key: "component_code", label: "产品型号" },
@@ -511,26 +514,29 @@ export class StatisticsView {
       });
     } else if (view === "pass") {
       renderDataTable(container, {
+        maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
         columns: deviceColumns,
         rows: devices.map((row) => ({ device: row.device_name || row.device_code || "", ...(row.range || {}) })),
         filename: "合格数量明细",
       });
     } else if (view === "fail") {
-      renderDataTable(container, { columns: failureColumns, rows: stats.failure_records || [], filename: "不良数量明细" });
+      renderDataTable(container, { maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS, columns: failureColumns, rows: stats.failure_records || [], filename: "不良数量明细" });
     } else if (view === "products") {
       renderDataTable(container, {
+        maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
         columns: productColumns,
         rows: products.map((row) => ({ component_code: row.component_code || "", ...(row.range || {}) })),
         filename: "产品型号统计",
       });
     } else if (view === "devices") {
       renderDataTable(container, {
+        maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
         columns: deviceColumns,
         rows: devices.map((row) => ({ device: row.device_name || row.device_code || "", ...(row.range || {}) })),
         filename: "设备产量统计",
       });
     } else if (view === "failures") {
-      renderDataTable(container, { columns: failureColumns, rows: stats.failure_records || [], filename: "不良原因记录" });
+      renderDataTable(container, { maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS, columns: failureColumns, rows: stats.failure_records || [], filename: "不良原因记录" });
     }
   }
 

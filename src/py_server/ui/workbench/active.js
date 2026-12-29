@@ -172,7 +172,7 @@ export class ActiveView {
         .filter((value) => value !== "/"),
     );
     if (this.trayFilter !== "all" && !trays.has(this.trayFilter)) this.trayFilter = "all";
-    this._pruneSelection(filteredRows);
+    this._pruneSelection(this._filteredRows());
   }
 
   _clearSelection() {

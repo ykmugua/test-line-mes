@@ -44,6 +44,7 @@ export class UnlockView {
       meta: root.querySelector("#locked-meta"),
       selectionHint: root.querySelector("#unlock-selection-hint"),
       selectedButton: root.querySelector("#unlock-selected-button"),
+      selectAllButton: root.querySelector("#unlock-select-all"),
       lockedErrorEl: root.querySelector("#locked-error"),
       lockedTable: root.querySelector("#locked-table"),
     };
@@ -59,6 +60,9 @@ export class UnlockView {
     });
     this.elements.selectedButton?.addEventListener("click", () => {
       void this._unlockSelected();
+    });
+    this.elements.selectAllButton?.addEventListener("click", () => {
+      this._toggleSelectAll();
     });
     this.elements.lockedTable?.addEventListener("change", (event) => {
       const checkbox = event.target.closest("[data-locked-select]");
@@ -158,6 +162,7 @@ export class UnlockView {
   _syncSelectionControls() {
     const count = this.selected.size;
     const button = this.elements.selectedButton;
+    const selectAll = this.elements.selectAllButton;
     const hint = this.elements.selectionHint;
     if (hint) {
       if (!canOperate()) hint.textContent = "当前为只读模式";
@@ -170,6 +175,24 @@ export class UnlockView {
       button.disabled = !canOperate() || this.busy || this.loading || count === 0;
       button.textContent = this.busy ? "解锁中..." : count ? `解锁选中工件（${count}）` : "解锁选中工件";
     }
+    if (selectAll) {
+      const allSelected = this.rows.length > 0 && count >= this.rows.length;
+      selectAll.textContent = allSelected ? "取消全选" : "全选";
+      selectAll.disabled = !canOperate() || this.busy || this.loading || !this.rows.length;
+    }
+  }
+
+  _toggleSelectAll() {
+    if (!canOperate() || this.busy || !this.rows.length) return;
+    if (this.selected.size >= this.rows.length) {
+      this.selected.clear();
+    } else {
+      this.selected = new Set(
+        this.rows.map((row) => cleanText(row.barcode || row.workpiece)).filter(Boolean),
+      );
+    }
+    this._renderLockedTable();
+    this._syncSelectionControls();
   }
 
   _targetSelection() {

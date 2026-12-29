@@ -457,6 +457,7 @@
 }
 .wb-filter-row select { width: 100%; min-width: 0; }
 .wb-action-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.wb-action-bar__buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 
 .wb-unlock-form {
   display: grid;
@@ -519,6 +520,8 @@
   .workbench-tab { flex: 1; min-width: 0; padding: 8px 10px; }
   .wb-segmented { width: 100%; }
   .wb-segmented__item { flex: 1; }
+  .wb-action-bar__buttons { width: 100%; }
+  .wb-action-bar__buttons .btn,
   .wb-action-bar .btn,
   .wb-card__actions .btn { width: 100%; }
 }

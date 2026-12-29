@@ -31,6 +31,8 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert 'id="active-filter-row"' in page.text
     assert 'id="active-action-bar"' in page.text
     assert 'id="workpiece-action-button"' in page.text
+    assert 'id="workpiece-select-all"' in page.text
+    assert 'id="unlock-select-all"' in page.text
     assert 'id="unlock-scan"' in page.text
     assert 'id="locked-table"' in page.text
     assert 'data-workbench-tab="inbound"' in page.text
@@ -85,7 +87,13 @@ def test_web_workbench_page_and_assets_are_served_offline(client):
     assert "trayActiveCount" in inbound_js
     assert "可补位" in inbound_js
     assert "/api/ui/workbench/workpiece-release" in active_js
-    assert "解绑工件" in active_js
+    assert "/api/ui/workbench/workpiece-downline" in active_js
+    assert "data-active-select" in active_js
+    assert "data-active-tray-select" in active_js
+    assert "_toggleSelectAll" in active_js
+    assert "解绑选中载具" in active_js
+    assert "data-locked-select" in unlock_js
+    assert "_toggleSelectAll" in unlock_js
     assert "renderEmpty" not in active_js
     assert "当前筛选条件下没有在制工件" in active_js
     assert "当前筛选条件下没有已绑定载具" in active_js

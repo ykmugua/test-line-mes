@@ -57,7 +57,8 @@ export class ActiveView {
     this.view = savedView === "tray" ? "tray" : "workpiece";
     this.productFilter = "all";
     this.trayFilter = "all";
-    this.selectedBarcode = "";
+    this.selected = new Set();
+    this.selectedTrays = new Set();
 
     this.elements = {
       meta: root.querySelector("#active-meta"),
@@ -67,6 +68,7 @@ export class ActiveView {
       trayFilter: root.querySelector("#active-tray-filter"),
       actionBar: root.querySelector("#active-action-bar"),
       selectionHint: root.querySelector("#active-selection-hint"),
+      selectAllButton: root.querySelector("#workpiece-select-all"),
       actionButton: root.querySelector("#workpiece-action-button"),
       errorEl: root.querySelector("#active-error"),
       tableHost: root.querySelector("#active-table"),
@@ -87,37 +89,47 @@ export class ActiveView {
     });
     this.elements.productFilter?.addEventListener("change", () => {
       this.productFilter = this.elements.productFilter.value || "all";
-      this.selectedBarcode = "";
+      this._clearSelection();
       this.render();
     });
     this.elements.trayFilter?.addEventListener("change", () => {
       this.trayFilter = this.elements.trayFilter.value || "all";
-      this.selectedBarcode = "";
+      this._clearSelection();
       this.render();
+    });
+    this.elements.selectAllButton?.addEventListener("click", () => {
+      this._toggleSelectAll();
     });
     this.elements.actionButton?.addEventListener("click", () => {
       void this._performSelectedAction();
     });
-    this.elements.tableHost?.addEventListener("click", (event) => {
-      const unbindButton = event.target.closest("[data-tray-unbind]");
-      if (unbindButton) {
-        event.stopPropagation();
-        void this._unbindTray(
-          unbindButton.dataset.trayUnbind,
-          Number(unbindButton.dataset.trayCount || 0),
-        );
+    this.elements.tableHost?.addEventListener("change", (event) => {
+      const workpieceCheckbox = event.target.closest("[data-active-select]");
+      if (workpieceCheckbox) {
+        this._toggleSelection(workpieceCheckbox.dataset.activeSelect, workpieceCheckbox.checked);
         return;
       }
+      const trayCheckbox = event.target.closest("[data-active-tray-select]");
+      if (trayCheckbox) {
+        this._toggleTraySelection(trayCheckbox.dataset.activeTraySelect, trayCheckbox.checked);
+      }
+    });
+    this.elements.tableHost?.addEventListener("click", (event) => {
       if (event.target.closest("button, a, input, select, textarea, label")) return;
-      const row = event.target.closest("tr[data-barcode]");
-      if (!row) return;
-      this._toggleSelection(row.dataset.barcode);
+      const barcodeRow = event.target.closest("tr[data-barcode]");
+      if (barcodeRow) {
+        this._toggleSelection(barcodeRow.dataset.barcode);
+        return;
+      }
+      const trayRow = event.target.closest("tr[data-traycode]");
+      if (trayRow) this._toggleTraySelection(trayRow.dataset.traycode);
     });
     this.elements.tableHost?.addEventListener("keydown", (event) => {
-      const row = event.target.closest?.("tr[data-barcode]");
+      const row = event.target.closest?.("tr[data-barcode], tr[data-traycode]");
       if (!row || event.target !== row || !["Enter", " "].includes(event.key)) return;
       event.preventDefault();
-      this._toggleSelection(row.dataset.barcode);
+      if (row.dataset.barcode !== undefined) this._toggleSelection(row.dataset.barcode);
+      else this._toggleTraySelection(row.dataset.traycode);
     });
   }
 
@@ -160,8 +172,25 @@ export class ActiveView {
         .filter((value) => value !== "/"),
     );
     if (this.trayFilter !== "all" && !trays.has(this.trayFilter)) this.trayFilter = "all";
-    if (this.selectedBarcode && !this.rows.some((row) => cleanText(row.barcode) === this.selectedBarcode)) {
-      this.selectedBarcode = "";
+    this._pruneSelection(filteredRows);
+  }
+
+  _clearSelection() {
+    this.selected.clear();
+    this.selectedTrays.clear();
+  }
+
+  _pruneSelection(filteredRows) {
+    if (this.view === "tray") {
+      const trayCodes = new Set(aggregateTrays(filteredRows).map((tray) => tray.traycode));
+      for (const traycode of [...this.selectedTrays]) {
+        if (!trayCodes.has(traycode)) this.selectedTrays.delete(traycode);
+      }
+      return;
+    }
+    const barcodes = new Set(filteredRows.map((row) => cleanText(row.barcode)).filter(Boolean));
+    for (const barcode of [...this.selected]) {
+      if (!barcodes.has(barcode)) this.selected.delete(barcode);
     }
   }
 
@@ -202,10 +231,40 @@ export class ActiveView {
     });
   }
 
-  _toggleSelection(barcode) {
+  _toggleSelection(barcode, checked = null) {
+    if (!canOperate() || this.busy) return;
     const value = cleanText(barcode);
     if (!value) return;
-    this.selectedBarcode = this.selectedBarcode === value ? "" : value;
+    const next = checked === null ? !this.selected.has(value) : Boolean(checked);
+    if (next) this.selected.add(value);
+    else this.selected.delete(value);
+    this.render();
+  }
+
+  _toggleTraySelection(traycode, checked = null) {
+    if (!canOperate() || this.busy) return;
+    const value = cleanText(traycode);
+    if (!value) return;
+    const next = checked === null ? !this.selectedTrays.has(value) : Boolean(checked);
+    if (next) this.selectedTrays.add(value);
+    else this.selectedTrays.delete(value);
+    this.render();
+  }
+
+  _toggleSelectAll() {
+    if (!canOperate() || this.busy) return;
+    const filtered = this._filteredRows();
+    if (this.view === "tray") {
+      const trays = aggregateTrays(filtered);
+      const allSelected = trays.length > 0 && trays.every((tray) => this.selectedTrays.has(tray.traycode));
+      this.selectedTrays = allSelected ? new Set() : new Set(trays.map((tray) => tray.traycode));
+    } else {
+      const allSelected = filtered.length > 0
+        && filtered.every((row) => this.selected.has(cleanText(row.barcode)));
+      this.selected = allSelected
+        ? new Set()
+        : new Set(filtered.map((row) => cleanText(row.barcode)).filter(Boolean));
+    }
     this.render();
   }
 
@@ -224,7 +283,6 @@ export class ActiveView {
     this._syncFilterOptions();
 
     const isTrayView = this.view === "tray";
-    if (this.elements.actionBar) this.elements.actionBar.hidden = isTrayView;
 
     let filtered = [];
     let emptyMessage = "";
@@ -245,9 +303,7 @@ export class ActiveView {
       }
     } else {
       filtered = this._filteredRows();
-      if (this.selectedBarcode && !filtered.some((row) => cleanText(row.barcode) === this.selectedBarcode)) {
-        this.selectedBarcode = "";
-      }
+      this._pruneSelection(filtered);
       metaText = filtered.length === this.rows.length
         ? `共 ${this.rows.length} 条在制工件`
         : `显示 ${filtered.length} / ${this.rows.length} 条在制工件`;
@@ -263,11 +319,11 @@ export class ActiveView {
     }
 
     if (this.elements.meta) this.elements.meta.textContent = metaText;
+    this._syncActionControls(filtered);
     if (isTrayView) {
       this._renderTrayTable(filtered, emptyMessage);
     } else {
       this._renderWorkpieceTable(filtered, emptyMessage);
-      this._syncActionControls(filtered);
     }
     this._restoreTableScroll(priorScrollTop, priorScrollLeft);
   }
@@ -281,16 +337,19 @@ export class ActiveView {
   _renderWorkpieceTable(filtered, emptyMessage = "") {
     const host = this.elements.tableHost;
     if (!host) return;
+    const editable = canOperate();
     const headers = [
-      "工件条码", "产品型号", "工艺", "载具号", "仓位", "状态",
+      "", "工件条码", "产品型号", "工艺", "载具号", "仓位", "状态",
       "当前工序", "下一工序", "最近设备", "最近说明", "更新时间",
     ];
     const isEmpty = !filtered.length;
     const rows = !isEmpty
       ? filtered.map((row) => {
         const barcode = cleanText(row.barcode);
-        const selected = barcode === this.selectedBarcode;
+        const selected = this.selected.has(barcode);
+        const checkboxDisabled = !editable || this.busy;
         return `<tr data-barcode="${escapeHtml(barcode)}" class="${selected ? "is-selected" : ""}" tabindex="0" role="button" aria-selected="${selected}">
+          <td class="wb-check-cell"><input type="checkbox" data-active-select="${escapeHtml(barcode)}" ${selected ? "checked" : ""} ${checkboxDisabled ? "disabled" : ""} aria-label="选择工件 ${escapeHtml(barcode)}"></td>
           <td><code class="wb-code">${escapeHtml(barcode)}</code></td>
           <td>${escapeHtml(displayValue(row.componentcode))}</td>
           <td>${escapeHtml(displayValue(row.process_code))}</td>
@@ -316,33 +375,55 @@ export class ActiveView {
   _syncActionControls(filtered) {
     const button = this.elements.actionButton;
     const hint = this.elements.selectionHint;
-    const selected = filtered.find((row) => cleanText(row.barcode) === this.selectedBarcode) || null;
-    const trayBound = Boolean(selected) && !isMissingTray(selected.traycode);
+    const selectAll = this.elements.selectAllButton;
+    const editable = canOperate();
     let text = "请选择要解绑或下线的工件";
-    let label = "解绑工件";
+    let label = "解绑/下线选中工件";
     let disabled = true;
-    if (!canOperate()) {
-      text = "当前为只读模式";
-      if (selected) label = trayBound ? "解绑工件" : "工件下线";
-    } else if (!selected) {
-      text = "请选择要解绑或下线的工件";
-    } else if (this.busy) {
-      text = `正在处理工件 ${cleanText(selected.barcode)}...`;
-      label = "处理中...";
-      disabled = true;
-    } else if (trayBound) {
-      text = `已选择工件 ${cleanText(selected.barcode)}，解绑后将释放载具 ${displayTray(selected.traycode)} 的仓位`;
-      label = "解绑工件";
-      disabled = false;
+    let selectAllLabel = "全选";
+    let selectAllDisabled = true;
+    if (this.view === "tray") {
+      const trays = aggregateTrays(filtered);
+      const count = this.selectedTrays.size;
+      const allSelected = trays.length > 0 && trays.every((tray) => this.selectedTrays.has(tray.traycode));
+      selectAllLabel = allSelected ? "取消全选" : "全选";
+      selectAllDisabled = !editable || this.busy || !trays.length;
+      text = !editable
+        ? "当前为只读模式"
+        : this.busy
+          ? "正在解绑选中载具..."
+          : count
+            ? `已选择 ${count} 个载具`
+            : "请选择要解绑的载具";
+      label = this.busy && count ? "解绑中..." : `解绑选中载具（${count}）`;
+      disabled = !editable || this.busy || count === 0;
     } else {
-      text = `已选择无载具工件 ${cleanText(selected.barcode)}`;
-      label = "工件下线";
-      disabled = false;
+      const selectedRows = filtered.filter((row) => this.selected.has(cleanText(row.barcode)));
+      const count = selectedRows.length;
+      const boundCount = selectedRows.filter((row) => !isMissingTray(row.traycode)).length;
+      const freeCount = count - boundCount;
+      const allSelected = filtered.length > 0
+        && filtered.every((row) => this.selected.has(cleanText(row.barcode)));
+      selectAllLabel = allSelected ? "取消全选" : "全选";
+      selectAllDisabled = !editable || this.busy || !filtered.length;
+      text = !editable
+        ? "当前为只读模式"
+        : this.busy
+          ? "正在处理选中工件..."
+          : count
+            ? `已选择 ${count} 个工件（有载具 ${boundCount}、无载具 ${freeCount}）`
+            : "请选择要解绑或下线的工件";
+      label = this.busy && count ? "处理中..." : `解绑/下线选中工件（${count}）`;
+      disabled = !editable || this.busy || count === 0;
     }
     if (hint) hint.textContent = text;
     if (button) {
       button.disabled = disabled;
       button.textContent = label;
+    }
+    if (selectAll) {
+      selectAll.disabled = selectAllDisabled;
+      selectAll.textContent = selectAllLabel;
     }
   }
 
@@ -351,16 +432,20 @@ export class ActiveView {
     if (!host) return;
     const trays = aggregateTrays(filtered);
     const editable = canOperate();
-    const headers = ["载具号", "条码数量", "工件条码", "当前工序", ...(editable ? ["操作"] : [])];
+    const headers = ["", "载具号", "条码数量", "工件条码", "当前工序"];
     const isEmpty = !trays.length;
     const body = !isEmpty
-      ? trays.map((tray) => `<tr data-traycode="${escapeHtml(tray.traycode)}">
+      ? trays.map((tray) => {
+        const selected = this.selectedTrays.has(tray.traycode);
+        const checkboxDisabled = !editable || this.busy;
+        return `<tr data-traycode="${escapeHtml(tray.traycode)}" class="${selected ? "is-selected" : ""}" tabindex="0" role="button" aria-selected="${selected}">
+        <td class="wb-check-cell"><input type="checkbox" data-active-tray-select="${escapeHtml(tray.traycode)}" ${selected ? "checked" : ""} ${checkboxDisabled ? "disabled" : ""} aria-label="选择载具 ${escapeHtml(tray.traycode)}"></td>
         <td><code class="wb-code">${escapeHtml(tray.traycode)}</code></td>
         <td>${tray.count}</td>
         <td class="wb-cell-wrap">${escapeHtml(tray.barcodes || "—")}</td>
         <td>${escapeHtml(tray.steps || "—")}</td>
-        ${editable ? `<td><button class="btn small danger" type="button" data-tray-unbind="${escapeHtml(tray.traycode)}" data-tray-count="${tray.count}" ${this.busy ? "disabled" : ""}>载具解绑</button></td>` : ""}
-      </tr>`).join("")
+      </tr>`;
+      }).join("")
       : emptyTableRow(emptyMessage || "暂无已绑定载具", headers.length);
     host.innerHTML = `<div class="table-scroll wb-table-scroll">
       <table class="data-table wb-table wb-table--tray${isEmpty ? " wb-table--empty" : ""}">
@@ -372,20 +457,69 @@ export class ActiveView {
 
   async _performSelectedAction() {
     if (!canOperate() || this.busy) return;
-    const row = this.rows.find((item) => cleanText(item.barcode) === this.selectedBarcode);
-    if (!row) return;
-    if (isMissingTray(row.traycode)) await this._downlineSelected();
-    else await this._unbindSelected(row);
+    if (this.view === "tray") {
+      await this._unbindSelectedTrays();
+      return;
+    }
+    const selectedRows = this._filteredRows().filter((row) => this.selected.has(cleanText(row.barcode)));
+    if (!selectedRows.length) return;
+    const boundRows = selectedRows.filter((row) => !isMissingTray(row.traycode));
+    const freeRows = selectedRows.filter((row) => isMissingTray(row.traycode));
+    const parts = [];
+    if (boundRows.length) parts.push(`解绑 ${boundRows.length} 个有载具工件，并释放其载具仓位`);
+    if (freeRows.length) parts.push(`下线 ${freeRows.length} 个无载具工件`);
+    const confirmed = await confirmDialog({
+      title: "确认批量操作",
+      message: `确定对选中的 ${selectedRows.length} 个工件执行以下操作吗？\n${parts.join("；")}。\n测试数据与流转历史保留。`,
+      confirmLabel: "确认执行",
+      danger: true,
+    });
+    if (!confirmed) return;
+    this.busy = true;
+    this.error = "";
+    this.render();
+    const done = [];
+    const failures = [];
+    for (const row of selectedRows) {
+      const barcode = cleanText(row.barcode);
+      if (!barcode) continue;
+      try {
+        if (isMissingTray(row.traycode)) {
+          await api.post("/api/ui/workbench/workpiece-downline", {
+            barcode,
+            operator: currentOperator(),
+            confirmed: true,
+          });
+          done.push(`${barcode} 已下线`);
+        } else {
+          await api.post("/api/ui/workbench/workpiece-release", {
+            barcode,
+            operator: currentOperator(),
+            confirmed: true,
+          });
+          done.push(`${barcode} 已解绑`);
+        }
+      } catch (error) {
+        failures.push(`${barcode}: ${error.message || error}`);
+      }
+    }
+    this.busy = false;
+    this._clearSelection();
+    this.app.markLockedStale?.();
+    this.error = failures.length ? `部分工件处理失败：${failures.join("；")}` : "";
+    await this.load();
+    if (done.length) this.app.notify?.(`已处理 ${done.length} 个工件：${done.join("、")}`, "success");
+    if (this.error) this.app.notify?.(this.error, "error");
   }
 
-  async _unbindSelected(row) {
-    if (!canOperate() || this.busy || !row) return;
-    const barcode = cleanText(row.barcode);
-    if (!barcode) return;
-    const traycode = displayTray(row.traycode);
+  async _unbindSelectedTrays() {
+    if (!canOperate() || this.busy) return;
+    const trays = aggregateTrays(this._filteredRows()).filter((tray) => this.selectedTrays.has(tray.traycode));
+    if (!trays.length) return;
+    const total = trays.reduce((sum, tray) => sum + tray.count, 0);
     const confirmed = await confirmDialog({
-      title: "确认解绑工件",
-      message: `确定解除工件 ${barcode} 与载具 ${traycode} 的绑定吗？\n解绑后仅该工件结束当前在制状态，所在仓位释放，可到工件入站补充条码；测试数据和流转历史保留。`,
+      title: "确认批量解绑载具",
+      message: `确定解绑选中的 ${trays.length} 个载具（共绑定 ${total} 个工件）吗？\n解绑后工件结束当前在制状态，测试与流转历史保留。`,
       confirmLabel: "确认解绑",
       danger: true,
     });
@@ -393,94 +527,32 @@ export class ActiveView {
     this.busy = true;
     this.error = "";
     this.render();
-    try {
-      await api.post("/api/ui/workbench/workpiece-release", {
-        barcode,
-        operator: currentOperator(),
-        confirmed: true,
-      });
-      this.busy = false;
-      this.selectedBarcode = "";
-      this.app.markLockedStale?.();
-      await this.load();
-      this.app.notify?.(`工件 ${barcode} 已解绑，可由工件入站重新补码`, "success");
-    } catch (error) {
-      this.busy = false;
-      this.error = `工件解绑失败：${error.message || error}`;
-      this.render();
-      this.app.notify?.(this.error, "error");
+    const done = [];
+    const failures = [];
+    for (const tray of trays) {
+      try {
+        const result = await api.post("/api/ui/workbench/tray-unbind", {
+          traycode: tray.traycode,
+          operator: currentOperator(),
+          confirmed: true,
+        });
+        const freed = Number(result?.count ?? tray.count) || tray.count;
+        done.push(`${tray.traycode}（${freed} 个工件）`);
+      } catch (error) {
+        failures.push(`${tray.traycode}: ${error.message || error}`);
+      }
     }
-  }
-
-  async _downlineSelected() {
-    if (!canOperate() || this.busy) return;
-    const row = this.rows.find((item) => cleanText(item.barcode) === this.selectedBarcode);
-    if (!row || !isMissingTray(row.traycode)) return;
-    const barcode = cleanText(row.barcode);
-    const confirmed = await confirmDialog({
-      title: "确认工件下线",
-      message: `确定将无载具工件 ${barcode} 下线吗？\n下线后保留测试数据与流转历史，但不再处于在制状态。`,
-      confirmLabel: "确认下线",
-      danger: true,
-    });
-    if (!confirmed) return;
-    this.busy = true;
-    this.error = "";
-    this.render();
-    try {
-      await api.post("/api/ui/workbench/workpiece-downline", {
-        barcode,
-        operator: currentOperator(),
-        confirmed: true,
-      });
-      this.busy = false;
-      this.selectedBarcode = "";
-      this.app.markLockedStale?.();
-      await this.load();
-      this.app.notify?.(`工件 ${barcode} 已下线`, "success");
-    } catch (error) {
-      this.busy = false;
-      this.error = `工件下线失败：${error.message || error}`;
-      this.render();
-      this.app.notify?.(this.error, "error");
-    }
-  }
-
-  async _unbindTray(traycode, count) {
-    if (!canOperate() || this.busy) return;
-    const code = cleanText(traycode);
-    if (!code) return;
-    const confirmed = await confirmDialog({
-      title: "确认载具解绑",
-      message: `确定解绑载具 ${code} 绑定的 ${count} 个工件吗？\n解绑后工件结束当前在制状态，测试与流转历史保留。`,
-      confirmLabel: "确认解绑",
-      danger: true,
-    });
-    if (!confirmed) return;
-    this.busy = true;
-    this.error = "";
-    this.render();
-    try {
-      const result = await api.post("/api/ui/workbench/tray-unbind", {
-        traycode: code,
-        operator: currentOperator(),
-        confirmed: true,
-      });
-      const freed = Number(result?.count ?? count) || count;
-      this.busy = false;
-      this.app.markLockedStale?.();
-      await this.load();
-      this.app.notify?.(`载具 ${code} 已解绑 ${freed} 个工件`, "success");
-    } catch (error) {
-      this.busy = false;
-      this.error = `载具解绑失败：${error.message || error}`;
-      this.render();
-      this.app.notify?.(this.error, "error");
-    }
+    this.busy = false;
+    this._clearSelection();
+    this.app.markLockedStale?.();
+    this.error = failures.length ? `部分载具解绑失败：${failures.join("；")}` : "";
+    await this.load();
+    if (done.length) this.app.notify?.(`已解绑 ${done.length} 个载具：${done.join("、")}`, "success");
+    if (this.error) this.app.notify?.(this.error, "error");
   }
 
   syncPermissions() {
-    if (!canOperate()) this.selectedBarcode = "";
+    if (!canOperate()) this._clearSelection();
     this.render();
   }
 }

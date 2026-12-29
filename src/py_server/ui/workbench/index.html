@@ -235,7 +235,10 @@
             </div>
             <div id="active-action-bar" class="wb-action-bar">
               <span id="active-selection-hint" class="wb-caption">请选择要解绑或下线的工件</span>
-              <button id="workpiece-action-button" class="btn primary" type="button" disabled>解绑工件</button>
+              <div class="wb-action-bar__buttons">
+                <button id="workpiece-select-all" class="btn" type="button" disabled>全选</button>
+                <button id="workpiece-action-button" class="btn primary" type="button" disabled>解绑/下线选中工件</button>
+              </div>
             </div>
             <div id="active-error" class="wb-alert is-error" role="alert" hidden></div>
             <div id="active-table"></div>
@@ -272,7 +275,10 @@
               </div>
               <div class="wb-card__actions">
                 <span id="unlock-selection-hint" class="wb-caption">请选择要解锁的工件</span>
-                <button id="unlock-selected-button" class="btn primary" type="button" disabled>解锁选中工件</button>
+                <div class="wb-action-bar__buttons">
+                  <button id="unlock-select-all" class="btn" type="button" disabled>全选</button>
+                  <button id="unlock-selected-button" class="btn primary" type="button" disabled>解锁选中工件</button>
+                </div>
               </div>
             </div>
             <div id="locked-error" class="wb-alert is-error" role="alert" hidden></div>

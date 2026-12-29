@@ -313,3 +313,5 @@
 - 前端门控：产品查询报告页签、流程详情测试履历页签、看板统计页签绑定 `test_report`；报告关闭时自动落到可用页签且不请求 report-index/templates/csv，flow 与 test_report 都关闭时显示不可用状态且不发起请求；看板统计关闭时回到设备页且不调用 statistics.ensureLoaded()。
 - 更新 `test_report` 模块描述、ADR-0037、GLOSSARY、API notes、architecture、gotchas、数据库/协议/README 指南；`tests/test_database_split.py` docstring 按父会话语义修正为 34 张表。
 - 验证：完整 pytest 默认 6 worker `296 passed`；Python `py_compile` 36 个文件通过；UI JS `node --check` 32 个文件通过；未修改运行中的 `data/mes.db`，未 commit/push，未执行 `/sync-save`。
+
+- 2026-12-29: 工位操作台在制/载具/解锁列表统一为勾选框多选，新增全选（全选与批量操作只作用于当前筛选结果，切换筛选清空不在筛选内的选中项）；在制批量按行状态分流解绑/下线，失败继续并汇总提示。

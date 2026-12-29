@@ -315,3 +315,19 @@
 - 验证：完整 pytest 默认 6 worker `296 passed`；Python `py_compile` 36 个文件通过；UI JS `node --check` 32 个文件通过；未修改运行中的 `data/mes.db`，未 commit/push，未执行 `/sync-save`。
 
 - 2026-12-29: 工位操作台在制/载具/解锁列表统一为勾选框多选，新增全选（全选与批量操作只作用于当前筛选结果，切换筛选清空不在筛选内的选中项）；在制批量按行状态分流解绑/下线，失败继续并汇总提示。
+
+- 2026-12-29: 工位操作台新增批量端点（unlock/release/downline/tray-unbind 各自 /batch，单次上限 500、逐条独立事务、失败继续并汇总 results）；前端批量操作改为单次请求；工位操作台三个列表统一固定约 11 行滚动（header 37px + row 39px × 11）。
+
+- 2026-12-29: 修复 active.js _pruneState 引用未定义 filteredRows 导致在制列表报错；前端批量操作（解锁/解绑/下线/载具解绑）改为 chunkList 按 500 条自动分片顺序请求，服务端单批上限保持 500。
+
+- 2026-12-29: /ui/ 静态资源与页面 HTML 统一 Cache-Control: no-cache（NoCacheStaticFiles + ui_page_response）；工位操作台批量操作分片执行时显示进度（解锁中/处理中/解绑中 已完成 x / 总数）。
+
+- 2026-12-29: 性能优化：list_active 重写（设备映射一次查询消灭 N+1、筛选下推 SQL 保持子串包含/空载具语义）+ 三个 flow 查询索引（幂等迁移 ensure_flow_query_indexes）+ 工位操作台勾选/全选改局部 DOM 更新。主库实测：barcode 筛选 0.78s→0.003s，全量 0.78s→0.21s；单个解锁从秒级降至毫秒级。
+
+- 2026-12-29: 解锁路径第二热点修复：get_overview_by_barcode 快路径（等值查询 + 最新日志 LIMIT 1），字段派生提取为 _assemble_overview_item 与全量路径共用（改派生逻辑必须走这一处）；新增索引 flow_product_route_logs.workpiece_id。主库实测 0.284s→0.002s；批量解锁单片 500 条从 3 分钟降至秒级。uvicorn 访问日志在响应完成时才写，长时间请求期间日志无输出不代表未到后端。
+
+- 2026-12-29: 文档同步完成——新建 ADR-0038（批量操作语义 + 流转查询快路径纪律 + 方言点 + 索引清单）；产品流转数据库约定补索引章节；设备端API文档排除清单补批量端点；CODEBASE_GUIDE 补 8.7 小节；CSV 协议与测试报告数据库约定对齐当前 test_records 实际 schema（补全字段清单、test_no 幂等键说明、program_name 废弃标注）。
+
+- 2026-12-29: 上传报告在制写入改为动作开关门控（用户反馈三开关全关仍进在制）；新增 5 个门控回归用例，全量 320 passed，合并推送 1416789（由功能模块化子会话实现）。
+
+- 2026-12-29: 测试数据看板 UI 优化：dashboard-tabs-bar 按 query-tabs-bar 改 sticky 置顶（整条栏含全屏按钮），按键样式对齐产品查询（128px/700/#f1f5f9）；设备卡片失败详情只取最近 7 条（limit:7 + 渲染截断）。全量 320 passed，合并推送 c7044d2。

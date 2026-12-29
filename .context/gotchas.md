@@ -116,3 +116,5 @@
 - 流关闭上传报告仍要写 `test_records` 并保留 `test_record_details`；不要因为 `workpiece_id` 为空而跳过明细或让报告查询/CSV 依赖 `flow_workpieces`。
 - `test_report` 能力不只门控上传，还覆盖报告索引/查询/明细/筛选项、看板统计接口/选项和报告 CSV；对应 UI 页签必须同步置灰，前后端都不能只检查上传。
 - 历史补传判断必须逐个解析同条码已有 `test_execute_time` 后再比较 datetime，不能直接比较未补零字符串；历史补传仍写报告、明细、治具计量和统计，但跳过 `_apply_flow_actions`，且当前工序配置不可用时应走只读上下文兜底而不是拒绝报告事实。
+
+- 前端 ES 模块缓存混用踩坑：浏览器单独缓存每个 JS 模块，部署后可能出现新页面 JS + 旧依赖模块的混合版本，导致按钮事件丢失、接口参数旧格式等诡异问题；已在 /ui/ 静态资源与页面 HTML 统一加 Cache-Control: no-cache 解决，后续新增页面路由也要用 ui_page_response。

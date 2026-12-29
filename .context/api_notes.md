@@ -67,3 +67,7 @@
 - `PUT /api/ui/feature-modules/{module_key}` 请求 `{scope_type, scope_id, enabled}`，仅管理员会话可写；`enabled=null` 清除该作用域覆盖。未登录返回 401，非管理员或伪造用户名/角色 header 返回 403/401，写接口以 `Authorization: Bearer <token>` 对应的 `user_sessions` + `users.role=admin` 为准。
 - `GET /api/ui/feature-modules/audit` 返回同事务审计日志（旧值、新值、操作人、时间、作用域）；配置写入后下一次请求立即生效，不重启。
 - `POST /api/ui/users/login` 现在额外返回服务端签发的 `token` 与 `expires_at`；`POST /api/ui/users/logout` 注销当前 Bearer 会话。
+
+- 批量端点：POST /api/ui/unlock/batch 与 /api/ui/workbench/{workpiece-release,workpiece-downline,tray-unbind}/batch。单次最多 500 条；逐条独立事务，单条 ValidationError/NotFoundError 记为该条失败不中断；响应 {total, success, failed, results:[{key, ok, data?, error?}]}；key 为 strip 后的条码/载具号。前端按 500 分片顺序调用。语义长期约定见 docs/adr/0038。
+
+- 上传报告在制写入门控：最终报告的 active_product_repo.upsert 跟随动作开关——PASS 只由 upload.pass_advance_step 驱动；FAIL 由 upload.fail_lock 或 upload.fail_offline 任一开启驱动；三开关全关时不新建也不更新在制（含已在制工件），但 set_workpiece_status/get_or_create_overview/append_route_log 仍写（PASS/FAIL 事件保留）。动作模块默认全开，默认行为不变。

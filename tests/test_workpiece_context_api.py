@@ -47,6 +47,19 @@ def _disable_flow() -> None:
     )
 
 
+def _clear_active_tray(barcode: str) -> None:
+    """清空指定在制工件的载具绑定。"""
+    with with_conn() as conn:
+        conn.execute(
+            text(
+                "UPDATE flow_active_components "
+                "SET tray_id=NULL, traycode=NULL, tray_slot=NULL "
+                "WHERE workpiece_id=(SELECT id FROM flow_workpieces WHERE barcode=:barcode)"
+            ),
+            {"barcode": barcode},
+        )
+
+
 def test_context_by_barcode_returns_active_workpiece(client, seeded_master):
     _inbound(client, ["CTX-BARCODE-001"], tray_slots=["3"])
 
@@ -95,6 +108,152 @@ def test_context_by_traycode_returns_all_barcodes_in_slot_order(client, seeded_m
             "stepon": "1",
             "barcodes": ["CTX-TRAY-A", "CTX-TRAY-B"],
         },
+    }
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"barcode": "CTX-BLANK-OMIT", "traycode": "   "},
+        {"barcode": "  ", "traycode": "T02001"},
+    ],
+    ids=["blank-traycode", "blank-barcode"],
+)
+def test_context_treats_blank_identifier_as_omitted(
+    client,
+    seeded_master,
+    params,
+):
+    _inbound(client, ["CTX-BLANK-OMIT"])
+
+    response = client.get("/api/workpiece/context", params=params)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {
+            "traycode": "T02001",
+            "componentcode": "P-1001",
+            "processcode": "PROC-001",
+            "stepon": "1",
+            "barcodes": ["CTX-BLANK-OMIT"],
+        },
+    }
+
+
+def test_context_with_barcode_and_matching_traycode_returns_barcode_row(
+    client,
+    seeded_master,
+):
+    _inbound(client, ["CTX-BOTH-MATCH", "CTX-BOTH-OTHER"])
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-BOTH-MATCH", "traycode": "T02001"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {
+            "traycode": "T02001",
+            "componentcode": "P-1001",
+            "processcode": "PROC-001",
+            "stepon": "1",
+            "barcodes": ["CTX-BOTH-MATCH"],
+        },
+    }
+
+
+def test_context_with_barcode_and_mismatched_traycode_returns_409(
+    client,
+    seeded_master,
+):
+    _inbound(client, ["CTX-BOTH-MISMATCH"])
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-BOTH-MISMATCH", "traycode": "T02002"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": False,
+        "code": "409",
+        "message": "工件 CTX-BOTH-MISMATCH 当前绑定载具 T02001，与请求载具 T02002 不一致",
+        "data": None,
+    }
+
+
+def test_context_with_no_tray_workpiece_and_specific_traycode_returns_409(
+    client,
+    seeded_master,
+):
+    _inbound(client, ["CTX-NO-TRAY-MISMATCH"])
+    _clear_active_tray("CTX-NO-TRAY-MISMATCH")
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-NO-TRAY-MISMATCH", "traycode": "T02001"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": False,
+        "code": "409",
+        "message": "工件 CTX-NO-TRAY-MISMATCH 当前绑定载具 /，与请求载具 T02001 不一致",
+        "data": None,
+    }
+
+
+def test_context_with_no_tray_workpiece_and_slash_traycode_returns_200(
+    client,
+    seeded_master,
+):
+    _inbound(client, ["CTX-NO-TRAY-MATCH"])
+    _clear_active_tray("CTX-NO-TRAY-MATCH")
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-NO-TRAY-MATCH", "traycode": "/"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {
+            "traycode": "/",
+            "componentcode": "P-1001",
+            "processcode": "PROC-001",
+            "stepon": "1",
+            "barcodes": ["CTX-NO-TRAY-MATCH"],
+        },
+    }
+
+
+def test_context_with_barcode_and_traycode_returns_404_when_barcode_absent(
+    client,
+    seeded_master,
+):
+    _inbound(client, ["CTX-BOTH-FALLBACK"])
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-BOTH-NOT-ACTIVE", "traycode": "T02001"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": False,
+        "code": "404",
+        "message": "未找到在制工件，请先入站",
+        "data": None,
     }
 
 
@@ -163,18 +322,18 @@ def test_context_returns_404_when_no_active_workpiece(client, seeded_master, par
         {"barcode": ""},
         {"traycode": ""},
         {"barcode": "", "traycode": ""},
-        {"barcode": "CTX-001", "traycode": "T02001"},
+        {"barcode": "   ", "traycode": "\t"},
     ],
-    ids=["neither", "empty-barcode", "empty-traycode", "both-empty", "both"],
+    ids=["neither", "empty-barcode", "empty-traycode", "both-empty", "both-blank"],
 )
-def test_context_requires_exactly_one_identifier(client, seeded_master, params):
+def test_context_requires_at_least_one_identifier(client, seeded_master, params):
     response = client.get("/api/workpiece/context", params=params)
 
     assert response.status_code == 200, response.text
     assert response.json() == {
         "success": False,
         "code": "400",
-        "message": "barcode 与 traycode 必须二选一",
+        "message": "barcode 与 traycode 至少需要传一个",
         "data": None,
     }
 
@@ -229,14 +388,7 @@ def test_context_is_readonly_and_does_not_notify_dashboard(
 
 def test_context_returns_slash_for_no_tray_workpiece(client, seeded_master):
     _inbound(client, ["CTX-NO-TRAY"])
-    with with_conn() as conn:
-        conn.execute(
-            text(
-                "UPDATE flow_active_components "
-                "SET tray_id=NULL, traycode=NULL, tray_slot=NULL "
-                "WHERE workpiece_id=(SELECT id FROM flow_workpieces WHERE barcode='CTX-NO-TRAY')"
-            )
-        )
+    _clear_active_tray("CTX-NO-TRAY")
 
     response = client.get(
         "/api/workpiece/context",

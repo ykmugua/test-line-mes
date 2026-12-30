@@ -530,29 +530,31 @@ barcode|devicecode|testexecutetime
 
 ### 6.3 GET `/api/workpiece/context`
 
-设备扫描工件条码或载具号后，查询该工件当前是否在制。若在制，返回后续 `/api/program` 所需的型号、工艺与当前工序；若不在制，设备转入自己的入站流程。本接口只读，不写入任何业务表，也不触发看板通知。
+设备扫描工件条码或载具号后，查询该工件当前是否在制。可只传 `barcode`、只传 `traycode`，也可同时传两者；同时传时以 `barcode` 为主并用 `traycode` 交叉校验。若在制，返回后续 `/api/program` 所需的型号、工艺与当前工序；若不在制，设备转入自己的入站流程。本接口只读，不写入任何业务表，也不触发看板通知。
 
 受 `flow` 功能模块门控：`flow` 关闭时返回 HTTP 200 业务失败 `code="403"`，不查询或写入业务状态。
 
-Query 参数（`barcode` 与 `traycode` 必须且只能传一个；空字符串按未传处理）：
+Query 参数（`barcode` 与 `traycode` 至少传一个；空字符串或全空白按未传处理；两者同时传时以 `barcode` 为主并校验 `traycode`）：
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `barcode` | string | 二选一 | 工件条码 |
-| `traycode` | string | 二选一 | 载具号 |
+| `barcode` | string | 条件必传 | 工件条码；与 `traycode` 至少传一个；两者同时传时为主查询条件 |
+| `traycode` | string | 条件必传 | 载具号；与 `barcode` 至少传一个；两者同时传时用于与在制绑定载具交叉校验 |
 
 请求示例：
 
 ```http
 GET /api/workpiece/context?barcode=123
 GET /api/workpiece/context?traycode=T02001
+GET /api/workpiece/context?barcode=123&traycode=T02001
 ```
 
 行为：
 
-- `barcode` 与 `traycode` 同时传或都不传（含空字符串）返回 `400` 业务失败。
-- 按 `barcode` 查询：未找到在制记录返回 `404`；找到后返回该在制行的公共值，`barcodes` 为 `[该条码]`。
-- 按 `traycode` 查询：未找到在制记录返回 `404`；多条在制记录的 `componentcode`、`process_code`、`current_step` 必须完全一致，否则返回 `409`。一致时返回公共值，`barcodes` 为该载具全部在制条码，按 `tray_slot` 升序、条码升序排列。
+- `barcode` 与 `traycode` 均未传，或均为空字符串/全空白时返回 `400` 业务失败。
+- 仅按 `barcode` 查询（`traycode` 缺省、空字符串或全空白）：未找到在制记录返回 `404`；找到后返回该在制行的公共值，`barcodes` 为 `[该条码]`。
+- 仅按 `traycode` 查询（`barcode` 缺省、空字符串或全空白）：未找到在制记录返回 `404`；多条在制记录的 `componentcode`、`process_code`、`current_step` 必须完全一致，否则返回 `409`。一致时返回公共值，`barcodes` 为该载具全部在制条码，按 `tray_slot` 升序、条码升序排列。
+- 同时传 `barcode` 与 `traycode`：以 `barcode` 为主查在制。条码无在制记录返回 `404`；有在制记录时，校验该在制行绑定的 `traycode` 与请求 `traycode` 是否一致。一致时返回在制行数据（`barcodes` 为 `[该条码]`），不一致时返回 `409`（包括在制行无载具 `/` 而请求传了具体载具的情况）。
 - 无载具工件的 `traycode` 原样返回 `/`。
 
 成功响应（HTTP 200）：
@@ -580,7 +582,7 @@ GET /api/workpiece/context?traycode=T02001
 | `componentcode` | string | 产品型号 |
 | `processcode` | string | 在制关联的工艺编号 |
 | `stepon` | string | 当前在制工序业务编号；始终为字符串，不是整数 |
-| `barcodes` | string[] | 当前在制条码列表；按载具查询时按 `tray_slot`、条码确定性排序 |
+| `barcodes` | string[] | 当前在制条码列表；按 `barcode` 或 `barcode+traycode` 查询时为 `[该条码]`，按 `traycode` 查询时按 `tray_slot`、条码确定性排序 |
 
 业务失败响应（HTTP 200，`data` 为 `null`）：
 
@@ -602,15 +604,25 @@ GET /api/workpiece/context?traycode=T02001
 }
 ```
 
+```json
+{
+  "success": false,
+  "code": "409",
+  "message": "工件 123 当前绑定载具 T02001，与请求载具 T02002 不一致",
+  "data": null
+}
+```
+
 错误码：
 
 | code | 场景 | 示例 message |
 | --- | --- | --- |
 | `"200"` | 查询成功 | `查询成功` |
-| `"400"` | `barcode` 与 `traycode` 缺失、均为空或同时传入 | `barcode 与 traycode 必须二选一` |
+| `"400"` | `barcode` 与 `traycode` 均未传或均为空/空白 | `barcode 与 traycode 至少需要传一个` |
 | `"403"` | `flow` 功能模块关闭 | `工件流转功能已关闭` |
-| `"404"` | `barcode` 或 `traycode` 无在制记录 | `未找到在制工件，请先入站` |
-| `"409"` | 同一载具上的在制工件型号、工艺、当前工序不一致 | `载具 T02001 上的在制工件型号/工艺/工序不一致` |
+| `"404"` | 按 `barcode`（含同时传两者）、`traycode` 查询无在制记录 | `未找到在制工件，请先入站` |
+| `"409"` | 仅按 `traycode` 查询时，同一载具上的在制工件型号、工艺、当前工序不一致 | `载具 T02001 上的在制工件型号/工艺/工序不一致` |
+| `"409"` | `barcode` 与 `traycode` 同时传入，但两者与在制绑定不一致（含无载具在制却请求具体载具） | `工件 123 当前绑定载具 T02001，与请求载具 T02002 不一致` |
 
 MES 内部异常返回 HTTP 500，响应体仍为统一信封且 `success=false`、`code="500"`。
 

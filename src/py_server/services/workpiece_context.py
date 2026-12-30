@@ -49,11 +49,11 @@ def get_workpiece_context(
     barcode: str | None = None,
     traycode: str | None = None,
 ) -> dict:
-    """按条码或载具查询当前在制工件上下文，全程只读。"""
+    """按条码、载具或两者查询当前在制工件上下文，全程只读。"""
     barcode_text = "" if barcode is None else str(barcode).strip()
     traycode_text = "" if traycode is None else str(traycode).strip()
-    if bool(barcode_text) == bool(traycode_text):
-        raise ValidationError("barcode 与 traycode 必须二选一")
+    if not barcode_text and not traycode_text:
+        raise ValidationError("barcode 与 traycode 至少需要传一个")
 
     feature_modules.require_enabled("flow")
 
@@ -61,9 +61,16 @@ def get_workpiece_context(
         rows = active_product_repo.list_active(barcode=barcode_text)
         if not rows:
             raise NotFoundError("未找到在制工件，请先入站")
+        row = rows[0]
+        row_traycode = _text(row.get("traycode")) or constants.MISSING_VALUE
+        if traycode_text and row_traycode != traycode_text:
+            raise ConflictError(
+                f"工件 {barcode_text} 当前绑定载具 {row_traycode}，"
+                f"与请求载具 {traycode_text} 不一致"
+            )
         return _payload(
-            rows[0],
-            traycode=_text(rows[0].get("traycode")) or constants.MISSING_VALUE,
+            row,
+            traycode=row_traycode,
             barcodes=[barcode_text],
         )
 

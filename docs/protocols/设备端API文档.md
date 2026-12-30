@@ -16,6 +16,7 @@
 | 程序状态 | POST | `/api/program/status` | 兼容上报程序版本、清单指纹与自检结果（当前固定可信） |
 | 治具查询 | GET | `/api/fixture/code` | 按治具识别编号查询治具码与完整治具信息 |
 | 测试上报 | POST | `/api/v1/test-results` | 上传 V1.4 整单测试报告（不修改看板监控状态） |
+| 工件上下文 | GET | `/api/workpiece/context` | 按条码或载具只读查询当前在制工件上下文 |
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
 | 开放变量 | GET | `/api/open-variables/query` | 按点分路径读取三层开放变量 |
 | 开放变量 | PATCH | `/api/open-variables/update` | 批量设置/删除三层开放变量 |
@@ -424,6 +425,92 @@ barcode|devicecode|testexecutetime
 参数格式错误返回 HTTP 422；MES 内部异常返回 HTTP 500 且 `success=false`。
 
 校验顺序：请求格式/必填项 → `checkin.flow_route`（产品/在制信息 → 组件可用工艺 → 当前工序/工艺路线 → 工序设备型号与工位治具配置 → 设备注册与工位范围 → 设备/工位启用状态 → 治具注册、型号、治具启用状态、`fixtureunit` 范围与测试单元启用状态 → 载具型号与绑定 → 既有锁定/FAIL/前道放行规则）→ `checkin.fixture_usage_limit`（治具测试单元使用次数上限）。工位配置了治具型号时才检查治具，否则要求 `fixturecode=/`、`fixtureunit=/`；工序未配置载具型号时不检查对应主数据。除首批两项外的进站校验先保留在 `checkin.flow_route` 内、默认开启，后续批次再拆分为独立模块。设备、工位、治具、测试单元禁用或达到使用次数上限只在本接口拦截；`test-start`、`test-end` 和报告上传不拦截这些状态。
+
+### 6.2 GET `/api/workpiece/context`
+
+设备扫描工件条码或载具号后，查询该工件当前是否在制。若在制，返回后续 `/api/program` 所需的型号、工艺与当前工序；若不在制，设备转入自己的入站流程。本接口只读，不写入任何业务表，也不触发看板通知。
+
+受 `flow` 功能模块门控：`flow` 关闭时返回 HTTP 200 业务失败 `code="403"`，不查询或写入业务状态。
+
+Query 参数（`barcode` 与 `traycode` 必须且只能传一个；空字符串按未传处理）：
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `barcode` | string | 二选一 | 工件条码 |
+| `traycode` | string | 二选一 | 载具号 |
+
+请求示例：
+
+```http
+GET /api/workpiece/context?barcode=123
+GET /api/workpiece/context?traycode=T02001
+```
+
+行为：
+
+- `barcode` 与 `traycode` 同时传或都不传（含空字符串）返回 `400` 业务失败。
+- 按 `barcode` 查询：未找到在制记录返回 `404`；找到后返回该在制行的公共值，`barcodes` 为 `[该条码]`。
+- 按 `traycode` 查询：未找到在制记录返回 `404`；多条在制记录的 `componentcode`、`process_code`、`current_step` 必须完全一致，否则返回 `409`。一致时返回公共值，`barcodes` 为该载具全部在制条码，按 `tray_slot` 升序、条码升序排列。
+- 无载具工件的 `traycode` 原样返回 `/`。
+
+成功响应（HTTP 200）：
+
+```json
+{
+  "success": true,
+  "code": "200",
+  "message": "查询成功",
+  "data": {
+    "traycode": "T02001",
+    "componentcode": "L120201091",
+    "processcode": "MAX-TEST",
+    "stepon": "1",
+    "barcodes": ["123", "456"]
+  }
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `traycode` | string | 在制行载具号；无载具为 `/` |
+| `componentcode` | string | 产品型号 |
+| `processcode` | string | 在制关联的工艺编号 |
+| `stepon` | string | 当前在制工序业务编号；始终为字符串，不是整数 |
+| `barcodes` | string[] | 当前在制条码列表；按载具查询时按 `tray_slot`、条码确定性排序 |
+
+业务失败响应（HTTP 200，`data` 为 `null`）：
+
+```json
+{
+  "success": false,
+  "code": "404",
+  "message": "未找到在制工件，请先入站",
+  "data": null
+}
+```
+
+```json
+{
+  "success": false,
+  "code": "409",
+  "message": "载具 T02001 上的在制工件型号/工艺/工序不一致",
+  "data": null
+}
+```
+
+错误码：
+
+| code | 场景 | 示例 message |
+| --- | --- | --- |
+| `"200"` | 查询成功 | `查询成功` |
+| `"400"` | `barcode` 与 `traycode` 缺失、均为空或同时传入 | `barcode 与 traycode 必须二选一` |
+| `"403"` | `flow` 功能模块关闭 | `工件流转功能已关闭` |
+| `"404"` | `barcode` 或 `traycode` 无在制记录 | `未找到在制工件，请先入站` |
+| `"409"` | 同一载具上的在制工件型号、工艺、当前工序不一致 | `载具 T02001 上的在制工件型号/工艺/工序不一致` |
+
+MES 内部异常返回 HTTP 500，响应体仍为统一信封且 `success=false`、`code="500"`。
 
 ## 7. 开放性变量
 

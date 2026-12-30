@@ -352,3 +352,8 @@
 ## 2026-12-30 修复测试报告查询记录总览与 CSV 工具栏间距
 - `product-query.css` 新增 `.detail-section { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }`（与测试履历面板 `.history-record-panel` 一致），删除 `.detail-section .detail-actions { margin-top: 10px; }`，记录总览标题/信息卡片/CSV 工具栏/查看测试记录明细按钮统一 12px 间距。
 - 仅改测试报告查询 `#report-detail-card` 内部；全量 pytest 326 passed。已提交 `b3a7a7f` 并 fast-forward 到 main（未 push，main ahead origin/main 2）。
+
+## 2026-12-30 设备端在制工件上下文只读 API
+- 新增 `GET /api/workpiece/context`：`barcode` 与 `traycode` 二选一，受 `flow` 门控；成功返回 `traycode/componentcode/processcode/stepon/barcodes`，业务失败 HTTP 200 信封（400/403/404/409），内部异常 HTTP 500 信封。
+- 服务层仅调用 `active_product_repo.list_active` 读取；按载具查询校验多行型号/工艺/当前工序一致，并按 `tray_slot`、条码确定性排序；接口无写入、无 dashboard notify。
+- 新增 `tests/test_workpiece_context_api.py` 覆盖成功、排序、不一致、未找到、参数校验、flow 关闭、只读、无载具与内部异常；同步设备端 API 文档。全量 pytest 342 passed。

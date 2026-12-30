@@ -79,3 +79,7 @@
 ### 统计接口详情趋势粒度（2026-12-30，Q1–Q4）
 - `statistics` 响应的 `devices[]` 每行新增 `hourly`：小时模式下与全局 `stats.hourly` 共用自然整点小时桶与标签（同日 `HH:00`、跨日 `MM-DD HH:00`），覆盖区间全部小时桶并补零；天模式下返回 `[]`；该设备区间无数据时也返回 `[]`。`products[]` 不新增 `hourly`。
 - 统计页 4 张钻取趋势图（总生产/合格/不良/设备产量）均使用 `trend_granularity` 切换 `hourly` / `daily`；单线图直接复用全局 `stats.hourly`，设备多线图使用 `devices[].hourly` / `devices[].daily` 并对齐统一 labels、缺值补 0；区间完全无数据保持空态。
+
+## 在制工件上下文查询（2026-12-30）
+- `GET /api/workpiece/context` 读取 `flow_active_components` 当前在制视图；`barcode` 与 `traycode` 必须二选一（空字符串按未传），否则 HTTP 200 + `code="400"`；`flow` 关闭为 HTTP 200 + `code="403"`。
+- 无在制返回 `404`；同一载具多行在制的 `componentcode`/`process_code`/`current_step` 任一不一致返回 `409`；一致时 `barcodes` 按 `tray_slot` 升序再按条码排序，`stepon` 固定为字符串业务编号。接口只读且不触发 dashboard notify。

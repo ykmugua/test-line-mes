@@ -369,3 +369,8 @@
 - `POST /api/workpiece/check-in` 新增可选 `programcode`/`programversion`/`programplanname`，缺省、空串、null 按 `/`；`checkin.program.registered`/`enabled`/`binding_match` 独立于上传侧 `program.report.*`，并分别校验存在/从属、启用/未删除、组件程序绑定。
 - 新增幂等启动迁移 `migrate_checkin_flow_route_settings()`：把旧总开关覆盖复制到五个基础模块同作用域配置，沿用原值/时间/操作人，已有目标配置不覆盖。
 - 文档新增 ADR-0039 并同步索引、设备端 API、CODEBASE_GUIDE、数据库约定及 `.context`；测试更新旧模块断言并新增 `tests/test_checkin_validation_split.py`。验证：`.venv\Scripts\python.exe -m pytest` 默认 6 worker，`375 passed`。
+
+## 2026-12-30 pytest 提速（worker 级模板库）
+- `tests/conftest.py`：每个 xdist worker 仅建一次模板库（`blank`/`master`/`demo`/`bench`/`checkin`），每个测试复制模板 sqlite DB（+ programs 目录）到独立 `tmp_path`（仍每测试独立 DB）；`test_checkin_validation_split`、`test_feature_modules_checkin`、`test_workpiece_check_in` 的 `_seed_resources` 全部改走 `checkin` 模板（新增 `checkin_seeded` fixture）。
+- 全量 `375 passed`：C: 工作树 pytest ~21–22s（墙钟 ~22–23s），main（E:）~29–30.5s（墙钟 ~30.6–34.5s）；优化前 ~63s。AGENTS.md 的 pytest 耗时基线已更新。
+- 相关提交：ed29e79（模板库）、8ed34d6（进站测试模板化）、3fa52f4（入站 API）、34e64f9（context API）、a8517c5（进站校验拆分+程序字段）、80d7a76（合并）；737bcce 为更早的 context 合并。

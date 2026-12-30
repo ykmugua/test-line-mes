@@ -3,7 +3,7 @@ import { api } from "../shared/api.js";
 import { escapeHtml } from "../shared/format.js";
 import { renderDataTable } from "../shared/data-table.js";
 import { REPORT_COLUMNS, downloadCsvText } from "./columns.js";
-import { renderDetailsTable, renderReportOverview } from "./common.js";
+import { openDetailsModal, renderReportOverview } from "./common.js";
 
 function uniqueSorted(values) {
   return [...new Set(values.map((value) => String(value || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -35,7 +35,7 @@ export class ReportQueryView {
       csvTemplate: root.querySelector("#report-csv-template"),
       csvDownload: root.querySelector("#report-csv-download"),
       csvHint: root.querySelector("#report-csv-hint"),
-      detailsTable: root.querySelector("#report-details-table"),
+      detailsButton: root.querySelector("#report-details-button"),
     };
     this.state = {
       optionsLoaded: false,
@@ -44,11 +44,9 @@ export class ReportQueryView {
       rows: [],
       selectedRecordId: null,
       selectedRow: null,
-      details: [],
       templates: [],
       selectedTemplate: "",
       requestToken: 0,
-      detailsRequestToken: 0,
     };
     this._bind();
   }
@@ -65,6 +63,7 @@ export class ReportQueryView {
       this._syncCsvButton();
     });
     this.elements.csvDownload?.addEventListener("click", () => this.downloadReportCsv());
+    this.elements.detailsButton?.addEventListener("click", () => this.openDetails());
   }
 
   getQuickSearch() {
@@ -194,7 +193,6 @@ export class ReportQueryView {
   _clearSelection() {
     this.state.selectedRecordId = null;
     this.state.selectedRow = null;
-    this.state.details = [];
     this.elements.detailCard.hidden = true;
     if (this.elements.inspectorEmpty) this.elements.inspectorEmpty.hidden = false;
     this._syncCsvButton();
@@ -217,7 +215,7 @@ export class ReportQueryView {
     });
   }
 
-  async _selectReport(row) {
+  _selectReport(row) {
     if (!row) return;
     if (String(this.state.selectedRecordId ?? "") === String(row.record_id ?? "")) {
       this._clearSelection();
@@ -226,30 +224,24 @@ export class ReportQueryView {
     }
     this.state.selectedRecordId = row.record_id;
     this.state.selectedRow = row;
-    this.state.details = [];
     this._renderResults();
     this.elements.detailCard.hidden = false;
     if (this.elements.inspectorEmpty) this.elements.inspectorEmpty.hidden = true;
     renderReportOverview(this.elements.overview, row);
-    this.elements.detailsTable.innerHTML = '<div class="empty-state compact">正在加载测试记录明细...</div>';
     this._syncCsvButton();
-    const token = ++this.state.detailsRequestToken;
-    try {
-      const details = await api.get("/api/ui/product/report-details", {
+  }
+
+  openDetails() {
+    const row = this.state.selectedRow;
+    if (!row) return;
+    openDetailsModal({
+      title: `测试记录明细 · ${row.barcode || "-"} · 工序 ${row.step_no || "-"}`,
+      loadDetails: () => api.get("/api/ui/product/report-details", {
         record_id: row.record_id,
         step_no: row.step_no || null,
-      });
-      if (token !== this.state.detailsRequestToken || String(this.state.selectedRecordId) !== String(row.record_id)) return;
-      this.state.details = Array.isArray(details) ? details : [];
-      renderDetailsTable(
-        this.elements.detailsTable,
-        this.state.details,
-        `${safeBarcode(row.barcode)}_${row.step_no || "report"}_details`,
-      );
-    } catch (error) {
-      if (token !== this.state.detailsRequestToken) return;
-      this.elements.detailsTable.innerHTML = `<div class="empty-state compact">读取明细失败：${escapeHtml(error.message || error)}</div>`;
-    }
+      }),
+      filename: `${safeBarcode(row.barcode)}_${row.step_no || "report"}_details`,
+    });
   }
 
   async downloadReportCsv() {

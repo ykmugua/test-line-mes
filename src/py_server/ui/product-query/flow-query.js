@@ -3,7 +3,7 @@ import { api } from "../shared/api.js";
 import { escapeHtml } from "../shared/format.js";
 import { renderDataTable } from "../shared/data-table.js";
 import { FLOW_COLUMNS, FLOW_DETAIL_COLUMNS, REPORT_COLUMNS, downloadCsvText, formatResult } from "./columns.js";
-import { renderDetailsTable, renderReportOverview } from "./common.js";
+import { openDetailsModal, renderReportOverview } from "./common.js";
 
 function uniqueSorted(values) {
   return [...new Set(values.map((value) => String(value || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -59,8 +59,7 @@ export class FlowQueryView {
       historyCsvTemplate: root.querySelector("#flow-history-csv-template"),
       historyCsvDownload: root.querySelector("#flow-history-csv-download"),
       historyCsvHint: root.querySelector("#flow-history-csv-hint"),
-      historyDetailsMeta: root.querySelector("#flow-history-details-meta"),
-      historyDetails: root.querySelector("#flow-history-details"),
+      historyDetailsButton: root.querySelector("#flow-history-details-button"),
     };
     this.state = {
       rows: [],
@@ -76,9 +75,7 @@ export class FlowQueryView {
       activeStep: null,
       selectedHistoryRecordId: null,
       selectedHistoryRow: null,
-      historyDetails: [],
       requestToken: 0,
-      historyRequestToken: 0,
     };
     this._bind();
     this._activateDetailTab(this.state.activeDetailTab);
@@ -114,6 +111,7 @@ export class FlowQueryView {
       this._syncHistoryCsvButton();
     });
     this.elements.historyCsvDownload?.addEventListener("click", () => this.downloadHistoryCsv());
+    this.elements.historyDetailsButton?.addEventListener("click", () => this._openHistoryDetails());
     this.elements.detailTabs.forEach((button, index) => {
       button.addEventListener("click", () => this._activateDetailTab(button.dataset.flowDetailTab));
       button.addEventListener("keydown", (event) => {
@@ -314,9 +312,7 @@ export class FlowQueryView {
     this.state.activeStep = null;
     this.state.selectedHistoryRecordId = null;
     this.state.selectedHistoryRow = null;
-    this.state.historyDetails = [];
     this.state.requestToken += 1;
-    this.state.historyRequestToken += 1;
     this.state.activeDetailTab = "flow";
     this.elements.detailArea.hidden = true;
     if (this.elements.inspectorEmpty) this.elements.inspectorEmpty.hidden = false;
@@ -378,7 +374,6 @@ export class FlowQueryView {
     this.state.activeStep = null;
     this.state.selectedHistoryRecordId = null;
     this.state.selectedHistoryRow = null;
-    this.state.historyDetails = [];
     this._renderHistoryRecordDetail();
     const requests = [api.get("/api/ui/product/flow-details", { barcode: value })];
     if (this.testReportEnabled) {
@@ -469,7 +464,6 @@ export class FlowQueryView {
       this.state.activeStep = steps[0];
       this.state.selectedHistoryRecordId = null;
       this.state.selectedHistoryRow = null;
-      this.state.historyDetails = [];
     }
     this.elements.historySteps.innerHTML = steps.map((stepNo) => `
       <button type="button" class="step-tab ${stepNo === this.state.activeStep ? "active" : ""}" data-step="${escapeHtml(stepNo)}">${escapeHtml(this._stepLabel(stepNo))}</button>`).join("");
@@ -478,7 +472,6 @@ export class FlowQueryView {
         this.state.activeStep = button.dataset.step;
         this.state.selectedHistoryRecordId = null;
         this.state.selectedHistoryRow = null;
-        this.state.historyDetails = [];
         this._renderHistory();
       });
     });
@@ -503,8 +496,6 @@ export class FlowQueryView {
       if (this.elements.historyRecordPanel) this.elements.historyRecordPanel.hidden = true;
       if (this.elements.historyRecordMeta) this.elements.historyRecordMeta.textContent = "";
       if (this.elements.historyOverview) this.elements.historyOverview.innerHTML = "";
-      if (this.elements.historyDetailsMeta) this.elements.historyDetailsMeta.textContent = "";
-      if (this.elements.historyDetails) this.elements.historyDetails.innerHTML = "";
       this._syncHistoryCsvButton();
       return;
     }
@@ -513,36 +504,30 @@ export class FlowQueryView {
     if (this.elements.historyRecordMeta) {
       this.elements.historyRecordMeta.textContent = `${selected.barcode || ""} · 工序 ${selected.step_no || "-"} · 结果 ${formatResult(selected.result) || "-"}`;
     }
-    if (this.elements.historyDetailsMeta) this.elements.historyDetailsMeta.textContent = selected.test_item || "";
     renderReportOverview(this.elements.historyOverview, selected);
     this._renderHistoryCsvOptions();
-    renderDetailsTable(
-      this.elements.historyDetails,
-      this.state.historyDetails,
-      `${safeBarcode(selected.barcode)}_${selected.step_no || "step"}_details`,
-    );
   }
 
-  async _selectHistoryRecord(row) {
+  _selectHistoryRecord(row) {
     if (!this.testReportEnabled) return;
     if (!row || !row.record_id) return;
     this.state.selectedHistoryRecordId = row.record_id;
     this.state.selectedHistoryRow = row;
-    this.state.historyDetails = [];
     this._renderHistory();
-    const token = ++this.state.historyRequestToken;
-    try {
-      const details = await api.get("/api/ui/product/report-details", {
+  }
+
+  _openHistoryDetails() {
+    if (!this.testReportEnabled) return;
+    const row = this.state.selectedHistoryRow;
+    if (!row) return;
+    openDetailsModal({
+      title: `测试记录明细 · ${row.barcode || "-"} · 工序 ${row.step_no || "-"}`,
+      loadDetails: () => api.get("/api/ui/product/report-details", {
         record_id: row.record_id,
         step_no: row.step_no || null,
-      });
-      if (token !== this.state.historyRequestToken || String(this.state.selectedHistoryRecordId) !== String(row.record_id)) return;
-      this.state.historyDetails = Array.isArray(details) ? details : [];
-      this._renderHistory();
-    } catch (error) {
-      if (token !== this.state.historyRequestToken) return;
-      this.onToast?.(`读取测试记录明细失败：${error.message || error}`, "error");
-    }
+      }),
+      filename: `${safeBarcode(row.barcode)}_${row.step_no || "step"}_details`,
+    });
   }
 
   async downloadHistoryCsv() {

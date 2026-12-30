@@ -166,8 +166,9 @@
                         <button id="flow-history-csv-download" class="btn primary" type="button" disabled>下载 CSV</button>
                         <span id="flow-history-csv-hint" class="csv-hint"></span>
                       </div>
-                      <div class="section-heading history-detail-heading"><div><h3>测试记录明细</h3><p id="flow-history-details-meta"></p></div></div>
-                      <div id="flow-history-details"></div>
+                      <div class="detail-actions">
+                        <button id="flow-history-details-button" class="btn" type="button">查看测试记录明细</button>
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -212,7 +213,7 @@
               <div id="report-inspector-empty" class="trace-inspector__empty">
                 <div class="trace-inspector__icon" aria-hidden="true">⌁</div>
                 <strong>选择一份测试报告</strong>
-                <p>这里显示记录总览、测试明细和模板 CSV。</p>
+                <p>这里显示记录总览、测试记录明细和模板 CSV。</p>
               </div>
               <div id="report-detail-card" class="detail-stack" hidden>
                 <section class="detail-section">
@@ -225,8 +226,9 @@
                     <button id="report-csv-download" class="btn primary" type="button" disabled>下载 CSV</button>
                     <span id="report-csv-hint" class="csv-hint"></span>
                   </div>
-                  <div class="section-heading detail-sub-heading"><div><h2>测试记录明细</h2><p>按数据库字段展示该报告的全部测试项</p></div></div>
-                  <div id="report-details-table"></div>
+                  <div class="detail-actions">
+                    <button id="report-details-button" class="btn" type="button">查看测试记录明细</button>
+                  </div>
                 </section>
               </div>
             </section>

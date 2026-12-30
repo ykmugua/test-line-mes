@@ -1,6 +1,7 @@
-/** 产品查询共用的报告总览与明细表渲染。 */
+/** 产品查询共用的报告总览与测试记录明细渲染。 */
 import { escapeHtml } from "../shared/format.js";
 import { renderDataTable } from "../shared/data-table.js";
+import { openModal } from "../shared/modal.js";
 import { REPORT_DETAIL_COLUMNS, formatFinalReport, formatResult } from "./columns.js";
 
 function displayOrdinal(value) {
@@ -49,4 +50,24 @@ export function renderDetailsTable(container, details, filename) {
     searchPlaceholder: "搜索测试记录明细...",
     emptyText: "该报告暂无明细",
   });
+}
+
+/** 打开测试记录明细弹窗：点击按钮后才加载明细，加载与失败状态均展示在弹窗内。 */
+export function openDetailsModal({ title, loadDetails, filename }) {
+  const modal = openModal({
+    title,
+    className: "modal--detail",
+    content: '<div class="empty-state compact">正在加载测试记录明细...</div>',
+  });
+  Promise.resolve()
+    .then(loadDetails)
+    .then((details) => {
+      if (!modal.element.isConnected) return;
+      renderDetailsTable(modal.body, Array.isArray(details) ? details : [], filename);
+    })
+    .catch((error) => {
+      if (!modal.element.isConnected) return;
+      modal.body.innerHTML = `<div class="empty-state compact">读取明细失败：${escapeHtml(error.message || error)}</div>`;
+    });
+  return modal;
 }

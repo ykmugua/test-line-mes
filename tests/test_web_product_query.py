@@ -51,6 +51,48 @@ def test_web_product_query_page_and_assets_are_served_offline(client, seeded):
     assert "top: var(--topbar-height, 68px)" in css
 
 
+def test_product_query_details_open_in_modal_on_demand(client):
+    page = client.get("/ui/product-query/").text
+    assert 'id="report-details-button"' in page
+    assert 'id="flow-history-details-button"' in page
+    assert page.count("查看测试记录明细</button>") == 2
+    assert 'id="report-details-table"' not in page
+    assert 'id="flow-history-details"' not in page
+    assert 'id="flow-history-details-meta"' not in page
+    assert "测试明细和模板" not in page
+    assert "测试记录明细和模板" in page
+
+    common_js = client.get("/ui/product-query/common.js").text
+    assert "export function openDetailsModal" in common_js
+    assert 'className: "modal--detail"' in common_js
+    assert "正在加载测试记录明细..." in common_js
+    assert "读取明细失败：" in common_js
+    assert 'emptyText: "该报告暂无明细"' in common_js
+
+    report_js = client.get("/ui/product-query/report-query.js").text
+    flow_js = client.get("/ui/product-query/flow-query.js").text
+    for source in (report_js, flow_js):
+        assert "openDetailsModal" in source
+        assert "测试记录明细 · " in source
+        assert source.count('api.get("/api/ui/product/report-details"') == 1
+        assert "正在加载测试记录明细" not in source
+    assert "report-details-button" in report_js
+    assert "detailsRequestToken" not in report_js
+    assert "state.details" not in report_js
+
+    assert "flow-history-details-button" in flow_js
+    assert "historyRequestToken" not in flow_js
+    assert "state.historyDetails" not in flow_js
+
+    theme_css = client.get("/ui/shared/theme.css").text
+    assert ".modal--detail" in theme_css
+    assert "width: min(1280px, 100%)" in theme_css
+    assert ".modal--detail .table-scroll" in theme_css
+    assert "max-height: calc(100vh - 240px)" in theme_css
+    assert ".modal--detail .table-scroll thead th" in theme_css
+    assert "position: sticky" in theme_css
+
+
 def test_report_filter_options_include_process_codes(client, seeded):
     options = client.get("/api/ui/product/report-filter-options").json()
     assert options["process_codes"]

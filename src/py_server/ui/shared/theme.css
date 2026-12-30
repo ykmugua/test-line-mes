@@ -451,6 +451,35 @@ button.user-chip:hover { color: var(--primary); }
 .modal-backdrop.is-open .modal { transform: none; }
 .modal--wide { width: min(1040px, 100%); }
 .modal--confirm { width: min(440px, 100%); }
+.modal--detail { width: min(1280px, 100%); }
+.modal--detail .modal__title { overflow-wrap: anywhere; }
+.modal--detail .data-table-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.modal--detail .data-table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.modal--detail .data-table-toolbar input[type="search"] {
+  min-width: min(280px, 100%);
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  color: var(--text);
+  background: #fff;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.modal--detail .data-table-toolbar input[type="search"]:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.modal--detail .data-table-toolbar__actions { display: flex; align-items: center; gap: 10px; }
+.modal--detail .data-table-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.modal--detail .table-scroll { min-width: 0; max-height: calc(100vh - 240px); overflow: auto; overscroll-behavior: contain; }
+.modal--detail .table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
 .modal__head {
   display: flex;
   align-items: center;
@@ -507,6 +536,19 @@ button.user-chip:hover { color: var(--primary); }
   .admin-create-form { grid-template-columns: 1fr; }
   .modal-backdrop { padding: 12px; }
   .modal__body { padding: 14px; }
+}
+
+@media (max-width: 640px) {
+  .modal--detail {
+    width: 100%;
+    height: calc(100vh - 24px);
+    max-height: calc(100vh - 24px);
+    border-radius: 12px;
+  }
+  .modal--detail .modal__body { padding: 12px; }
+  .modal--detail .data-table-toolbar { align-items: stretch; flex-direction: column; }
+  .modal--detail .data-table-toolbar input[type="search"] { min-width: 0; width: 100%; }
+  .modal--detail .table-scroll { max-height: calc(100vh - 210px); }
 }
 
 /* 共享表格与区块标题 */

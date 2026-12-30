@@ -3,7 +3,7 @@
 - 优先使用 PowerShell 7 (pwsh) 执行 PowerShell 脚本和命令；仅当 pwsh 不可用时回退到 Windows PowerShell 5.1。
 - 当前机器 pwsh 默认指向商店版 **PS 7.7.0**（C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.0.0_x64__8wekyb3d8bbwe\pwsh.exe，经 WindowsApps 别名 stub 转发）；另有 MSI 版 7.6.10 在 C:\Program Files\PowerShell\7\pwsh.exe。直接写 pwsh 即可，实测启动本工程脚本正常。
 
-- pytest 全量测试默认使用 `pytest-xdist` 的 6 个进程；直接运行 `.\.venv\Scripts\python.exe -m pytest` 即可，不要改成 `-n auto`。当前机器 `-n 6` 约 25 秒，`-n 8` 因 SQLite 写入竞争反而变慢。
+- pytest 全量测试默认使用 `pytest-xdist` 的 6 个进程；直接运行 `.\.venv\Scripts\python.exe -m pytest` 即可，不要改成 `-n auto`。当前机器 `-n 6` 优化后实测约 20–24 秒，`-n 8` 因 SQLite 写入竞争反而变慢。
 - 需要串行执行、断点调试或排查并发问题时使用 `.\.venv\Scripts\python.exe -m pytest -n 0`。
 - 并行测试的每个 worker 必须使用独立的 `.pytest_tmp/run-<pid>`；不要把多个 worker 指向同一个 pytest basetemp，否则 Windows 会因 SQLite 文件占用导致 PermissionError。
 

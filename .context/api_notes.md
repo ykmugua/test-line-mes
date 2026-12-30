@@ -90,5 +90,5 @@
 
 ## 在制工件上下文查询（2026-12-30）
 - `GET /api/workpiece/context` 读取 `flow_active_components` 当前在制视图；`barcode` 与 `traycode` 缺省或传 `/` 表示不检查该参数，显式空字符串/全空白返回 HTTP 200 + `code="400"` 并提示改传 `/`；两者均不检查返回 HTTP 200 + `code="400"`，message 为 `barcode 与 traycode 至少需要传一个有效参数`；`flow` 关闭为 HTTP 200 + `code="403"`。
-- 只传 `barcode` 或只传 `traycode` 时保持原语义；两者都有效时以 `barcode` 为主，条码无在制返回 `404`，有在制则比较该行 `traycode` 与请求 `traycode`（无载具按 `/`），不一致返回 `409`，message 为 `工件 {barcode} 当前绑定载具 {在制行traycode}，与请求载具 {traycode} 不一致`。
-- 仅按载具查询时，同一载具多行在制的 `componentcode`/`process_code`/`current_step` 任一不一致返回 `409`；一致时 `barcodes` 按 `tray_slot` 升序再按条码排序；按条码或两者均有效查询时 `barcodes` 固定为 `[该条码]`。`stepon` 固定为字符串业务编号，接口只读且不触发 dashboard notify。
+- 只传 `barcode` 或只传 `traycode` 时按对应有效参数查在制；两者都有效时以 `barcode` 为主，条码无在制返回 `404`，有在制则比较该行 `traycode` 与请求 `traycode`（无载具按 `/`），不一致返回 `409`，message 为 `工件 {barcode} 当前绑定载具 {在制行traycode}，与请求载具 {traycode} 不一致`。
+- 仅按载具查询时，同一载具多行在制的 `componentcode`/`process_code`/`current_step` 任一不一致返回 `409`。按 `barcode`、`barcode+traycode` 或 `traycode` 查到在制后，绑定载具时 `barcodes` 返回同载具全部当前在制条码并按 `tray_slot` 数字升序、条码升序排列（空/非数字仓位排后），无载具时返回 `[该条码]`；同盘一致性 `409` 仅用于仅按 `traycode` 查询，`barcode` 路径不校验。`stepon` 固定为字符串业务编号，接口只读且不触发 dashboard notify。

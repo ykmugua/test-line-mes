@@ -530,7 +530,7 @@ barcode|devicecode|testexecutetime
 
 ### 6.3 GET `/api/workpiece/context`
 
-设备扫描工件条码或载具号后，查询该工件当前是否在制。可只提供一个有效参数（另一个缺省或传 `/`），也可同时提供两个有效参数；两者都有效时以 `barcode` 为主并用 `traycode` 交叉校验。若在制，返回后续 `/api/program` 所需的型号、工艺与当前工序；若不在制，设备转入自己的入站流程。本接口只读，不写入任何业务表，也不触发看板通知。
+设备扫描工件条码或载具号后，查询该工件当前是否在制。可只提供一个有效参数（另一个缺省或传 `/`），也可同时提供两个有效参数；两者都有效时以 `barcode` 为主并用 `traycode` 交叉校验。若在制，返回后续 `/api/program` 所需的型号、工艺与当前工序；若在制工件绑定了载具，同时返回该载具上的全部当前在制条码；若不在制，设备转入自己的入站流程。本接口只读，不写入任何业务表，也不触发看板通知。
 
 受 `flow` 功能模块门控：`flow` 关闭时返回 HTTP 200 业务失败 `code="403"`，不查询或写入业务状态。
 
@@ -555,9 +555,9 @@ GET /api/workpiece/context?barcode=123&traycode=/
 
 - 参数缺省或去除首尾空白后等于 `/` 表示不检查该参数；`barcode` 与 `traycode` 均不检查（均缺省、均为 `/`，或一缺省一 `/`）时返回 `400` 业务失败，message 为 `barcode 与 traycode 至少需要传一个有效参数`。
 - 显式传空字符串或全空白时返回 `400` 业务失败，message 明确提示 `barcode 不允许为空字符串；不检查该参数请传 "/"` 或 `traycode 不允许为空字符串；不检查该参数请传 "/"`。
-- 仅按 `barcode` 查询（`traycode` 缺省或 `/`）：未找到在制记录返回 `404`；找到后返回该在制行的公共值，`barcodes` 为 `[该条码]`。
-- 仅按 `traycode` 查询（`barcode` 缺省或 `/`）：未找到在制记录返回 `404`；多条在制记录的 `componentcode`、`process_code`、`current_step` 必须完全一致，否则返回 `409`。一致时返回公共值，`barcodes` 为该载具全部在制条码，按 `tray_slot` 升序、条码升序排列。
-- `barcode` 与 `traycode` 均有效时：以 `barcode` 为主查在制。条码无在制记录返回 `404`；有在制记录时，校验该在制行绑定的 `traycode` 与请求 `traycode` 是否一致。一致时返回在制行数据（`barcodes` 为 `[该条码]`），不一致时返回 `409`（包括在制行无载具 `/` 而请求传了具体载具的情况）。
+- 仅按 `barcode` 查询（`traycode` 缺省或 `/`）：未找到在制记录返回 `404`；找到后返回该在制行的公共值。在制行绑定载具时，`barcodes` 为该载具全部当前在制条码，按 `tray_slot` 数字升序、条码升序排列（空或非数字仓位排在后面）；在制行无载具时，`barcodes` 为 `[该条码]`。
+- 仅按 `traycode` 查询（`barcode` 缺省或 `/`）：未找到在制记录返回 `404`；多条在制记录的 `componentcode`、`process_code`、`current_step` 必须完全一致，否则返回 `409`。一致时返回公共值，`barcodes` 为该载具全部在制条码，按 `tray_slot` 数字升序、条码升序排列（空或非数字仓位排在后面）。
+- `barcode` 与 `traycode` 均有效时：以 `barcode` 为主查在制。条码无在制记录返回 `404`；有在制记录时，先校验该在制行绑定的 `traycode` 与请求 `traycode` 是否一致，不一致返回 `409`（包括在制行无载具 `/` 而请求传了具体载具的情况）。一致时返回在制行数据，并将 `barcodes` 设为该载具全部当前在制条码（按 `tray_slot` 数字升序、条码升序排列，空或非数字仓位排在后面）；该路径不校验同盘工件的型号、工艺、当前工序一致性。
 - 无载具工件的 `traycode` 原样返回 `/`。
 
 成功响应（HTTP 200）：
@@ -577,6 +577,8 @@ GET /api/workpiece/context?barcode=123&traycode=/
 }
 ```
 
+例如，载具 `T02001` 的 slot 0、slot 1 上分别有在制工件 `123`、`456` 时，按 `barcode=123`、`barcode=123&traycode=T02001` 或 `traycode=T02001` 查询都会返回上述 `barcodes: ["123", "456"]`。
+
 字段说明：
 
 | 字段 | 类型 | 说明 |
@@ -585,7 +587,7 @@ GET /api/workpiece/context?barcode=123&traycode=/
 | `componentcode` | string | 产品型号 |
 | `processcode` | string | 在制关联的工艺编号 |
 | `stepon` | string | 当前在制工序业务编号；始终为字符串，不是整数 |
-| `barcodes` | string[] | 当前在制条码列表；按 `barcode` 或 `barcode+traycode` 查询时为 `[该条码]`，按 `traycode` 查询时按 `tray_slot`、条码确定性排序 |
+| `barcodes` | string[] | 当前在制条码列表；查到在制后，有载具时返回该载具全部当前在制条码，按 `tray_slot` 数字升序、条码升序排列（空或非数字仓位排后），无载具时仅返回 `[该条码]` |
 
 业务失败响应（HTTP 200，`data` 为 `null`）：
 

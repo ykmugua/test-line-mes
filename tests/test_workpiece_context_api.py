@@ -84,6 +84,97 @@ def test_context_by_barcode_returns_active_workpiece(client, seeded_master):
     assert isinstance(response.json()["data"]["stepon"], str)
 
 
+def test_context_by_barcode_returns_all_tray_barcodes_in_slot_order(
+    client,
+    seeded_master,
+):
+    _inbound(
+        client,
+        ["CTX-SLOT-2", "CTX-SLOT-0", "CTX-SLOT-1"],
+        tray_slots=["2", "0", "1"],
+    )
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-SLOT-0"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {
+            "traycode": "T02001",
+            "componentcode": "P-1001",
+            "processcode": "PROC-001",
+            "stepon": "1",
+            "barcodes": ["CTX-SLOT-0", "CTX-SLOT-1", "CTX-SLOT-2"],
+        },
+    }
+
+
+def test_context_by_barcode_without_tray_returns_only_current_barcode(
+    client,
+    seeded_master,
+):
+    _inbound(client, ["CTX-BARCODE-NO-TRAY"])
+    _clear_active_tray("CTX-BARCODE-NO-TRAY")
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-BARCODE-NO-TRAY"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {
+            "traycode": "/",
+            "componentcode": "P-1001",
+            "processcode": "PROC-001",
+            "stepon": "1",
+            "barcodes": ["CTX-BARCODE-NO-TRAY"],
+        },
+    }
+
+
+def test_context_with_barcode_and_matching_traycode_returns_all_barcodes_in_slot_order(
+    client,
+    seeded_master,
+):
+    _inbound(
+        client,
+        ["CTX-MATCH-SLOT-2", "CTX-MATCH-SLOT-1", "CTX-MATCH-SLOT-0"],
+        tray_slots=["2", "1", "0"],
+    )
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-MATCH-SLOT-2", "traycode": "T02001"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {
+            "traycode": "T02001",
+            "componentcode": "P-1001",
+            "processcode": "PROC-001",
+            "stepon": "1",
+            "barcodes": [
+                "CTX-MATCH-SLOT-0",
+                "CTX-MATCH-SLOT-1",
+                "CTX-MATCH-SLOT-2",
+            ],
+        },
+    }
+
+
 def test_context_by_traycode_returns_all_barcodes_in_slot_order(client, seeded_master):
     _inbound(
         client,
@@ -210,11 +301,15 @@ def test_context_with_slash_traycode_queries_by_barcode(client, seeded_master):
     }
 
 
-def test_context_with_barcode_and_matching_traycode_returns_barcode_row(
+def test_context_with_barcode_and_matching_traycode_returns_all_tray_barcodes(
     client,
     seeded_master,
 ):
-    _inbound(client, ["CTX-BOTH-MATCH", "CTX-BOTH-OTHER"])
+    _inbound(
+        client,
+        ["CTX-BOTH-MATCH", "CTX-BOTH-OTHER"],
+        tray_slots=["1", "0"],
+    )
 
     response = client.get(
         "/api/workpiece/context",
@@ -231,7 +326,7 @@ def test_context_with_barcode_and_matching_traycode_returns_barcode_row(
             "componentcode": "P-1001",
             "processcode": "PROC-001",
             "stepon": "1",
-            "barcodes": ["CTX-BOTH-MATCH"],
+            "barcodes": ["CTX-BOTH-OTHER", "CTX-BOTH-MATCH"],
         },
     }
 

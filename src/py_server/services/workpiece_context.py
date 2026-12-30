@@ -82,10 +82,18 @@ def get_workpiece_context(
                 f"工件 {barcode_text} 当前绑定载具 {row_traycode}，"
                 f"与请求载具 {traycode_text} 不一致"
             )
+        if row_traycode != constants.MISSING_VALUE:
+            tray_rows = active_product_repo.list_active(traycode=row_traycode)
+            ordered_tray_rows = sorted(tray_rows, key=_tray_row_sort_key)
+            barcodes = [
+                _text(tray_row.get("barcode")) for tray_row in ordered_tray_rows
+            ]
+        else:
+            barcodes = [barcode_text]
         return _payload(
             row,
             traycode=row_traycode,
-            barcodes=[barcode_text],
+            barcodes=barcodes,
         )
 
     assert traycode_text is not None

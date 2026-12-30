@@ -18,6 +18,7 @@
 | 测试上报 | POST | `/api/v1/test-results` | 上传 V1.4 整单测试报告（不修改看板监控状态） |
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
 | 产品入站 | POST | `/api/workpiece/inbound` | 设备首次扫描载具/条码，建立当前在制记录 |
+| 工件上下文 | GET | `/api/workpiece/context` | 按条码或载具只读查询当前在制工件上下文 |
 | 开放变量 | GET | `/api/open-variables/query` | 按点分路径读取三层开放变量 |
 | 开放变量 | PATCH | `/api/open-variables/update` | 批量设置/删除三层开放变量 |
 | 设备状态 | POST | `/api/device/heartbeat` | 上报工位心跳并获取在线/禁用状态 |
@@ -521,6 +522,94 @@ barcode|devicecode|testexecutetime
 
 ---
 
+### 6.3 GET `/api/workpiece/context`
+
+设备扫描工件条码或载具号后，查询该工件当前是否在制。若在制，返回后续 `/api/program` 所需的型号、工艺与当前工序；若不在制，设备转入自己的入站流程。本接口只读，不写入任何业务表，也不触发看板通知。
+
+受 `flow` 功能模块门控：`flow` 关闭时返回 HTTP 200 业务失败 `code="403"`，不查询或写入业务状态。
+
+Query 参数（`barcode` 与 `traycode` 必须且只能传一个；空字符串按未传处理）：
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `barcode` | string | 二选一 | 工件条码 |
+| `traycode` | string | 二选一 | 载具号 |
+
+请求示例：
+
+```http
+GET /api/workpiece/context?barcode=123
+GET /api/workpiece/context?traycode=T02001
+```
+
+行为：
+
+- `barcode` 与 `traycode` 同时传或都不传（含空字符串）返回 `400` 业务失败。
+- 按 `barcode` 查询：未找到在制记录返回 `404`；找到后返回该在制行的公共值，`barcodes` 为 `[该条码]`。
+- 按 `traycode` 查询：未找到在制记录返回 `404`；多条在制记录的 `componentcode`、`process_code`、`current_step` 必须完全一致，否则返回 `409`。一致时返回公共值，`barcodes` 为该载具全部在制条码，按 `tray_slot` 升序、条码升序排列。
+- 无载具工件的 `traycode` 原样返回 `/`。
+
+成功响应（HTTP 200）：
+
+```json
+{
+  "success": true,
+  "code": "200",
+  "message": "查询成功",
+  "data": {
+    "traycode": "T02001",
+    "componentcode": "L120201091",
+    "processcode": "MAX-TEST",
+    "stepon": "1",
+    "barcodes": ["123", "456"]
+  }
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `traycode` | string | 在制行载具号；无载具为 `/` |
+| `componentcode` | string | 产品型号 |
+| `processcode` | string | 在制关联的工艺编号 |
+| `stepon` | string | 当前在制工序业务编号；始终为字符串，不是整数 |
+| `barcodes` | string[] | 当前在制条码列表；按载具查询时按 `tray_slot`、条码确定性排序 |
+
+业务失败响应（HTTP 200，`data` 为 `null`）：
+
+```json
+{
+  "success": false,
+  "code": "404",
+  "message": "未找到在制工件，请先入站",
+  "data": null
+}
+```
+
+```json
+{
+  "success": false,
+  "code": "409",
+  "message": "载具 T02001 上的在制工件型号/工艺/工序不一致",
+  "data": null
+}
+```
+
+错误码：
+
+| code | 场景 | 示例 message |
+| --- | --- | --- |
+| `"200"` | 查询成功 | `查询成功` |
+| `"400"` | `barcode` 与 `traycode` 缺失、均为空或同时传入 | `barcode 与 traycode 必须二选一` |
+| `"403"` | `flow` 功能模块关闭 | `工件流转功能已关闭` |
+| `"404"` | `barcode` 或 `traycode` 无在制记录 | `未找到在制工件，请先入站` |
+| `"409"` | 同一载具上的在制工件型号、工艺、当前工序不一致 | `载具 T02001 上的在制工件型号/工艺/工序不一致` |
+
+MES 内部异常返回 HTTP 500，响应体仍为统一信封且 `success=false`、`code="500"`。
+
+---
+
 ## 7. 开放性变量
 
 开放变量以单个三层 JSON 文档维护，路径使用点分表示法，最多三层，不支持数组下标路径。
@@ -847,16 +936,17 @@ GET /api/fixture/code?fixture_number=NB-NO-001
 ```text
 1. GET  /api/health                    确认服务在线
 2. POST /api/device/heartbeat           启动后及周期上报在线
-3. POST /api/workpiece/inbound          扫描载具/条码，建立当前在制并取得工艺上下文
-4. GET  /api/program                    按入站上下文获取程序元数据
-5. GET  /programs/{filename}            下载 `.7z` 程序压缩包
-6. POST /api/program/status             兼容上报程序版本/manifestHash/自检结果
-7. GET  /api/fixture/code               按治具识别编号获取治具码与治具信息
-8. POST /api/device/test-start          按治具测试单元开始测试
-9. GET  /api/open-variables/query       按路径查询开放变量
-10. PATCH /api/open-variables/update    批量设置/删除开放变量
-11. POST /api/device/test-end            按治具测试单元反馈通过/失败/取消
-12. POST /api/v1/test-results            上传整单完整测试报告
+3. GET  /api/workpiece/context          按条码/载具查询当前在制上下文（无在制走首次入站）
+4. POST /api/workpiece/inbound          无在制时首次入站，建立当前在制并取得工艺上下文
+5. GET  /api/program                    按在制上下文获取程序元数据
+6. GET  /programs/{filename}            下载 `.7z` 程序压缩包
+7. POST /api/program/status             兼容上报程序版本/manifestHash/自检结果
+8. GET  /api/fixture/code               按治具识别编号获取治具码与治具信息
+9. POST /api/device/test-start          按治具测试单元开始测试
+10. GET  /api/open-variables/query       按路径查询开放变量
+11. PATCH /api/open-variables/update     批量设置/删除开放变量
+12. POST /api/device/test-end            按治具测试单元反馈通过/失败/取消
+13. POST /api/v1/test-results            上传整单完整测试报告
 ```
 
 测试结果的状态推进（包括 `LOCK` / `END`）只更新工件状态和流转快照，不等同物理下线；当前在制清理由工位操作台的工件释放、载具解绑或无载具下线完成，测试报告和流转历史始终保留。

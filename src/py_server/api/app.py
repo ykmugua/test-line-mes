@@ -16,6 +16,7 @@ from .websocket.dashboard import dashboard_websocket, run_dashboard_broadcaster
 from .routers.common import interlock
 from .routers.device import control, fixture, program, test_result, workpiece_check_in, workpiece_inbound
 from .routers.device import open_variables
+from .routers.device import workpiece_context
 from .routers.ui import dashboard, dashboard_devices, feature_modules, master_data, product_query, users
 from ..domain import FeatureDisabledError
 from ..services.common import ServiceError
@@ -142,6 +143,7 @@ app.include_router(program.router)
 app.include_router(test_result.router)
 app.include_router(workpiece_check_in.router)
 app.include_router(workpiece_inbound.router)
+app.include_router(workpiece_context.router)
 # 共同接口
 app.include_router(interlock.router)
 app.include_router(open_variables.router)

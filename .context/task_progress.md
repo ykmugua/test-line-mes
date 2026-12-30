@@ -358,3 +358,8 @@
 - 新增 `POST /api/workpiece/inbound`（`api/routers/device/workpiece_inbound.py`、`api/schemas_workpiece_inbound.py`、`services/workbench.py::device_inbound`），支持载具有 `/` 仓位占位、载荷严格相等、设备端首次入站 409、条码任意在制 409、无载具任意长度、`flow` 门控、统一信封与整单事务回滚。
 - 更新 `docs/protocols/设备端API文档.md`：总览、6.2 接口章节、业务码 403、推荐调用顺序与工位补位关系。
 - 新增 `tests/test_workpiece_inbound_api.py`（20 个用例）；全量 pytest 6 worker 结果为 346 passed。未 commit/push，未执行 /sync-save。
+
+## 2026-12-30 设备端在制工件上下文只读 API
+- 新增 `GET /api/workpiece/context`：`barcode` 与 `traycode` 二选一，受 `flow` 门控；成功返回 `traycode/componentcode/processcode/stepon/barcodes`，业务失败 HTTP 200 信封（400/403/404/409），内部异常 HTTP 500 信封。
+- 服务层仅调用 `active_product_repo.list_active` 读取；按载具查询校验多行型号/工艺/当前工序一致，并按 `tray_slot`、条码确定性排序；接口无写入、无 dashboard notify。
+- 新增 `tests/test_workpiece_context_api.py` 覆盖成功、排序、不一致、未找到、参数校验、flow 关闭、只读、无载具与内部异常；同步设备端 API 文档。全量 pytest 342 passed。

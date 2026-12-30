@@ -169,7 +169,7 @@ src/py_server/
 - `unlock_workpiece.py`：人工解锁、原因确认、锁定日志和流转日志。
 - `report_program_status.py`：设备程序状态兼容上报；当前没有设备-产品程序绑定表，可信判定固定通过且不写绑定日志。
 - `report_test_result.py`：单条测试结果状态协调；复用兼容可信判定，并处理 PASS/FAIL、工件锁定和状态更新。
-- `workpiece_check_in.py`：扫描工件后的只读放行校验；按 `checkin.flow_route` / `checkin.fixture_usage_limit` 模块分别执行流程路由和使用上限校验。
+- `workpiece_check_in.py`：扫描工件后的只读放行校验；按固定顺序执行 `checkin.product_route`、`checkin.device_station`、`checkin.fixture`、`checkin.tray`、`checkin.interlock`、`checkin.fixture_usage_limit` 与三个 `checkin.program.*` 模块，遇首个失败即返回。
 - `feature_modules.py`：功能模块注册表解析、作用域覆盖读写与审计用例。
 - `device_status.py`：工位启用状态与心跳超时的在线/离线计算。
 - `device_status.py`：设备状态优先级与计时展示计算。

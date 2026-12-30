@@ -1,9 +1,21 @@
-"""进站两个可配置校验模块的独立、依赖与放行测试。"""
+"""进站业务校验模块的独立、依赖、放行与返回上下文测试。"""
 
 from __future__ import annotations
 
 from tests.helpers import push_result
 from tests.test_workpiece_check_in import _check, _inbound, _seed_resources, _snapshot
+
+_CHECKIN_MODULES = (
+    "checkin.product_route",
+    "checkin.device_station",
+    "checkin.fixture",
+    "checkin.tray",
+    "checkin.interlock",
+    "checkin.fixture_usage_limit",
+    "checkin.program.registered",
+    "checkin.program.enabled",
+    "checkin.program.binding_match",
+)
 
 
 def _admin_headers(client) -> dict[str, str]:
@@ -54,13 +66,13 @@ def _reach_fixture_usage_limit(client) -> None:
     )
 
 
-def test_flow_route_off_keeps_fixture_usage_limit_active(client, isolated):
+def test_flow_off_keeps_fixture_usage_limit_active(client, isolated):
     _seed_resources(client)
     _inbound(client)
     _reach_fixture_usage_limit(client)
-    _set_module(client, "checkin.flow_route", False)
+    _set_module(client, "flow", False)
 
-    # 设备编号不存在本应由 flow_route 拦截，但该模块关闭；使用上限仍独立生效。
+    # 五个流程相关校验被依赖强制关闭；使用上限独立生效。
     response = _check(client, devicecode="NO-SUCH-DEVICE", fixturecode="F1002", fixtureunit="0")
     assert response.status_code == 200
     assert response.json()["success"] is False
@@ -70,10 +82,10 @@ def test_flow_route_off_keeps_fixture_usage_limit_active(client, isolated):
     passed = _check(client, devicecode="NO-SUCH-DEVICE", fixturecode="F1002", fixtureunit="0")
     assert passed.status_code == 200
     assert passed.json()["success"] is True
-    assert passed.json()["data"] == {"processcode": "", "stepon": ""}
+    assert passed.json()["data"] == {"processcode": "PROC-001", "stepon": "1"}
 
 
-def test_fixture_limit_off_keeps_flow_route_active(client, isolated):
+def test_fixture_limit_off_keeps_flow_checks_active(client, isolated):
     _seed_resources(client)
     _inbound(client)
     _reach_fixture_usage_limit(client)
@@ -97,8 +109,20 @@ def test_flow_and_test_report_dependencies_force_checkin_modules_off(client, iso
     assert flow_off_limited.json()["success"] is False
     assert "已达到使用次数上限" in flow_off_limited.json()["message"]
 
+    catalog = client.get("/api/ui/feature-modules").json()["modules"]
+    by_key = {item["key"]: item for item in catalog}
+    for key in (
+        "checkin.product_route",
+        "checkin.device_station",
+        "checkin.fixture",
+        "checkin.tray",
+        "checkin.interlock",
+    ):
+        assert by_key[key]["effective"] is False
+        assert "flow" in by_key[key]["blocked_by"]
+
     # test_report 关闭 -> fixture_usage.track 强制关闭 -> checkin.fixture_usage_limit 强制关闭；
-    # flow 已关闭使 flow_route 也关闭，两项业务校验都停用后只做格式/必填校验即放行。
+    # 其余流程校验已被 flow 依赖关闭，最终只剩格式校验。
     _set_module(client, "test_report", False)
     before = _snapshot()
     passed = _check(
@@ -119,13 +143,18 @@ def test_flow_and_test_report_dependencies_force_checkin_modules_off(client, iso
 def test_all_checkin_business_rules_off_still_rejects_format_errors(client, isolated):
     _seed_resources(client)
     _inbound(client)
-    _set_module(client, "checkin.flow_route", False)
-    _set_module(client, "checkin.fixture_usage_limit", False)
+    for key in _CHECKIN_MODULES:
+        _set_module(client, key, False)
     before = _snapshot()
 
     passed = _check(client, barcode="NO-SUCH-PRODUCT", devicecode="NO-SUCH-DEVICE", fixturecode="/", fixtureunit="/")
     assert passed.json()["success"] is True
-    assert _snapshot() == before
+    assert passed.json()["data"] == {"processcode": "", "stepon": ""}
+
+    # 在制工件存在时，即使全部业务校验关闭，仍返回发现到的上下文。
+    active_passed = _check(client, devicecode="NO-SUCH-DEVICE", fixturecode="/", fixtureunit="/")
+    assert active_passed.json()["success"] is True
+    assert active_passed.json()["data"] == {"processcode": "PROC-001", "stepon": "1"}
 
     bad_station = _check(client, barcode="ANY", devicecode="ANY", fixturecode="/", fixtureunit="/", stationunit="bad")
     assert bad_station.json()["success"] is False
@@ -135,6 +164,7 @@ def test_all_checkin_business_rules_off_still_rejects_format_errors(client, isol
     assert bad_unit.json()["success"] is False
     assert "治具测试单元号 bad 不合法" in bad_unit.json()["message"]
     assert _snapshot() == before
+
 
 def test_fixture_usage_track_off_forces_checkin_limit_off(client, isolated):
     _seed_resources(client)
@@ -149,7 +179,7 @@ def test_fixture_usage_track_off_forces_checkin_limit_off(client, isolated):
     assert limit["effective"] is False
     assert "fixture_usage.track" in limit["blocked_by"]
 
-    # flow_route 仍开启，正常在制产品可通过；使用上限随 track 关闭自动跳过。
+    # 其他进站校验仍开启，正常在制产品可通过；使用上限随 track 关闭自动跳过。
     response = _check(client)
     assert response.status_code == 200
     assert response.json()["success"] is True

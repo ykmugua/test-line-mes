@@ -5,7 +5,7 @@
 - 文件命名：`NNNN-kebab-case-title.md`
 - 状态：`Accepted`（已接受）、`Superseded`（已被替代）、`Deprecated`（已废弃）
 - 历史编号 `0001` 未保留在当前仓库；为避免破坏既有引用，不重新编号。
-- 新 ADR 从 `0038` 继续递增。
+- 新 ADR 从 `0040` 继续递增。
 
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
@@ -46,6 +46,7 @@
 | [0036](./0036-test-record-idempotency-key.md) | 测试报告幂等键改为 barcode/devicecode/testexecutetime | 已接受 |
 | [0037](./0037-configurable-feature-modules-and-scope-policy.md) | 可配置功能模块与作用域策略 | 已接受 |
 | [0038](./0038-workbench-batch-operations-and-query-fast-paths.md) | 工位批量操作端点与流转查询快路径 | 已接受 |
+| [0039](./0039-checkin-validation-modules.md) | 进站校验拆分与进站程序字段 | 已接受 |
 
 ## 维护约定
 

@@ -46,6 +46,7 @@ def init_db() -> None:
     schema_migration_repo.ensure_test_result_integer_fields()
     schema_migration_repo.ensure_test_record_workpiece_nullable()
     schema_migration_repo.ensure_flow_query_indexes()
+    schema_migration_repo.migrate_checkin_flow_route_settings()
     open_variable_migration_repo.migrate_legacy_storage()
     user_repo.ensure_initial_users()
 

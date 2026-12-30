@@ -373,7 +373,7 @@ barcode|devicecode|testexecutetime
 
 ### 6.1 POST `/api/workpiece/check-in`
 
-设备扫描产品条码后调用。本接口始终存在，不设置进站校验总开关；只查询和校验，不执行真正进站，不修改任何业务状态。首批可配置校验为 `checkin.flow_route`（产品、工艺、工序、路线、工序配置、工位/治具/载具资源与联锁等流程相关判定）和 `checkin.fixture_usage_limit`（治具测试单元使用次数上限）。`flow` 关闭时 `checkin.flow_route` 自动关闭；`fixture_usage.track` 关闭时 `checkin.fixture_usage_limit` 自动关闭。两项业务校验都关闭时，接口在请求格式与必填项校验通过后直接放行；请求格式错误仍返回 HTTP 422 或业务失败，不使用状态写入。
+设备扫描产品条码后调用。本接口始终存在，不设置进站校验总开关；只查询和校验，不执行真正进站，不修改任何业务状态。可配置校验包括五个基础模块（`checkin.product_route`、`checkin.device_station`、`checkin.fixture`、`checkin.tray`、`checkin.interlock`）、`checkin.fixture_usage_limit`，以及三个进站程序模块（`checkin.program.registered`、`checkin.program.enabled`、`checkin.program.binding_match`）。五个基础模块依赖 `flow`；`checkin.fixture_usage_limit` 依赖 `fixture_usage.track`；程序注册/启用模块依赖 `program_manage`，绑定匹配模块还依赖 `flow`。依赖关闭时对应校验自动关闭。全部业务校验关闭时，接口在请求格式与必填项校验通过后直接放行；成功响应的 `data` 仍返回已发现到的 `processcode`/`stepon`，不可得时为空串。请求格式错误仍返回 HTTP 422 或业务失败，不使用状态写入。
 
 请求体：
 
@@ -384,7 +384,10 @@ barcode|devicecode|testexecutetime
   "stationunit": "0",
   "fixturecode": "F1002",
   "fixtureunit": "0",
-  "traycode": "T02001"
+  "traycode": "T02001",
+  "programcode": "1",
+  "programversion": "v1.2.0",
+  "programplanname": "MAIN-PLAN"
 }
 ```
 
@@ -398,6 +401,9 @@ barcode|devicecode|testexecutetime
 | `fixturecode` | string | 是 | 当前治具编号；设备工位未配置治具时传 `/` |
 | `fixtureunit` | string | 是 | 当前治具测试单元序号（0 基）；无治具时传 `/`，有治具时必须在 `0..unit_count-1` 内 |
 | `traycode` | string | 是 | 当前载具编号；工序不要求载具时传 `/` |
+| `programcode` | string \| null | 否 | 上报程序编号；缺省、`null` 或空串按 `/` 处理，表示无程序。独立于上传侧报告程序字段。 |
+| `programversion` | string \| null | 否 | 上报程序版本；缺省、`null` 或空串按 `/` 处理。 |
+| `programplanname` | string \| null | 否 | 上报程序计划名；缺省、`null` 或空串按 `/` 处理。 |
 
 成功响应：
 
@@ -426,7 +432,7 @@ barcode|devicecode|testexecutetime
 
 参数格式错误返回 HTTP 422；MES 内部异常返回 HTTP 500 且 `success=false`。
 
-校验顺序：请求格式/必填项 → `checkin.flow_route`（产品/在制信息 → 组件可用工艺 → 当前工序/工艺路线 → 工序设备型号与工位治具配置 → 设备注册与工位范围 → 设备/工位启用状态 → 治具注册、型号、治具启用状态、`fixtureunit` 范围与测试单元启用状态 → 载具型号与绑定 → 既有锁定/FAIL/前道放行规则）→ `checkin.fixture_usage_limit`（治具测试单元使用次数上限）。工位配置了治具型号时才检查治具，否则要求 `fixturecode=/`、`fixtureunit=/`；工序未配置载具型号时不检查对应主数据。除首批两项外的进站校验先保留在 `checkin.flow_route` 内、默认开启，后续批次再拆分为独立模块。设备、工位、治具、测试单元禁用或达到使用次数上限只在本接口拦截；`test-start`、`test-end` 和报告上传不拦截这些状态。
+校验顺序固定为：请求格式/必填项（不可关闭）→ `checkin.product_route`（产品存在 → 可用/启用工艺 → 当前工序 → 工艺路线 → 工序配置）→ `checkin.device_station`（设备注册/启用 → 工位范围/存在/启用 → 设备型号 → 工位治具分配）→ `checkin.fixture`（治具要求、注册、型号、启用、测试单元范围/存在/启用）→ `checkin.tray`（载具注册、型号及与在制绑定载具一致）→ `checkin.interlock`（锁定/FAIL/前道放行）→ `checkin.fixture_usage_limit`（治具测试单元使用次数上限）→ `checkin.program.registered` → `checkin.program.enabled` → `checkin.program.binding_match`。仅执行解析后生效的模块，遇第一个失败立即返回，`message` 仍为 `产品进站失败：...`。工位配置了治具型号时才检查治具，否则要求 `fixturecode=/`、`fixtureunit=/`；工序未配置载具型号时不检查载具主数据。`programcode` 为 `/`（或未传）时跳过注册与启用校验，但绑定匹配开启时仍会因无法匹配当前组件程序绑定而失败。设备、工位、治具、测试单元禁用或达到使用次数上限只在本接口拦截；`test-start`、`test-end` 和报告上传不拦截这些状态。
 
 ### 6.2 POST `/api/workpiece/inbound`
 

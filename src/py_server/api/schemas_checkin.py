@@ -15,6 +15,9 @@ class WorkpieceCheckInIn(BaseModel):
     fixturecode: str = Field(min_length=1)
     fixtureunit: str = Field(min_length=1)
     traycode: str = Field(min_length=1)
+    programcode: str | None = None
+    programversion: str | None = None
+    programplanname: str | None = None
 
 
 class WorkpieceCheckInData(BaseModel):

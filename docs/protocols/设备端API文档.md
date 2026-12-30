@@ -17,6 +17,7 @@
 | 治具查询 | GET | `/api/fixture/code` | 按治具识别编号查询治具码与完整治具信息 |
 | 测试上报 | POST | `/api/v1/test-results` | 上传 V1.4 整单测试报告（不修改看板监控状态） |
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
+| 产品入站 | POST | `/api/workpiece/inbound` | 设备首次扫描载具/条码，建立当前在制记录 |
 | 开放变量 | GET | `/api/open-variables/query` | 按点分路径读取三层开放变量 |
 | 开放变量 | PATCH | `/api/open-variables/update` | 批量设置/删除三层开放变量 |
 | 设备状态 | POST | `/api/device/heartbeat` | 上报工位心跳并获取在线/禁用状态 |
@@ -32,7 +33,7 @@
 - Content-Type：`application/json; charset=UTF-8`。
 - 内网免认证，不携带 `Authorization`。
 - 上传测试报告不再使用 `x-device-sn`、`x-timestamp`、`x-request-id` 三个自定义请求头。
-- 设备号在测试报告上传和进站校验接口中用 `devicecode` 表达；心跳、测试开始、测试结束接口使用 `device_id`。工位序号统一用 `stationunit`，治具测试单元序号统一用 `fixtureunit`，均不是工件条码 `barcode`。
+- 设备号在设备入站、测试报告上传和进站校验接口中用 `devicecode` 表达；心跳、测试开始、测试结束接口使用 `device_id`。工位序号统一用 `stationunit`，治具测试单元序号统一用 `fixtureunit`，均不是工件条码 `barcode`。
 - **协议序号从 0 开始**：`stationunit` 取值范围为 `0..station_count-1`，`fixtureunit` 取值范围为 `0..unit_count-1`（无治具时传 `/`）。例如界面上的“工位 1、测试单元 1”对应协议里的 `"stationunit": "0"`、`"fixtureunit": "0"`（心跳/测试开始/结束接口为整数 `0`）；`station_count`、`unit_count` 等数量字段仍从 1 起步。
 - 普通字段空值传 `/`；测试报告上传的 `devicecode`、`barcode`、`result`、`isfinalreport`、`testexecutetime` 等关键字段不允许 `/`。
 
@@ -62,6 +63,7 @@
 | --- | --- | --- |
 | `"200"` | 200 | 业务成功 |
 | `"400"` | 200 | 参数或业务校验失败 |
+| `"403"` | 200 | 功能模块关闭，业务被禁止 |
 | `"404"` | 200 | 业务资源不存在 |
 | `"409"` | 200 | 业务冲突 |
 | `"500"` | 500 | MES 内部异常 |
@@ -366,7 +368,7 @@ barcode|devicecode|testexecutetime
 
 ---
 
-## 6. 放行判定
+## 6. 入站与放行判定
 
 ### 6.1 POST `/api/workpiece/check-in`
 
@@ -424,6 +426,100 @@ barcode|devicecode|testexecutetime
 参数格式错误返回 HTTP 422；MES 内部异常返回 HTTP 500 且 `success=false`。
 
 校验顺序：请求格式/必填项 → `checkin.flow_route`（产品/在制信息 → 组件可用工艺 → 当前工序/工艺路线 → 工序设备型号与工位治具配置 → 设备注册与工位范围 → 设备/工位启用状态 → 治具注册、型号、治具启用状态、`fixtureunit` 范围与测试单元启用状态 → 载具型号与绑定 → 既有锁定/FAIL/前道放行规则）→ `checkin.fixture_usage_limit`（治具测试单元使用次数上限）。工位配置了治具型号时才检查治具，否则要求 `fixturecode=/`、`fixtureunit=/`；工序未配置载具型号时不检查对应主数据。除首批两项外的进站校验先保留在 `checkin.flow_route` 内、默认开启，后续批次再拆分为独立模块。设备、工位、治具、测试单元禁用或达到使用次数上限只在本接口拦截；`test-start`、`test-end` 和报告上传不拦截这些状态。
+
+### 6.2 POST `/api/workpiece/inbound`
+
+设备在测试前扫描条码/载具号后调用，用于建立当前在制记录。请求使用 `Content-Type: application/json; charset=UTF-8`，内网免认证、不需要自定义请求头。接口受 `flow` 功能模块门控：`flow` 关闭时返回 HTTP 200 + `success=false, code="403"`，不产生任何写入。
+
+请求体：
+
+```json
+{
+  "barcodes": ["123", "/", "456", "/"],
+  "traycode": "T02001",
+  "devicecode": "39C0-L2-1F-DIP16-FCT01",
+  "componentcode": "L120201091",
+  "processcode": "MAX-TEST",
+  "stepon": "1"
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `barcodes` | string[] | 是 | 位置数组：下标为 0 基仓位；`"/"` 表示空仓位，本次不入站；至少需要 1 个非 `/` 条码。非 `/` 条码 strip 后必须非空且不得重复（忽略大小写）。有载具时数组长度必须等于载具载荷 `capacity`。 |
+| `traycode` | string | 是 | 载具号；传 `/` 表示无载具。 |
+| `devicecode` | string | 是 | 设备编号，写入本次流转日志的 `device` 字段。 |
+| `componentcode` | string | 是 | 产品型号；必须存在且启用，无默认值。 |
+| `processcode` | string | 是 | 工艺编号；必须属于该产品型号的可用且启用工艺，无默认值。 |
+| `stepon` | string \| null | 否 | 起始工序业务编号（字符串）；缺省、`null`、空串或空白表示取该工艺路线第一道工序，传值时必须属于该工艺路线。 |
+
+业务规则：
+
+1. **产品、工艺与工序**：`componentcode` 不存在或已停用返回业务失败 `400`；`processcode` 不属于该组件可用且启用工艺返回 `400`；`stepon` 不传/为空时取工艺路线按 `sequence_no`、`step_no` 排序的第一道工序，传值不在该路线返回 `400`。响应中的 `next_step` 按同一路线推导，末道工序为 `END`。
+2. **有载具（`traycode != "/"`）**：载具不存在返回 `404`，停用或未配置有效载荷数量（`capacity <= 0`）返回 `400`；`len(barcodes)` 必须严格等于载具载荷 `capacity`（不是小于等于），否则返回 `400`。载具型号必须属于该工艺、该工序允许的载具型号集合；工序未配置允许载具型号却传入载具时返回 `400`。非 `/` 条码按其在输入数组中的下标写入 `tray_slot`，例如 `["123","/","456","/"]` 的仓位为 `"0"`、`"2"`。
+3. **条码**：提取全部非 `/` 条码并保留输入顺序；全部为 `/` 或没有非 `/` 条码返回 `400`；非 `/` 条码忽略大小写重复返回 `400`。任一非 `/` 条码当前已存在于任意载具或无载具的当前在制中，返回 `409`，不得重复入站。
+4. **设备端首次入站限制**：传入载具时，只要该 `traycode` 当前已有任意在制记录，立即返回 `409`，即使载具仍有空仓位也不能通过本接口补位。
+5. **无载具用法**：`traycode="/"` 时不执行载具存在、启停、载荷、型号或仓位校验，`barcodes` 可为任意长度且不要求等于任何 `capacity`；过滤掉 `/` 后，所有非 `/` 条码按无载具方式建档，逻辑载具号为 `/`，`tray_slot` 与工位操作台的无载具入站保持一致（空/NULL）。
+6. **写入与事务**：每个非 `/` 条码写入工件主表、流转快照、当前在制表，并追加一条 `INBOUND` 流转日志；日志的 `operator` 与 `note` 均为 `设备入站`，`device` 记录 `devicecode`。整单在一个事务内提交，任一行写入失败则全部回滚。
+7. **与工位操作台补位的关系**：设备端只允许首次入站；工位操作台 `POST /api/ui/workbench/inbound` 的既有按仓位补位行为保持不变，操作员仍可在已入站载具上指定空闲 `tray_slots` 补录其他仓位。设备端检测到载具已有在制时返回 `409`，不会改变工位操作台的补位能力。
+
+成功响应（HTTP 200）：
+
+```json
+{
+  "success": true,
+  "code": "200",
+  "message": "入站成功",
+  "data": {
+    "traycode": "T02001",
+    "componentcode": "L120201091",
+    "processcode": "MAX-TEST",
+    "stepon": "1",
+    "next_step": "2",
+    "count": 2,
+    "barcodes": ["123", "456"]
+  }
+}
+```
+
+`data.barcodes` 为非 `/` 条码数组（输入顺序），`count` 为其长度；`data` 可直接作为设备后续查询程序等操作的上下文。无载具时 `data.traycode` 返回 `/`。
+
+业务失败响应（HTTP 200，`success=false`）：
+
+```json
+{
+  "success": false,
+  "code": "400",
+  "message": "载具 T02001 载荷为 4，barcodes 长度必须为 4",
+  "data": null
+}
+```
+
+```json
+{
+  "success": false,
+  "code": "409",
+  "message": "载具 T02001 当前已有在制，设备端不能重复入站",
+  "data": null
+}
+```
+
+错误码：
+
+| code | HTTP 状态 | 含义 |
+| --- | --- | --- |
+| `"200"` | 200 | 入站成功 |
+| `"400"` | 200 | 产品/工艺/工序、载具状态、载荷长度、载具型号、条码重复或全 `/` 等业务校验失败 |
+| `"403"` | 200 | `flow` 功能模块已关闭，未产生任何写入 |
+| `"404"` | 200 | 传入载具不存在 |
+| `"409"` | 200 | 载具已有在制，或条码已在任一当前在制记录中 |
+| `"500"` | 500 | MES 内部异常；仍返回统一信封，`success=false, code="500"` |
+
+缺少必填字段、必填字符串为空/全空白、`barcodes` 元素为空/全空白或类型错误时，由 Pydantic/FastAPI 返回 HTTP 422 校验响应，不使用业务信封。
+
+---
 
 ## 7. 开放性变量
 
@@ -751,15 +847,16 @@ GET /api/fixture/code?fixture_number=NB-NO-001
 ```text
 1. GET  /api/health                    确认服务在线
 2. POST /api/device/heartbeat           启动后及周期上报在线
-3. GET  /api/program                   获取程序元数据
-4. GET  /programs/{filename}           下载 `.7z` 程序压缩包
-5. POST /api/program/status             兼容上报程序版本/manifestHash/自检结果
-6. GET  /api/fixture/code              按治具识别编号获取治具码与治具信息
-7. POST /api/device/test-start          按治具测试单元开始测试
-8. GET  /api/open-variables/query       按路径查询开放变量
-9. PATCH /api/open-variables/update     批量设置/删除开放变量
-10. POST /api/device/test-end            按治具测试单元反馈通过/失败/取消
-11. POST /api/v1/test-results            上传整单完整测试报告
+3. POST /api/workpiece/inbound          扫描载具/条码，建立当前在制并取得工艺上下文
+4. GET  /api/program                    按入站上下文获取程序元数据
+5. GET  /programs/{filename}            下载 `.7z` 程序压缩包
+6. POST /api/program/status             兼容上报程序版本/manifestHash/自检结果
+7. GET  /api/fixture/code               按治具识别编号获取治具码与治具信息
+8. POST /api/device/test-start          按治具测试单元开始测试
+9. GET  /api/open-variables/query       按路径查询开放变量
+10. PATCH /api/open-variables/update    批量设置/删除开放变量
+11. POST /api/device/test-end            按治具测试单元反馈通过/失败/取消
+12. POST /api/v1/test-results            上传整单完整测试报告
 ```
 
 测试结果的状态推进（包括 `LOCK` / `END`）只更新工件状态和流转快照，不等同物理下线；当前在制清理由工位操作台的工件释放、载具解绑或无载具下线完成，测试报告和流转历史始终保留。

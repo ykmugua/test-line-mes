@@ -352,3 +352,9 @@
 ## 2026-12-30 修复测试报告查询记录总览与 CSV 工具栏间距
 - `product-query.css` 新增 `.detail-section { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }`（与测试履历面板 `.history-record-panel` 一致），删除 `.detail-section .detail-actions { margin-top: 10px; }`，记录总览标题/信息卡片/CSV 工具栏/查看测试记录明细按钮统一 12px 间距。
 - 仅改测试报告查询 `#report-detail-card` 内部；全量 pytest 326 passed。已提交 `b3a7a7f` 并 fast-forward 到 main（未 push，main ahead origin/main 2）。
+
+## 2026-12-30 设备端首次入站 API
+
+- 新增 `POST /api/workpiece/inbound`（`api/routers/device/workpiece_inbound.py`、`api/schemas_workpiece_inbound.py`、`services/workbench.py::device_inbound`），支持载具有 `/` 仓位占位、载荷严格相等、设备端首次入站 409、条码任意在制 409、无载具任意长度、`flow` 门控、统一信封与整单事务回滚。
+- 更新 `docs/protocols/设备端API文档.md`：总览、6.2 接口章节、业务码 403、推荐调用顺序与工位补位关系。
+- 新增 `tests/test_workpiece_inbound_api.py`（20 个用例）；全量 pytest 6 worker 结果为 346 passed。未 commit/push，未执行 /sync-save。

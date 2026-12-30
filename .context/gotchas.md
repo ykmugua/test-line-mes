@@ -122,3 +122,9 @@
 ## 56. 2026-12-30 统计接口分钟级区间上线后浏览器报 422
 - 原生 UI 静态资源是 no-cache（每次请求读磁盘），但 8000 的 uvicorn 未开 `--reload`；改动 Python 路由/参数签名后必须执行 `scripts/stop.ps1` + `scripts/start.ps1` 重启才生效。否则浏览器已加载新前端（只传 `start`/`end`）、旧后端仍要求 `monthly_start_year`/`monthly_end_year`/`daily_start_date`/`daily_end_date`/`hourly_date` 必填，页面会显示“读取统计数据失败：[{"type":"missing",...}]”。
 - 涉及前后端接口契约的改动，交付前必须重启测试环境服务并实测 `/api/ui/dashboard/statistics?start=...&end=...` 返回 200 后再交付。
+
+## 57. 2026-12-30 设备端入站实现踩坑
+
+- `application/station_workbench.manual_inbound` 写流转日志时实际读取 `row["last_report_device"]` 作为设备编号来源，`row["device"]` 不会被使用；设备端入站必须在行字典里填 `last_report_device=devicecode`。
+- `trays.capacity` 有数据库 CHECK 约束 `capacity IS NULL OR capacity > 0`，测试无效载荷数量时应把 capacity 置为 NULL，不能置 0；服务层会把 NULL 归一为 0 并返回 400。
+- 测试使用 `seed.seed(reset=True, with_demo=False)` 时仍会通过 `seed_test_reports()` 写入 10 条演示流转数据；零写入/零新增断言应比较操作前后计数或按目标 barcode/workpiece_id 过滤，不能直接断言 flow 表计数为 0。

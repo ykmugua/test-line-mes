@@ -79,3 +79,11 @@
 ### 统计接口详情趋势粒度（2026-12-30，Q1–Q4）
 - `statistics` 响应的 `devices[]` 每行新增 `hourly`：小时模式下与全局 `stats.hourly` 共用自然整点小时桶与标签（同日 `HH:00`、跨日 `MM-DD HH:00`），覆盖区间全部小时桶并补零；天模式下返回 `[]`；该设备区间无数据时也返回 `[]`。`products[]` 不新增 `hourly`。
 - 统计页 4 张钻取趋势图（总生产/合格/不良/设备产量）均使用 `trend_granularity` 切换 `hourly` / `daily`；单线图直接复用全局 `stats.hourly`，设备多线图使用 `devices[].hourly` / `devices[].daily` 并对齐统一 labels、缺值补 0；区间完全无数据保持空态。
+
+## 2026-12-30 POST `/api/workpiece/inbound`
+
+- 设备端首次入站，统一信封：成功 HTTP 200 `code="200"`，业务失败 HTTP 200 + `code=400/403/404/409`，Pydantic 格式错误 HTTP 422，内部异常 HTTP 500 + `code="500"`。
+- 受 `flow` 功能模块门控；关闭时返回 HTTP 200 + `success=false, code="403"`，不写入 flow 表。
+- `traycode != "/"` 时 `len(barcodes)` 必须严格等于 capacity，`/` 为空仓位但占数组长度；仓位取输入数组 0 基下标。载具已有任何在制返回 409（设备端不得补位）；任一非 `/` 条码已在任意载具/无载具在制中返回 409。
+- `traycode == "/"` 时跳过载具存在/启停/载荷/仓位校验，可传任意长度 barcodes，过滤 `/` 后按无载具建档；`stepon` 缺省/空取路线第一道，末道 `next_step="END"`。
+- 工位操作台 `POST /api/ui/workbench/inbound` 的按仓位补位行为保持不变；设备首次入站后操作员仍可用 `tray_slots` 补录空闲仓位。

@@ -8,6 +8,7 @@ from ..repositories import active_product_repo, master_data_repo, process_resour
 from ..repositories.base import Conn
 from typing import Iterable
 from .common import ConflictError, NotFoundError, ValidationError, _clean_text, _read
+from .feature_modules import require_enabled as require_feature
 
 
 def _route_sort_key(route: dict) -> tuple[int, int | str]:
@@ -288,6 +289,148 @@ def manual_inbound(
         "process_code": resolved_process_code,
         "current_step": step_no,
         "next_step": _next_step_after_route(recipe["steps"], step_no),
+        "count": len(cleaned_barcodes),
+        "barcodes": cleaned_barcodes,
+    }
+
+
+def device_inbound(
+    *,
+    barcodes: list[str],
+    traycode: str,
+    devicecode: str,
+    componentcode: str,
+    processcode: str,
+    stepon: str | None = None,
+) -> dict:
+    """设备端首次入站：按载具载荷或免载具方式建立当前在制记录。"""
+    require_feature("flow")
+
+    def _required(value: object, field: str) -> str:
+        text = "" if value is None else str(value).strip()
+        if not text:
+            raise ValidationError(f"{field}不能为空")
+        return text
+
+    component_code = _required(componentcode, "产品型号")
+    process_code = _required(processcode, "工艺编号")
+    device_code = _required(devicecode, "设备编号")
+    raw_traycode = _required(traycode, "载具号")
+    no_tray = raw_traycode == constants.MISSING_TRAYCODE
+    resolved_traycode = constants.MISSING_TRAYCODE if no_tray else raw_traycode
+
+    normalized_barcodes: list[str] = []
+    for index, value in enumerate(barcodes, start=1):
+        text = "" if value is None else str(value).strip()
+        if not text:
+            raise ValidationError(f"第 {index} 个条码不能为空")
+        normalized_barcodes.append(text)
+
+    barcode_positions = [
+        (position, barcode)
+        for position, barcode in enumerate(normalized_barcodes)
+        if barcode != constants.MISSING_VALUE
+    ]
+    if not barcode_positions:
+        raise ValidationError("入站条码至少需要 1 个非 / 条码")
+    cleaned_barcodes = [barcode for _, barcode in barcode_positions]
+    folded = [barcode.casefold() for barcode in cleaned_barcodes]
+    if len(set(folded)) != len(folded):
+        raise ValidationError("入站条码不能重复")
+
+    with _read() as conn:
+        try:
+            recipe = _workbench_recipe(conn, component_code, process_code)
+        except NotFoundError as exc:
+            # 设备协议把产品不存在归入业务校验失败（400），与工位操作台 404 区分。
+            raise ValidationError(str(exc)) from exc
+
+        requested_step = str(stepon).strip() if stepon is not None else ""
+        selected_step = requested_step or str(recipe["first_step"])
+        route = next(
+            (
+                item
+                for item in recipe["steps"]
+                if str(item.get("step_no")) == selected_step
+            ),
+            None,
+        )
+        if route is None:
+            raise ValidationError(
+                f"工序 {selected_step} 不属于产品 {component_code} 的工艺 "
+                f"{recipe['process']['process_code']}"
+            )
+
+        if not no_tray:
+            allowed_models = {model.casefold() for model in route["tray_models"]}
+            if not allowed_models:
+                raise ValidationError(
+                    f"产品 {component_code} 的工序 {selected_step} 未配置载具，不能扫描载具"
+                )
+            tray = next(
+                (
+                    item
+                    for item in master_data_repo.list_trays(conn)
+                    if str(item.get("traycode")) == resolved_traycode
+                ),
+                None,
+            )
+            if tray is None:
+                raise NotFoundError(f"载具 {resolved_traycode} 不存在")
+            if not bool(tray.get("enabled")):
+                raise ValidationError(f"载具 {resolved_traycode} 已停用")
+            try:
+                capacity = int(tray.get("capacity") or 0)
+            except (TypeError, ValueError):
+                capacity = 0
+            if capacity <= 0:
+                raise ValidationError(f"载具 {resolved_traycode} 未配置有效载荷数量")
+            if len(normalized_barcodes) != capacity:
+                raise ValidationError(
+                    f"载具 {resolved_traycode} 载荷为 {capacity}，"
+                    f"barcodes 长度必须为 {capacity}"
+                )
+            tray_model = str(tray.get("tray_model") or "").casefold()
+            if tray_model not in allowed_models:
+                raise ValidationError(
+                    f"载具 {resolved_traycode} 的型号 {tray.get('tray_model')} 不符合"
+                    f"产品 {component_code}、工序 {selected_step} 的允许范围"
+                )
+            if active_product_repo.list_active(traycode=resolved_traycode, conn=conn):
+                raise ConflictError(
+                    f"载具 {resolved_traycode} 当前已有在制，设备端不能重复入站"
+                )
+
+        for _, barcode in barcode_positions:
+            if active_product_repo.list_active(barcode=barcode, conn=conn):
+                raise ConflictError(f"条码 {barcode} 已在制，不能重复入站")
+
+        resolved_process_code = str(recipe["process"]["process_code"])
+        next_step = _next_step_after_route(recipe["steps"], selected_step)
+
+    rows = [
+        {
+            "barcode": barcode,
+            "componentcode": component_code,
+            "traycode": resolved_traycode,
+            "board_status": constants.BOARD_NORMAL,
+            "process_code": resolved_process_code,
+            "tray_slot": str(filtered_position) if no_tray else str(position),
+            "step_no": selected_step,
+            "next_step": next_step,
+            "last_report_device": device_code,
+            "operator": "设备入站",
+            "note": "设备入站",
+        }
+        for filtered_position, (position, barcode) in enumerate(barcode_positions)
+    ]
+    _station_workbench_uc.manual_inbound(rows=rows, now=db.utc_now_iso())
+    return {
+        "traycode": resolved_traycode,
+        "componentcode": component_code,
+        "processcode": resolved_process_code,
+        "stepon": selected_step,
+        "next_step": next_step,
         "count": len(cleaned_barcodes),
         "barcodes": cleaned_barcodes,
     }

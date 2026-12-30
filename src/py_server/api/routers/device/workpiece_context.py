@@ -27,11 +27,11 @@ logger = logging.getLogger(__name__)
 def get_workpiece_context(
     barcode: Annotated[
         str | None,
-        Query(description="工件条码；与 traycode 至少传一个，两个都传时作为主查询条件"),
+        Query(description="工件条码；参数缺省或传 / 表示不检查，空字符串不允许；与 traycode 至少传一个有效参数，两个都有效时作为主查询条件"),
     ] = None,
     traycode: Annotated[
         str | None,
-        Query(description="载具号；与 barcode 至少传一个，两个都传时用于与在制绑定载具交叉校验"),
+        Query(description="载具号；参数缺省或传 / 表示不检查，空字符串不允许；与 barcode 至少传一个有效参数，两个都有效时用于与在制绑定载具交叉校验"),
     ] = None,
 ) -> dict | JSONResponse:
     """按条码、载具或两者查询当前在制工件上下文，不写入任何业务数据。"""

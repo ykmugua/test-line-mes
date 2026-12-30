@@ -89,6 +89,6 @@
 - 工位操作台 `POST /api/ui/workbench/inbound` 的按仓位补位行为保持不变；设备首次入站后操作员仍可用 `tray_slots` 补录空闲仓位。
 
 ## 在制工件上下文查询（2026-12-30）
-- `GET /api/workpiece/context` 读取 `flow_active_components` 当前在制视图；`barcode` 与 `traycode` 至少传一个（空字符串/全空白按未传），都未传返回 HTTP 200 + `code="400"`，message 为 `barcode 与 traycode 至少需要传一个`；`flow` 关闭为 HTTP 200 + `code="403"`。
-- 只传 `barcode` 或只传 `traycode` 时保持原语义；两者都传时以 `barcode` 为主，条码无在制返回 `404`，有在制则比较该行 `traycode` 与请求 `traycode`（无载具按 `/`），不一致返回 `409`，message 为 `工件 {barcode} 当前绑定载具 {在制行traycode}，与请求载具 {traycode} 不一致`。
-- 仅按载具查询时，同一载具多行在制的 `componentcode`/`process_code`/`current_step` 任一不一致返回 `409`；一致时 `barcodes` 按 `tray_slot` 升序再按条码排序；按条码或两者同时查询时 `barcodes` 固定为 `[该条码]`。`stepon` 固定为字符串业务编号，接口只读且不触发 dashboard notify。
+- `GET /api/workpiece/context` 读取 `flow_active_components` 当前在制视图；`barcode` 与 `traycode` 缺省或传 `/` 表示不检查该参数，显式空字符串/全空白返回 HTTP 200 + `code="400"` 并提示改传 `/`；两者均不检查返回 HTTP 200 + `code="400"`，message 为 `barcode 与 traycode 至少需要传一个有效参数`；`flow` 关闭为 HTTP 200 + `code="403"`。
+- 只传 `barcode` 或只传 `traycode` 时保持原语义；两者都有效时以 `barcode` 为主，条码无在制返回 `404`，有在制则比较该行 `traycode` 与请求 `traycode`（无载具按 `/`），不一致返回 `409`，message 为 `工件 {barcode} 当前绑定载具 {在制行traycode}，与请求载具 {traycode} 不一致`。
+- 仅按载具查询时，同一载具多行在制的 `componentcode`/`process_code`/`current_step` 任一不一致返回 `409`；一致时 `barcodes` 按 `tray_slot` 升序再按条码排序；按条码或两者均有效查询时 `barcodes` 固定为 `[该条码]`。`stepon` 固定为字符串业务编号，接口只读且不触发 dashboard notify。

@@ -112,21 +112,65 @@ def test_context_by_traycode_returns_all_barcodes_in_slot_order(client, seeded_m
 
 
 @pytest.mark.parametrize(
-    "params",
+    ("params", "message"),
     [
-        {"barcode": "CTX-BLANK-OMIT", "traycode": "   "},
-        {"barcode": "  ", "traycode": "T02001"},
+        (
+            {"barcode": ""},
+            'barcode 不允许为空字符串；不检查该参数请传 "/"',
+        ),
+        (
+            {"barcode": "  "},
+            'barcode 不允许为空字符串；不检查该参数请传 "/"',
+        ),
+        (
+            {"barcode": "", "traycode": "T02001"},
+            'barcode 不允许为空字符串；不检查该参数请传 "/"',
+        ),
+        (
+            {"traycode": ""},
+            'traycode 不允许为空字符串；不检查该参数请传 "/"',
+        ),
+        (
+            {"barcode": "CTX-BLANK-ERR", "traycode": "   "},
+            'traycode 不允许为空字符串；不检查该参数请传 "/"',
+        ),
     ],
-    ids=["blank-traycode", "blank-barcode"],
+    ids=[
+        "empty-barcode",
+        "blank-barcode",
+        "empty-barcode-with-valid-traycode",
+        "empty-traycode",
+        "blank-traycode-with-valid-barcode",
+    ],
 )
-def test_context_treats_blank_identifier_as_omitted(
+def test_context_rejects_explicit_blank_identifier(
     client,
     seeded_master,
     params,
+    message,
 ):
-    _inbound(client, ["CTX-BLANK-OMIT"])
-
     response = client.get("/api/workpiece/context", params=params)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": False,
+        "code": "400",
+        "message": message,
+        "data": None,
+    }
+
+
+def test_context_with_slash_barcode_queries_by_traycode(client, seeded_master):
+    _inbound(
+        client,
+        ["CTX-SLASH-BARCODE-B", "CTX-SLASH-BARCODE-A"],
+        tray_slots=["2", "1"],
+    )
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "/", "traycode": "T02001"},
+    )
 
     assert response.status_code == 200, response.text
     assert response.json() == {
@@ -138,7 +182,30 @@ def test_context_treats_blank_identifier_as_omitted(
             "componentcode": "P-1001",
             "processcode": "PROC-001",
             "stepon": "1",
-            "barcodes": ["CTX-BLANK-OMIT"],
+            "barcodes": ["CTX-SLASH-BARCODE-A", "CTX-SLASH-BARCODE-B"],
+        },
+    }
+
+
+def test_context_with_slash_traycode_queries_by_barcode(client, seeded_master):
+    _inbound(client, ["CTX-SLASH-TRAYCODE"])
+
+    response = client.get(
+        "/api/workpiece/context",
+        params={"barcode": "CTX-SLASH-TRAYCODE", "traycode": "/"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "success": True,
+        "code": "200",
+        "message": "查询成功",
+        "data": {
+            "traycode": "T02001",
+            "componentcode": "P-1001",
+            "processcode": "PROC-001",
+            "stepon": "1",
+            "barcodes": ["CTX-SLASH-TRAYCODE"],
         },
     }
 
@@ -319,21 +386,31 @@ def test_context_returns_404_when_no_active_workpiece(client, seeded_master, par
     "params",
     [
         {},
-        {"barcode": ""},
-        {"traycode": ""},
-        {"barcode": "", "traycode": ""},
-        {"barcode": "   ", "traycode": "\t"},
+        {"barcode": "/"},
+        {"traycode": "/"},
+        {"barcode": "/", "traycode": "/"},
+        {"barcode": " / ", "traycode": " / "},
     ],
-    ids=["neither", "empty-barcode", "empty-traycode", "both-empty", "both-blank"],
+    ids=[
+        "neither",
+        "barcode-slash",
+        "traycode-slash",
+        "both-slash",
+        "both-padded-slash",
+    ],
 )
-def test_context_requires_at_least_one_identifier(client, seeded_master, params):
+def test_context_requires_at_least_one_effective_identifier(
+    client,
+    seeded_master,
+    params,
+):
     response = client.get("/api/workpiece/context", params=params)
 
     assert response.status_code == 200, response.text
     assert response.json() == {
         "success": False,
         "code": "400",
-        "message": "barcode 与 traycode 至少需要传一个",
+        "message": "barcode 与 traycode 至少需要传一个有效参数",
         "data": None,
     }
 

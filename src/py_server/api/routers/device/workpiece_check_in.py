@@ -23,6 +23,9 @@ def check_in(payload: WorkpieceCheckInIn) -> WorkpieceCheckInOut | JSONResponse:
             fixturecode=payload.fixturecode,
             fixtureunit=payload.fixtureunit,
             traycode=payload.traycode,
+            programcode=payload.programcode,
+            programversion=payload.programversion,
+            programplanname=payload.programplanname,
         ))
     except Exception as exc:
         return JSONResponse(

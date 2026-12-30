@@ -11,7 +11,9 @@ from tests.helpers import SHA_A, make_7z
 
 EXPECTED_KEYS = {
     "test_report", "flow", "program_manage", "program_download",
-    "checkin.flow_route", "checkin.fixture_usage_limit",
+    "checkin.product_route", "checkin.device_station", "checkin.fixture",
+    "checkin.tray", "checkin.interlock", "checkin.fixture_usage_limit",
+    "checkin.program.registered", "checkin.program.enabled", "checkin.program.binding_match",
     "program.report.registered", "program.report.enabled", "program.report.binding_match",
     "fixture_usage.track",
     "program.download.resolve_by_binding", "program.download.enabled_only",
@@ -100,8 +102,24 @@ def test_first_batch_catalog_and_defaults():
     for key in ("test_report", "flow", "program_manage", "program_download"):
         assert definitions[key].supported_scopes == ("global",)
     assert definitions["program_download"].dependencies == ("program_manage",)
-    assert definitions["checkin.flow_route"].dependencies == ("flow",)
+    for key in (
+        "checkin.product_route",
+        "checkin.device_station",
+        "checkin.fixture",
+        "checkin.tray",
+        "checkin.interlock",
+    ):
+        assert definitions[key].dependencies == ("flow",)
+        assert definitions[key].default_enabled is True
+        assert definitions[key].supported_scopes == ("global", "process", "step")
     assert definitions["checkin.fixture_usage_limit"].dependencies == ("fixture_usage.track",)
+    assert definitions["checkin.fixture_usage_limit"].default_enabled is True
+    assert definitions["checkin.program.registered"].default_enabled is True
+    assert definitions["checkin.program.enabled"].default_enabled is False
+    assert definitions["checkin.program.binding_match"].default_enabled is False
+    assert definitions["checkin.program.registered"].dependencies == ("program_manage",)
+    assert definitions["checkin.program.enabled"].dependencies == ("program_manage",)
+    assert definitions["checkin.program.binding_match"].dependencies == ("program_manage", "flow")
     assert definitions["fixture_usage.track"].dependencies == ("test_report",)
     assert definitions["program.report.registered"].default_enabled is True
     assert definitions["program.report.enabled"].default_enabled is False
@@ -115,29 +133,29 @@ def test_first_batch_catalog_and_defaults():
 
 def test_scope_priority_inheritance_and_parent_dependency():
     overrides = {
-        ("checkin.flow_route", "global", ""): False,
-        ("checkin.flow_route", "process", "PROC-001"): True,
-        ("checkin.flow_route", "step", "1"): False,
+        ("checkin.product_route", "global", ""): False,
+        ("checkin.product_route", "process", "PROC-001"): True,
+        ("checkin.product_route", "step", "1"): False,
     }
     resolved = resolve_modules(overrides, process_code="PROC-001", step_no="1")
-    assert resolved["checkin.flow_route"].effective is False
-    assert resolved["checkin.flow_route"].base_source == "step"
+    assert resolved["checkin.product_route"].effective is False
+    assert resolved["checkin.product_route"].base_source == "step"
 
     process_only = resolve_modules(overrides, process_code="PROC-001", step_no="2")
-    assert process_only["checkin.flow_route"].effective is True
-    assert process_only["checkin.flow_route"].base_source == "process"
+    assert process_only["checkin.product_route"].effective is True
+    assert process_only["checkin.product_route"].base_source == "process"
 
     other_process = resolve_modules(overrides, process_code="PROC-002", step_no="2")
-    assert other_process["checkin.flow_route"].effective is False
-    assert other_process["checkin.flow_route"].base_source == "global"
+    assert other_process["checkin.product_route"].effective is False
+    assert other_process["checkin.product_route"].base_source == "global"
 
     defaults = resolve_modules({})
-    assert defaults["checkin.flow_route"].base_source == "default"
-    assert defaults["checkin.flow_route"].effective is True
+    assert defaults["checkin.product_route"].base_source == "default"
+    assert defaults["checkin.product_route"].effective is True
 
     flow_off = resolve_modules({("flow", "global", ""): False})
-    assert flow_off["checkin.flow_route"].effective is False
-    assert "flow" in flow_off["checkin.flow_route"].blocked_by
+    assert flow_off["checkin.product_route"].effective is False
+    assert "flow" in flow_off["checkin.product_route"].blocked_by
     assert flow_off["upload.fail_lock"].effective is False
 
     report_off = resolve_modules({("test_report", "global", ""): False})
@@ -151,6 +169,13 @@ def test_scope_priority_inheritance_and_parent_dependency():
     assert program_off["program.report.registered"].effective is False
     assert program_off["program.report.enabled"].effective is False
     assert program_off["program.report.binding_match"].effective is False
+    assert program_off["checkin.program.registered"].effective is False
+    assert program_off["checkin.program.enabled"].effective is False
+    assert program_off["checkin.program.binding_match"].effective is False
+
+    flow_off_program = resolve_modules({("flow", "global", ""): False})
+    assert flow_off_program["checkin.program.binding_match"].effective is False
+    assert "flow" in flow_off_program["checkin.program.binding_match"].blocked_by
 
 
 def test_feature_config_api_requires_admin_token_and_records_audit(client, seeded_master):
@@ -159,12 +184,12 @@ def test_feature_config_api_requires_admin_token_and_records_audit(client, seede
     assert {item["key"] for item in catalog_response.json()["modules"]} == EXPECTED_KEYS
 
     unauthorized = client.put(
-        "/api/ui/feature-modules/checkin.flow_route",
+        "/api/ui/feature-modules/checkin.product_route",
         json={"scope_type": "global", "scope_id": "", "enabled": False},
     )
     assert unauthorized.status_code == 401
     forged = client.put(
-        "/api/ui/feature-modules/checkin.flow_route",
+        "/api/ui/feature-modules/checkin.product_route",
         json={"scope_type": "global", "scope_id": "", "enabled": False},
         headers={"Authorization": "Bearer forged", "X-User": "admin", "X-Role": "admin"},
     )
@@ -181,7 +206,7 @@ def test_feature_config_api_requires_admin_token_and_records_audit(client, seede
     ).json()
     engineer_headers = {"Authorization": f"Bearer {engineer_login['token']}"}
     forbidden = client.put(
-        "/api/ui/feature-modules/checkin.flow_route",
+        "/api/ui/feature-modules/checkin.product_route",
         json={"scope_type": "global", "scope_id": "", "enabled": False},
         headers=engineer_headers,
     )
@@ -189,40 +214,40 @@ def test_feature_config_api_requires_admin_token_and_records_audit(client, seede
 
     admin_headers = _admin_headers(client)
     global_update = _set_module(
-        client, "checkin.flow_route", False, headers=admin_headers
+        client, "checkin.product_route", False, headers=admin_headers
     )
     assert global_update["changed"] is True
     assert global_update["old_value"] is None
     assert global_update["new_value"] is False
 
-    assert _module(client, "checkin.flow_route")["effective"] is False
-    assert _module(client, "checkin.flow_route")["effective_source"] == "global"
+    assert _module(client, "checkin.product_route")["effective"] is False
+    assert _module(client, "checkin.product_route")["effective_source"] == "global"
 
     _set_module(
-        client, "checkin.flow_route", True, scope_type="process", scope_id="PROC-001", headers=admin_headers
+        client, "checkin.product_route", True, scope_type="process", scope_id="PROC-001", headers=admin_headers
     )
-    process_module = _module(client, "checkin.flow_route", process_code="PROC-001")
+    process_module = _module(client, "checkin.product_route", process_code="PROC-001")
     assert process_module["effective"] is True
     assert process_module["effective_source"] == "process"
 
     _set_module(
-        client, "checkin.flow_route", False, scope_type="step", scope_id="1", headers=admin_headers
+        client, "checkin.product_route", False, scope_type="step", scope_id="1", headers=admin_headers
     )
-    step_module = _module(client, "checkin.flow_route", process_code="PROC-001", step_no="1")
+    step_module = _module(client, "checkin.product_route", process_code="PROC-001", step_no="1")
     assert step_module["effective"] is False
     assert step_module["effective_source"] == "step"
 
     # 清除工序覆盖后回落到工艺覆盖。
     cleared = _set_module(
-        client, "checkin.flow_route", None, scope_type="step", scope_id="1", headers=admin_headers
+        client, "checkin.product_route", None, scope_type="step", scope_id="1", headers=admin_headers
     )
     assert cleared["changed"] is True
     assert cleared["new_value"] is None
-    assert _module(client, "checkin.flow_route", process_code="PROC-001", step_no="1")["effective"] is True
+    assert _module(client, "checkin.product_route", process_code="PROC-001", step_no="1")["effective"] is True
 
     audit = client.get(
         "/api/ui/feature-modules/audit",
-        params={"module_key": "checkin.flow_route"},
+        params={"module_key": "checkin.product_route"},
     )
     assert audit.status_code == 200
     rows = audit.json()
@@ -237,11 +262,11 @@ def test_feature_config_api_requires_admin_token_and_records_audit(client, seede
         stored = conn.execute(
             text(
                 "SELECT scope_type, scope_id, enabled FROM feature_module_settings "
-                "WHERE module_key='checkin.flow_route' ORDER BY id"
+                "WHERE module_key='checkin.product_route' ORDER BY id"
             )
         ).fetchall()
         audit_count = conn.execute(
-            text("SELECT COUNT(*) FROM feature_module_audit_logs WHERE module_key='checkin.flow_route'")
+            text("SELECT COUNT(*) FROM feature_module_audit_logs WHERE module_key='checkin.product_route'")
         ).scalar_one()
     assert [(str(r[0]), str(r[1]), int(r[2])) for r in stored] == [
         ("global", "", 0),
@@ -259,13 +284,13 @@ def test_feature_config_rejects_invalid_scope(client):
     )
     assert unsupported.status_code == 400
     missing_process = client.put(
-        "/api/ui/feature-modules/checkin.flow_route",
+        "/api/ui/feature-modules/checkin.product_route",
         json={"scope_type": "process", "scope_id": "NO-SUCH", "enabled": False},
         headers=headers,
     )
     assert missing_process.status_code == 400
     missing_step = client.put(
-        "/api/ui/feature-modules/checkin.flow_route",
+        "/api/ui/feature-modules/checkin.product_route",
         json={"scope_type": "step", "scope_id": "NO-SUCH", "enabled": False},
         headers=headers,
     )

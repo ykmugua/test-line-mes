@@ -128,3 +128,8 @@
 - `application/station_workbench.manual_inbound` 写流转日志时实际读取 `row["last_report_device"]` 作为设备编号来源，`row["device"]` 不会被使用；设备端入站必须在行字典里填 `last_report_device=devicecode`。
 - `trays.capacity` 有数据库 CHECK 约束 `capacity IS NULL OR capacity > 0`，测试无效载荷数量时应把 capacity 置为 NULL，不能置 0；服务层会把 NULL 归一为 0 并返回 400。
 - 测试使用 `seed.seed(reset=True, with_demo=False)` 时仍会通过 `seed_test_reports()` 写入 10 条演示流转数据；零写入/零新增断言应比较操作前后计数或按目标 barcode/workpiece_id 过滤，不能直接断言 flow 表计数为 0。
+
+## 58. 2026-12-30 进站校验拆分与程序停用顺序
+- 组件可用工艺由有效组件程序绑定反推，且绑定查询要求程序/版本启用；因此停用已绑定程序或版本后，`checkin.product_route` 会先因“工艺不可用或未启用”失败，未必执行到 `checkin.program.enabled`。验证进站程序启用模块时需单独关闭 `checkin.product_route`，不能依赖正常可用工艺上下文。
+- 进站五个基础模块不能把上游缺失一概当作本组失败：`device_station` 只在工序配置存在时检查工位治具分配，否则关闭 `product_route` 后会因无上下文误报设备工位失败；`fixture`/`tray` 同样仅在对应分配或工序配置可取得时执行其局部规则。
+- 旧 `checkin.flow_route` 覆盖行必须保留并按相同作用域复制到五个基础 key；迁移必须逐 key `NOT EXISTS` 判断，目标配置已存在时不得覆盖，重复调用返回新增数 0。

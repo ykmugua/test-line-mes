@@ -363,3 +363,9 @@
 - 新增 `GET /api/workpiece/context`：`barcode` 与 `traycode` 二选一，受 `flow` 门控；成功返回 `traycode/componentcode/processcode/stepon/barcodes`，业务失败 HTTP 200 信封（400/403/404/409），内部异常 HTTP 500 信封。
 - 服务层仅调用 `active_product_repo.list_active` 读取；按载具查询校验多行型号/工艺/当前工序一致，并按 `tray_slot`、条码确定性排序；接口无写入、无 dashboard notify。
 - 新增 `tests/test_workpiece_context_api.py` 覆盖成功、排序、不一致、未找到、参数校验、flow 关闭、只读、无载具与内部异常；同步设备端 API 文档。全量 pytest 342 passed。
+
+## 2026-12-30 进站校验拆分与 check-in 程序字段
+- 删除 `checkin.flow_route` 总开关，新增 `checkin.product_route`、`device_station`、`fixture`、`tray`、`interlock` 与三个 `checkin.program.*`；保留 `checkin.fixture_usage_limit` 的原依赖。应用层按固定顺序执行显式校验单元并 fail-fast，所有路径只读；成功响应始终返回 `_discover_context` 的 `processcode`/`stepon`。
+- `POST /api/workpiece/check-in` 新增可选 `programcode`/`programversion`/`programplanname`，缺省、空串、null 按 `/`；`checkin.program.registered`/`enabled`/`binding_match` 独立于上传侧 `program.report.*`，并分别校验存在/从属、启用/未删除、组件程序绑定。
+- 新增幂等启动迁移 `migrate_checkin_flow_route_settings()`：把旧总开关覆盖复制到五个基础模块同作用域配置，沿用原值/时间/操作人，已有目标配置不覆盖。
+- 文档新增 ADR-0039 并同步索引、设备端 API、CODEBASE_GUIDE、数据库约定及 `.context`；测试更新旧模块断言并新增 `tests/test_checkin_validation_split.py`。验证：`.venv\Scripts\python.exe -m pytest` 默认 6 worker，`375 passed`。

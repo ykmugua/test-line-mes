@@ -946,6 +946,69 @@ FLOW_QUERY_INDEXES = (
 )
 
 
+CHECKIN_FLOW_ROUTE_SOURCE_KEY = "checkin.flow_route"
+CHECKIN_FLOW_ROUTE_TARGET_KEYS = (
+    "checkin.product_route",
+    "checkin.device_station",
+    "checkin.fixture",
+    "checkin.tray",
+    "checkin.interlock",
+)
+
+
+def migrate_checkin_flow_route_settings(*, conn: Conn | None = None) -> int:
+    """把旧进站总开关覆盖复制到 5 个新基础校验模块，幂等且不覆盖已有配置。"""
+    def _run(active: Conn) -> int:
+        if not _table_exists(active, "feature_module_settings"):
+            return 0
+        source_rows = active.execute(
+            text(
+                "SELECT scope_type, scope_id, enabled, updated_at, updated_by "
+                "FROM feature_module_settings WHERE module_key = :module_key"
+            ),
+            {"module_key": CHECKIN_FLOW_ROUTE_SOURCE_KEY},
+        ).fetchall()
+        inserted = 0
+        for row in source_rows:
+            for target_key in CHECKIN_FLOW_ROUTE_TARGET_KEYS:
+                existing = active.execute(
+                    text(
+                        "SELECT 1 FROM feature_module_settings "
+                        "WHERE module_key = :module_key "
+                        "AND scope_type = :scope_type AND scope_id = :scope_id LIMIT 1"
+                    ),
+                    {
+                        "module_key": target_key,
+                        "scope_type": row["scope_type"],
+                        "scope_id": row["scope_id"],
+                    },
+                ).fetchone()
+                if existing is not None:
+                    continue
+                active.execute(
+                    text(
+                        "INSERT INTO feature_module_settings "
+                        "(module_key, scope_type, scope_id, enabled, updated_at, updated_by) "
+                        "VALUES (:module_key, :scope_type, :scope_id, :enabled, :updated_at, :updated_by)"
+                    ),
+                    {
+                        "module_key": target_key,
+                        "scope_type": row["scope_type"],
+                        "scope_id": row["scope_id"],
+                        "enabled": int(row["enabled"]),
+                        "updated_at": str(row["updated_at"] or ""),
+                        "updated_by": str(row["updated_by"] or ""),
+                    },
+                )
+                inserted += 1
+        return inserted
+
+    if conn is not None:
+        return _run(conn)
+    with with_conn() as own:
+        return _run(own)
+
+
 def ensure_flow_query_indexes(*, conn: Conn | None = None) -> int:
     """为 flow 在制查询热点列补建索引；幂等，重复调用返回 0。"""
 

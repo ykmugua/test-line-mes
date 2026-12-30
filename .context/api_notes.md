@@ -28,7 +28,7 @@
 - `test_report` 能力覆盖上传、报告/测试履历查询、看板统计与报告 CSV：关闭时上传返回 HTTP 200 + `code="403"`；`/api/ui/product/report-index`、`report-csv/templates`、`report-csv`、`report-details`、`report-traycodes`、`report-filter-options`、`report-query` 以及 `/api/ui/dashboard/statistics`、`/statistics/options` 返回 HTTP 403，前端报告页签、统计页签和流程详情测试履历页签置灰/不可用且不发起对应请求。
 - `flow` 能力关闭时，`/api/ui/product/workpieces`、`workpiece/{workpiece}/detail`、`workpiece/{workpiece}/history`、`route/{component_code}`、`flow-overview`、`flow-details`、`active-products`、`flow-filter-options`、工作台入站/释放/下线/解绑及解锁均返回明确 403；报告查询与统计仍可在 `test_report` 开启时使用。
 - 报告、明细、治具计量与已启用流程动作在同一事务提交，任一动作失败整单回滚；`fixture_usage.track` 只依赖 `test_report`，与 flow 无关，成功新报告计 1 次，重复幂等不计。
-- `POST /api/workpiece/check-in` 始终存在、只读。首批 `checkin.flow_route` 包含产品/工艺/工序/路线/工序配置/设备工位/治具/载具/联锁等流程相关判定，`checkin.fixture_usage_limit` 只判定使用上限；flow 关闭时 flow_route 自动关闭，fixture_usage.track 关闭时使用上限自动关闭。两项业务校验都关闭时，格式/必填校验后直接放行。
+- `POST /api/workpiece/check-in` 始终存在、只读且不设总开关；按 `product_route → device_station → fixture → tray → interlock → fixture_usage_limit → program.registered → program.enabled → program.binding_match` 固定顺序 fail-fast。前五项依赖 `flow`，使用上限依赖 `fixture_usage.track`，程序注册/启用依赖 `program_manage`、绑定匹配还依赖 `flow`。请求新增可选 `programcode`/`programversion`/`programplanname`，缺省、空串、null 均按 `/`；程序校验独立于上传侧 `program.report.*`。全部业务模块关闭时格式校验后放行，成功 `data` 始终返回发现到的 `processcode`/`stepon`，不可得为空串。
 - 当前上传/联锁的程序可信兼容判定恒通过；工件仍因 FAIL 被锁定，失败离线保留在制位置和载具，物理释放/下线仍由工位操作台人工执行。
 
 ## 4. 工位、治具、看板与工艺资源

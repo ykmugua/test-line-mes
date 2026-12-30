@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tests.helpers import push_result
-from tests.test_workpiece_check_in import _check, _inbound, _seed_resources, _snapshot
+from tests.test_workpiece_check_in import _check, _inbound, _snapshot
 
 _CHECKIN_MODULES = (
     "checkin.product_route",
@@ -66,8 +66,7 @@ def _reach_fixture_usage_limit(client) -> None:
     )
 
 
-def test_flow_off_keeps_fixture_usage_limit_active(client, isolated):
-    _seed_resources(client)
+def test_flow_off_keeps_fixture_usage_limit_active(client, checkin_seeded):
     _inbound(client)
     _reach_fixture_usage_limit(client)
     _set_module(client, "flow", False)
@@ -85,8 +84,7 @@ def test_flow_off_keeps_fixture_usage_limit_active(client, isolated):
     assert passed.json()["data"] == {"processcode": "PROC-001", "stepon": "1"}
 
 
-def test_fixture_limit_off_keeps_flow_checks_active(client, isolated):
-    _seed_resources(client)
+def test_fixture_limit_off_keeps_flow_checks_active(client, checkin_seeded):
     _inbound(client)
     _reach_fixture_usage_limit(client)
     _set_module(client, "checkin.fixture_usage_limit", False)
@@ -99,8 +97,7 @@ def test_fixture_limit_off_keeps_flow_checks_active(client, isolated):
     assert "设备 NO-SUCH-DEVICE 未注册" in bad_device.json()["message"]
 
 
-def test_flow_and_test_report_dependencies_force_checkin_modules_off(client, isolated):
-    _seed_resources(client)
+def test_flow_and_test_report_dependencies_force_checkin_modules_off(client, checkin_seeded):
     _inbound(client)
     _reach_fixture_usage_limit(client)
 
@@ -140,8 +137,7 @@ def test_flow_and_test_report_dependencies_force_checkin_modules_off(client, iso
     assert before == after
 
 
-def test_all_checkin_business_rules_off_still_rejects_format_errors(client, isolated):
-    _seed_resources(client)
+def test_all_checkin_business_rules_off_still_rejects_format_errors(client, checkin_seeded):
     _inbound(client)
     for key in _CHECKIN_MODULES:
         _set_module(client, key, False)
@@ -166,8 +162,7 @@ def test_all_checkin_business_rules_off_still_rejects_format_errors(client, isol
     assert _snapshot() == before
 
 
-def test_fixture_usage_track_off_forces_checkin_limit_off(client, isolated):
-    _seed_resources(client)
+def test_fixture_usage_track_off_forces_checkin_limit_off(client, checkin_seeded):
     _inbound(client)
     _reach_fixture_usage_limit(client)
     _set_module(client, "fixture_usage.track", False)

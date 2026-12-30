@@ -4,70 +4,9 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from py_server import db, engine as eg, seed
 from py_server.repositories import active_product_repo, product_flow_store
-from py_server.repositories.base import with_conn, with_conn
+from py_server.repositories.base import with_conn
 from tests.helpers import push_result
-
-
-def _seed_resources(client):
-    """写入进站校验所需主数据。"""
-    seed.seed(reset=True, with_demo=False)
-    with with_conn() as conn:
-        from py_server.repositories import master_data_repo, process_resource_repo
-
-        devices = master_data_repo.list_devices(conn)
-        for device in devices:
-            if device["device_id"] == "TEST-01":
-                device["device_model"] = "DM-T01"
-        master_data_repo.replace_devices(conn, devices)
-        fixtures = [
-            {
-                "fixture_code": "F1002",
-                "fixture_name": "治具 F1002",
-                "fixture_number": "N1002",
-                "fixture_model": "NB-T01",
-                "unit_count": 2,
-                "enabled": 1,
-                "remark": "",
-            },
-            {
-                "fixture_code": "F9999",
-                "fixture_name": "治具 F9999",
-                "fixture_number": "N9999",
-                "fixture_model": "NB-OTHER",
-                "unit_count": 1,
-                "enabled": 1,
-                "remark": "",
-            },
-        ]
-        master_data_repo.replace_fixtures(conn, fixtures)
-        fixtures_rows = process_resource_repo.list_process_step_station_fixtures(conn)
-        kept = [
-            row for row in fixtures_rows
-            if not (
-                row["process_code"] == "PROC-001"
-                and str(row["step_no"]) == "1"
-                and row["device_model"] == "DM-T01"
-            )
-        ]
-        kept.extend([
-            {
-                "process_code": "PROC-001",
-                "step_no": "1",
-                "device_model": "DM-T01",
-                "station_no": 0,
-                "fixture_model": "NB-T01",
-            },
-            {
-                "process_code": "PROC-001",
-                "step_no": "1",
-                "device_model": "DM-T01",
-                "station_no": 1,
-                "fixture_model": "NB-OTHER",
-            },
-        ])
-        process_resource_repo.replace_process_step_station_fixtures(conn, kept)
 
 
 def _inbound(client, barcode="CHECK-001", traycode="T02001"):
@@ -108,8 +47,7 @@ def _snapshot():
     return active, flow
 
 
-def test_check_in_success_and_readonly(client, isolated):
-    _seed_resources(client)
+def test_check_in_success_and_readonly(client, checkin_seeded):
     _inbound(client)
     before = _snapshot()
     response = _check(client)
@@ -124,16 +62,14 @@ def test_check_in_success_and_readonly(client, isolated):
     assert before == after
 
 
-def test_check_in_rejects_missing_product(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_missing_product(client, checkin_seeded):
     response = _check(client, barcode="NO-SUCH-WP")
     assert response.status_code == 200
     assert response.json()["success"] is False
     assert "产品不存在" in response.json()["message"]
 
 
-def test_check_in_rejects_locked_product(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_locked_product(client, checkin_seeded):
     _inbound(client)
     with with_conn() as conn:
         conn.execute(
@@ -145,8 +81,7 @@ def test_check_in_rejects_locked_product(client, isolated):
     assert "锁定状态" in response.json()["message"]
 
 
-def test_check_in_rejects_failed_result(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_failed_result(client, checkin_seeded):
     _inbound(client)
     with with_conn() as conn:
         conn.execute(text("UPDATE flow_workpieces SET workpiece_status='FAIL' WHERE barcode='CHECK-001'"))
@@ -156,8 +91,7 @@ def test_check_in_rejects_failed_result(client, isolated):
     assert "FAIL" in response.json()["message"]
 
 
-def test_check_in_rejects_wrong_step(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_wrong_step(client, checkin_seeded):
     _inbound(client)
     response = _check(client, devicecode="NO-SUCH-STATION")
     assert response.status_code == 200
@@ -165,8 +99,7 @@ def test_check_in_rejects_wrong_step(client, isolated):
     assert "未注册" in response.json()["message"]
 
 
-def test_check_in_rejects_wrong_fixture_model(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_wrong_fixture_model(client, checkin_seeded):
     _inbound(client)
     response = _check(client, fixturecode="F9999")
     assert response.status_code == 200
@@ -174,8 +107,7 @@ def test_check_in_rejects_wrong_fixture_model(client, isolated):
     assert "治具" in response.json()["message"]
 
 
-def test_check_in_validates_station_unit_and_fixture_assignment(client, isolated):
-    _seed_resources(client)
+def test_check_in_validates_station_unit_and_fixture_assignment(client, checkin_seeded):
     _inbound(client)
     second_ok = _check(client, stationunit="1", fixturecode="F9999")
     assert second_ok.status_code == 200
@@ -190,8 +122,7 @@ def test_check_in_validates_station_unit_and_fixture_assignment(client, isolated
     assert "工位数" in out_of_range.json()["message"]
 
 
-def test_check_in_rejects_wrong_tray_model(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_wrong_tray_model(client, checkin_seeded):
     _inbound(client)
     response = _check(client, traycode="T02003")
     assert response.status_code == 200
@@ -199,8 +130,7 @@ def test_check_in_rejects_wrong_tray_model(client, isolated):
     assert "载具" in response.json()["message"]
 
 
-def test_check_in_rejects_tray_not_bound_to_barcode(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_tray_not_bound_to_barcode(client, checkin_seeded):
     _inbound(client, barcode="CHECK-BOUND", traycode="T02001")
     response = _check(client, barcode="CHECK-BOUND", traycode="T02002")
     assert response.status_code == 200
@@ -208,8 +138,7 @@ def test_check_in_rejects_tray_not_bound_to_barcode(client, isolated):
     assert "当前绑定载具" in response.json()["message"]
 
 
-def test_check_in_rejects_missing_resource(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_missing_resource(client, checkin_seeded):
     _inbound(client)
     with with_conn() as conn:
         conn.execute(text("DELETE FROM process_step_program_bindings"))
@@ -219,8 +148,7 @@ def test_check_in_rejects_missing_resource(client, isolated):
     assert "工序配置不存在" in response.json()["message"] or "不可用" in response.json()["message"]
 
 
-def test_check_in_rejects_missing_required_field(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_missing_required_field(client, checkin_seeded):
     response = client.post(
         "/api/workpiece/check-in",
         json={
@@ -233,8 +161,7 @@ def test_check_in_rejects_missing_required_field(client, isolated):
         },
     )
     assert response.status_code == 422
-def test_check_in_requires_valid_fixtureunit(client, isolated):
-    _seed_resources(client)
+def test_check_in_requires_valid_fixtureunit(client, checkin_seeded):
     _inbound(client)
 
     missing_unit = client.post(
@@ -265,8 +192,7 @@ def test_check_in_requires_valid_fixtureunit(client, isolated):
     assert "超出当前治具 F1002 的单元数 2" in out_of_range.json()["message"]
 
 
-def test_check_in_rejects_disabled_device_and_station(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_disabled_device_and_station(client, checkin_seeded):
     _inbound(client)
 
     disabled_device = client.patch(
@@ -303,8 +229,7 @@ def test_check_in_rejects_disabled_device_and_station(client, isolated):
     assert _check(client).json()["success"] is True
 
 
-def test_check_in_rejects_disabled_fixture_and_testunit(client, isolated):
-    _seed_resources(client)
+def test_check_in_rejects_disabled_fixture_and_testunit(client, checkin_seeded):
     _inbound(client)
 
     disabled_fixture = client.patch(
@@ -341,8 +266,7 @@ def test_check_in_rejects_disabled_fixture_and_testunit(client, isolated):
     assert enabled_unit.status_code == 200, enabled_unit.text
     assert _check(client, fixtureunit="1").json()["success"] is True
 
-def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, isolated):
-    _seed_resources(client)
+def test_check_in_blocks_over_usage_limit_and_reset_unblocks(client, checkin_seeded):
     _inbound(client)
     limited = client.patch(
         "/api/ui/fixtures/F1002/testunits/0/usage-limit",

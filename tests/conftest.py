@@ -81,6 +81,69 @@ def _populate_master() -> None:
     seed.seed(reset=True, with_demo=False)
 
 
+def _populate_checkin() -> None:
+    """主数据 + 进站校验使用的设备型号、治具和工位治具关系。"""
+    from py_server.repositories import master_data_repo, process_resource_repo
+    from py_server.repositories.base import with_conn
+
+    _populate_master()
+    with with_conn() as conn:
+        devices = master_data_repo.list_devices(conn)
+        for device in devices:
+            if device["device_id"] == "TEST-01":
+                device["device_model"] = "DM-T01"
+        master_data_repo.replace_devices(conn, devices)
+
+        fixtures = [
+            {
+                "fixture_code": "F1002",
+                "fixture_name": "治具 F1002",
+                "fixture_number": "N1002",
+                "fixture_model": "NB-T01",
+                "unit_count": 2,
+                "enabled": 1,
+                "remark": "",
+            },
+            {
+                "fixture_code": "F9999",
+                "fixture_name": "治具 F9999",
+                "fixture_number": "N9999",
+                "fixture_model": "NB-OTHER",
+                "unit_count": 1,
+                "enabled": 1,
+                "remark": "",
+            },
+        ]
+        master_data_repo.replace_fixtures(conn, fixtures)
+
+        fixtures_rows = process_resource_repo.list_process_step_station_fixtures(conn)
+        kept = [
+            row for row in fixtures_rows
+            if not (
+                row["process_code"] == "PROC-001"
+                and str(row["step_no"]) == "1"
+                and row["device_model"] == "DM-T01"
+            )
+        ]
+        kept.extend([
+            {
+                "process_code": "PROC-001",
+                "step_no": "1",
+                "device_model": "DM-T01",
+                "station_no": 0,
+                "fixture_model": "NB-T01",
+            },
+            {
+                "process_code": "PROC-001",
+                "step_no": "1",
+                "device_model": "DM-T01",
+                "station_no": 1,
+                "fixture_model": "NB-OTHER",
+            },
+        ])
+        process_resource_repo.replace_process_step_station_fixtures(conn, kept)
+
+
 def _populate_demo() -> None:
     from py_server import db, seed
 
@@ -134,6 +197,7 @@ def _db_templates(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         "master": _build_template(templates_root, "master", _populate_master),
         "demo": _build_template(templates_root, "demo", _populate_demo),
         "bench": _build_template(templates_root, "bench", _populate_bench),
+        "checkin": _build_template(templates_root, "checkin", _populate_checkin),
     }
 
 
@@ -207,6 +271,13 @@ def bench(_test_db, _db_templates):
 def seeded_master(_test_db, _db_templates):
     """只写入主数据，不写入演示业务数据。"""
     _load_template(_test_db, _db_templates, "master")
+    return _test_db.data_dir
+
+
+@pytest.fixture()
+def checkin_seeded(_test_db, _db_templates):
+    """加载进站校验所需的独立模板库。"""
+    _load_template(_test_db, _db_templates, "checkin")
     return _test_db.data_dir
 
 

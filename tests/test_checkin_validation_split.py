@@ -8,7 +8,7 @@ from py_server.domain.feature_modules import resolve_modules
 from py_server.repositories.base import with_conn
 from py_server.repositories.schema_migration_repo import migrate_checkin_flow_route_settings
 from tests.helpers import push_result
-from tests.test_workpiece_check_in import _check, _inbound, _seed_resources, _snapshot
+from tests.test_workpiece_check_in import _check, _inbound, _snapshot
 
 
 def _admin_headers(client) -> dict[str, str]:
@@ -37,11 +37,10 @@ def _set_module(
 
 
 def _prepare(client) -> None:
-    _seed_resources(client)
     _inbound(client)
 
 
-def test_normal_check_in_returns_discovered_context(client, isolated):
+def test_normal_check_in_returns_discovered_context(client, checkin_seeded):
     _prepare(client)
 
     response = _check(client)
@@ -51,7 +50,7 @@ def test_normal_check_in_returns_discovered_context(client, isolated):
     assert response.json()["data"] == {"processcode": "PROC-001", "stepon": "1"}
 
 
-def test_product_route_off_skips_only_product_and_route_checks(client, isolated):
+def test_product_route_off_skips_only_product_and_route_checks(client, checkin_seeded):
     _prepare(client)
     _set_module(client, "checkin.product_route", False)
 
@@ -64,7 +63,7 @@ def test_product_route_off_skips_only_product_and_route_checks(client, isolated)
     assert "设备 NO-SUCH-DEVICE 未注册" in blocked.json()["message"]
 
 
-def test_device_station_off_skips_only_device_and_station_checks(client, isolated):
+def test_device_station_off_skips_only_device_and_station_checks(client, checkin_seeded):
     _prepare(client)
     _set_module(client, "checkin.device_station", False)
 
@@ -76,7 +75,7 @@ def test_device_station_off_skips_only_device_and_station_checks(client, isolate
     assert "产品不存在" in blocked.json()["message"]
 
 
-def test_fixture_off_skips_only_fixture_checks(client, isolated):
+def test_fixture_off_skips_only_fixture_checks(client, checkin_seeded):
     _prepare(client)
     disabled = client.patch(
         "/api/ui/master/fixtures/enabled",
@@ -93,7 +92,7 @@ def test_fixture_off_skips_only_fixture_checks(client, isolated):
     assert "设备 NO-SUCH-DEVICE 未注册" in blocked.json()["message"]
 
 
-def test_tray_off_skips_only_tray_checks(client, isolated):
+def test_tray_off_skips_only_tray_checks(client, checkin_seeded):
     _prepare(client)
     _set_module(client, "checkin.tray", False)
 
@@ -105,7 +104,7 @@ def test_tray_off_skips_only_tray_checks(client, isolated):
     assert "设备 NO-SUCH-DEVICE 未注册" in blocked.json()["message"]
 
 
-def test_interlock_off_skips_only_interlock_checks(client, isolated):
+def test_interlock_off_skips_only_interlock_checks(client, checkin_seeded):
     _prepare(client)
     with with_conn() as conn:
         conn.execute(
@@ -124,7 +123,7 @@ def test_interlock_off_skips_only_interlock_checks(client, isolated):
     assert "设备 NO-SUCH-DEVICE 未注册" in blocked.json()["message"]
 
 
-def test_product_route_precedes_interlock_fail_fast(client, isolated):
+def test_product_route_precedes_interlock_fail_fast(client, checkin_seeded):
     _prepare(client)
     with with_conn() as conn:
         conn.execute(
@@ -150,7 +149,7 @@ def test_product_route_precedes_interlock_fail_fast(client, isolated):
     assert "锁定状态" in interlock_error.json()["message"]
 
 
-def test_fixture_usage_limit_does_not_depend_on_flow(client, isolated):
+def test_fixture_usage_limit_does_not_depend_on_flow(client, checkin_seeded):
     _prepare(client)
     limited = client.patch(
         "/api/ui/fixtures/F1002/testunits/0/usage-limit",
@@ -186,7 +185,7 @@ def test_fixture_usage_limit_does_not_depend_on_flow(client, isolated):
     assert "已达到使用次数上限" in response.json()["message"]
 
 
-def test_checkin_program_module_defaults_and_unregistered_failure(client, isolated):
+def test_checkin_program_module_defaults_and_unregistered_failure(client, checkin_seeded):
     _prepare(client)
     defaults = resolve_modules({})
     assert defaults["checkin.program.registered"].effective is True
@@ -212,7 +211,7 @@ def test_checkin_program_module_defaults_and_unregistered_failure(client, isolat
     assert bypassed.json()["success"] is True
 
 
-def test_checkin_program_enabled_rejects_disabled_program_and_version(client, isolated):
+def test_checkin_program_enabled_rejects_disabled_program_and_version(client, checkin_seeded):
     _prepare(client)
     # 程序停用会使绑定不再构成“可用工艺”，因此关闭产品路线校验以隔离本模块。
     _set_module(client, "checkin.product_route", False)
@@ -262,7 +261,7 @@ def test_checkin_program_enabled_rejects_disabled_program_and_version(client, is
     assert "programplanname 已删除" in deleted_plan.json()["message"]
 
 
-def test_checkin_program_binding_match_mismatch_missing_and_success(client, isolated):
+def test_checkin_program_binding_match_mismatch_missing_and_success(client, checkin_seeded):
     _prepare(client)
     _set_module(client, "checkin.program.binding_match", True)
 
@@ -301,7 +300,7 @@ def test_checkin_program_binding_match_mismatch_missing_and_success(client, isol
     assert "未找到组件" in missing_binding.json()["message"]
 
 
-def test_checkin_program_slash_skips_registered_enabled_but_not_binding_match(client, isolated):
+def test_checkin_program_slash_skips_registered_enabled_but_not_binding_match(client, checkin_seeded):
     _prepare(client)
     _set_module(client, "checkin.program.registered", False)
     _set_module(client, "checkin.program.enabled", True)

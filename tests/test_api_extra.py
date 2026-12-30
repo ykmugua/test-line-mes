@@ -154,6 +154,241 @@ def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_maste
     assert option_steps.isdisjoint({"START", "LOCK", "END"})
 
 
+def _set_statistics_create_time(barcode: str, create_time: str) -> None:
+    from sqlalchemy import text
+
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        conn.execute(
+            text("UPDATE test_records SET create_time = :create_time WHERE barcode = :barcode"),
+            {"create_time": create_time, "barcode": barcode},
+        )
+
+
+def _seed_statistics_record(
+    client,
+    barcode: str,
+    create_time: str,
+    *,
+    result: str = "PASS",
+) -> None:
+    push_result(
+        client,
+        barcode,
+        "TEST-01",
+        result=result,
+        is_final_report=True,
+        product="P-1001",
+    )
+    _set_statistics_create_time(barcode, create_time)
+
+
+def test_dashboard_statistics_minute_range_is_closed_and_validates(client, seeded_master):
+    """统计区间按分钟左闭右闭，开始等于结束合法，倒置和非法格式返回 400。"""
+    _seed_statistics_record(client, "STAT-MIN-BEFORE", "2026/12/29 09:59:59.999")
+    _seed_statistics_record(client, "STAT-MIN-START", "2026/12/29 10:00:00.000")
+    _seed_statistics_record(client, "STAT-MIN-END", "2026/12/29 10:30:59.999", result="FAIL")
+    _seed_statistics_record(client, "STAT-MIN-AFTER", "2026/12/29 10:31:00.000")
+
+    response = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-29T10:00", "end": "2026-12-29T10:30"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["trend_granularity"] == "hour"
+    assert body["range_metrics"]["production"] == 2
+    assert body["range_metrics"]["pass_count"] == 1
+    assert body["range_metrics"]["fail_count"] == 1
+    assert body["daily"] == [{
+        "label": "12-29",
+        "production": 2,
+        "pass_count": 1,
+        "fail_count": 1,
+        "yield_rate": 50.0,
+    }]
+    assert body["hourly"] == [{
+        "label": "10:00",
+        "production": 2,
+        "pass_count": 1,
+        "fail_count": 1,
+        "yield_rate": 50.0,
+    }]
+    assert body["windows"]["range"] == {
+        "start": "2026-12-29T10:00",
+        "end": "2026-12-29T10:30",
+    }
+
+    same_minute = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-29T10:30", "end": "2026-12-29T10:30"},
+    )
+    assert same_minute.status_code == 200, same_minute.text
+    same_body = same_minute.json()
+    assert same_body["range_metrics"]["production"] == 1
+    assert same_body["hourly"] == [{
+        "label": "10:00",
+        "production": 1,
+        "pass_count": 0,
+        "fail_count": 1,
+        "yield_rate": 0.0,
+    }]
+
+    reversed_range = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-29T10:31", "end": "2026-12-29T10:30"},
+    )
+    assert reversed_range.status_code == 400
+    assert "结束时间不能早于开始时间" in reversed_range.json()["detail"]
+
+    invalid_format = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026/12/29 10:00", "end": "2026-12-29T10:30"},
+    )
+    assert invalid_format.status_code == 400
+    assert "时间格式" in invalid_format.json()["detail"]
+
+    missing_range = client.get("/api/ui/dashboard/statistics")
+    assert missing_range.status_code == 400
+    assert "请提供统计开始和结束时间" in missing_range.json()["detail"]
+
+
+def test_dashboard_statistics_legacy_dates_full_day_hourly_zero_fill(client, seeded_master):
+    """旧 date 参数仍按整天统计，24 个小时桶补零，hourly_date 不再决定序列。"""
+    _seed_statistics_record(client, "STAT-DAY-09", "2026/12/29 09:15:00.000")
+    _seed_statistics_record(client, "STAT-DAY-2359", "2026/12/29 23:59:59.999", result="FAIL")
+    _seed_statistics_record(client, "STAT-DAY-OTHER", "2026/12/28 12:00:00.000")
+
+    response = client.get(
+        "/api/ui/dashboard/statistics",
+        params={
+            "monthly_start_year": 2026,
+            "monthly_end_year": 2026,
+            "daily_start_date": "2026-12-29",
+            "daily_end_date": "2026-12-29",
+            "hourly_date": "2026-12-28",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["trend_granularity"] == "hour"
+    assert [row["label"] for row in body["hourly"]] == [f"{hour:02d}:00" for hour in range(24)]
+    by_label = {row["label"]: row for row in body["hourly"]}
+    assert by_label["09:00"]["production"] == 1
+    assert by_label["09:00"]["yield_rate"] == 100.0
+    assert by_label["23:00"]["production"] == 1
+    assert by_label["23:00"]["fail_count"] == 1
+    assert by_label["00:00"] == {
+        "label": "00:00",
+        "production": 0,
+        "pass_count": 0,
+        "fail_count": 0,
+        "yield_rate": 0.0,
+    }
+    assert body["range_metrics"]["production"] == 2
+    assert body["windows"]["hourly"]["date"] == "2026-12-28"
+    device = next(row for row in body["devices"] if row["device_code"] == "TEST-01")
+    assert [row["label"] for row in device["hourly"]] == [f"{hour:02d}:00" for hour in range(24)]
+    device_by_label = {row["label"]: row for row in device["hourly"]}
+    assert device_by_label["09:00"]["production"] == 1
+    assert device_by_label["00:00"]["production"] == 0
+
+    date_only = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-29", "end": "2026-12-29"},
+    )
+    assert date_only.status_code == 200, date_only.text
+    date_body = date_only.json()
+    assert date_body["trend_granularity"] == "hour"
+    assert len(date_body["hourly"]) == 24
+    assert date_body["windows"]["monthly"] == {"start_year": 2026, "end_year": 2026}
+
+
+def test_dashboard_statistics_partial_and_cross_day_hour_buckets(client, seeded_master):
+    """部分首尾小时只统计区间内记录；跨自然日小时标签带日期。"""
+    _seed_statistics_record(client, "STAT-PART-0915", "2026/12/29 09:15:00.000")
+    _seed_statistics_record(client, "STAT-PART-0930", "2026/12/29 09:30:00.000")
+    _seed_statistics_record(client, "STAT-PART-0959", "2026/12/29 09:59:59.999", result="FAIL")
+    _seed_statistics_record(client, "STAT-PART-1030", "2026/12/29 10:30:00.000")
+    _seed_statistics_record(client, "STAT-PART-1520", "2026/12/29 15:20:00.000")
+    _seed_statistics_record(client, "STAT-PART-1521", "2026/12/29 15:21:00.000", result="FAIL")
+
+    response = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-29T09:30", "end": "2026-12-29T15:20"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["trend_granularity"] == "hour"
+    assert [row["label"] for row in body["hourly"]] == [
+        "09:00",
+        "10:00",
+        "11:00",
+        "12:00",
+        "13:00",
+        "14:00",
+        "15:00",
+    ]
+    by_label = {row["label"]: row for row in body["hourly"]}
+    assert by_label["09:00"]["production"] == 2
+    assert by_label["09:00"]["pass_count"] == 1
+    assert by_label["09:00"]["fail_count"] == 1
+    assert by_label["10:00"]["production"] == 1
+    assert by_label["11:00"]["production"] == 0
+    assert by_label["15:00"]["production"] == 1
+    assert body["range_metrics"]["production"] == 4
+
+    _seed_statistics_record(client, "STAT-CROSS-1", "2026/12/29 20:15:00.000")
+    _seed_statistics_record(client, "STAT-CROSS-2", "2026/12/30 08:00:30.000", result="FAIL")
+    cross = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-29T20:00", "end": "2026-12-30T08:00"},
+    )
+    assert cross.status_code == 200, cross.text
+    cross_body = cross.json()
+    assert cross_body["trend_granularity"] == "hour"
+    assert len(cross_body["hourly"]) == 13
+    assert cross_body["hourly"][0]["label"] == "12-29 20:00"
+    assert cross_body["hourly"][-1]["label"] == "12-30 08:00"
+    assert cross_body["hourly"][0]["production"] == 1
+    assert cross_body["hourly"][-1]["production"] == 1
+    cross_device = next(row for row in cross_body["devices"] if row["device_code"] == "TEST-01")
+    assert [row["label"] for row in cross_device["hourly"]] == [row["label"] for row in cross_body["hourly"]]
+    assert cross_device["hourly"][0]["production"] == 1
+    assert cross_device["hourly"][-1]["production"] == 1
+
+
+def test_dashboard_statistics_day_granularity_and_no_data_empty_hourly(client, seeded_master):
+    """超过 24 个自然小时桶切换天轴；区间无报告时 hourly 返回空数组。"""
+    _seed_statistics_record(client, "STAT-LONG-1", "2026/12/29 10:00:00.000")
+    _seed_statistics_record(client, "STAT-LONG-2", "2026/12/30 00:00:30.000", result="FAIL")
+
+    response = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-29T00:00", "end": "2026-12-30T00:00"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["trend_granularity"] == "day"
+    assert body["hourly"] == []
+    assert [row["label"] for row in body["daily"]] == ["12-29", "12-30"]
+    assert body["range_metrics"]["production"] == 2
+    assert all(row["hourly"] == [] for row in body["devices"])
+
+    empty = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-31T10:00", "end": "2026-12-31T11:00"},
+    )
+    assert empty.status_code == 200, empty.text
+    empty_body = empty.json()
+    assert empty_body["trend_granularity"] == "hour"
+    assert empty_body["hourly"] == []
+    assert empty_body["daily"] == []
+    assert empty_body["range_metrics"]["production"] == 0
+    assert all(row["hourly"] == [] for row in empty_body["devices"])
+
+
 def test_test_detail_measure_unit_roundtrip(client, seeded_master):
     """测试明细 MeasureUnit 原样入库并可在明细接口读取。"""
     push_result(

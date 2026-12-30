@@ -117,7 +117,7 @@
             <div class="statistics-head">
               <div>
                 <h2>生产总览</h2>
-                <p id="stats-meta">选择日期与筛选条件后查询</p>
+                <p id="stats-meta">选择时间范围与筛选条件后查询</p>
               </div>
               <button id="stats-refresh" class="btn" type="button">刷新数据</button>
             </div>
@@ -130,11 +130,11 @@
                 <button class="preset-btn" type="button" data-preset="近30天">近30天</button>
                 <button class="preset-btn" type="button" data-preset="自定义">自定义</button>
               </div>
-              <label class="field-label">开始日期
-                <input id="stats-start-date" type="date">
+              <label class="field-label">开始时间
+                <input id="stats-start-date" type="datetime-local" step="60">
               </label>
-              <label class="field-label">结束日期
-                <input id="stats-end-date" type="date">
+              <label class="field-label">结束时间
+                <input id="stats-end-date" type="datetime-local" step="60">
               </label>
               <label class="field-label">工艺
                 <select id="stats-process"></select>

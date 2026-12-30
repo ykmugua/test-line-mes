@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta
 from typing import Iterable
 
@@ -108,6 +109,106 @@ def _day_start(day: date) -> datetime:
 
 def _month_start(day: date) -> datetime:
     return _day_start(day.replace(day=1))
+
+
+_MINUTE_INPUT_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$")
+_DATE_INPUT_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def _parse_range_boundary(value: str | date | datetime, *, end_of_range: bool) -> datetime:
+    """把统计区间端点解析为业务时区的分钟精度时间。"""
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, date):
+        parsed = datetime.combine(value, datetime.min.time())
+        if end_of_range:
+            parsed = parsed.replace(hour=23, minute=59)
+    else:
+        text = str(value or "").strip()
+        if _DATE_INPUT_RE.fullmatch(text):
+            parsed = datetime.strptime(text, "%Y-%m-%d")
+            if end_of_range:
+                parsed = parsed.replace(hour=23, minute=59)
+        elif _MINUTE_INPUT_RE.fullmatch(text):
+            parsed = datetime.strptime(text, "%Y-%m-%dT%H:%M")
+        else:
+            raise ValueError("时间格式应为 YYYY-MM-DDTHH:mm 或 YYYY-MM-DD")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=config.timezone())
+    else:
+        parsed = parsed.astimezone(config.timezone())
+    return parsed.replace(second=0, microsecond=0)
+
+
+def _coerce_date(value: str | date | datetime) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value or "").strip()
+    if not _DATE_INPUT_RE.fullmatch(text):
+        raise ValueError("日期格式应为 YYYY-MM-DD")
+    return datetime.strptime(text, "%Y-%m-%d").date()
+
+
+def _resolve_time_range(
+    *,
+    start: str | date | datetime | None,
+    end: str | date | datetime | None,
+    daily_start_date: date | None,
+    daily_end_date: date | None,
+) -> tuple[datetime, datetime]:
+    """解析新区间参数或旧日期参数，返回闭区间分钟端点。"""
+    if start is not None or end is not None:
+        if start is None or end is None:
+            raise ValueError("开始时间和结束时间必须同时提供")
+        range_start = _parse_range_boundary(start, end_of_range=False)
+        range_end = _parse_range_boundary(end, end_of_range=True)
+    elif daily_start_date is not None or daily_end_date is not None:
+        if daily_start_date is None or daily_end_date is None:
+            raise ValueError("开始日期和结束日期必须同时提供")
+        start_day = _coerce_date(daily_start_date)
+        end_day = _coerce_date(daily_end_date)
+        if end_day < start_day:
+            raise ValueError("结束日期不能早于开始日期")
+        range_start = _day_start(start_day)
+        range_end = _day_start(end_day).replace(hour=23, minute=59)
+    else:
+        raise ValueError("请提供统计开始和结束时间")
+    if range_end < range_start:
+        raise ValueError("结束时间不能早于开始时间")
+    return range_start, range_end
+
+
+def _hour_buckets(start: datetime, end: datetime) -> tuple[str, list[datetime]]:
+    """按自然整点小时桶数量决定趋势粒度；超过 24 桶时不生成小时桶。"""
+    first_hour = start.replace(minute=0, second=0, microsecond=0)
+    last_hour = end.replace(minute=0, second=0, microsecond=0)
+    wall_clock_hours = int(
+        (last_hour.replace(tzinfo=None) - first_hour.replace(tzinfo=None)).total_seconds()
+        // 3600
+    ) + 1
+    if wall_clock_hours > 24:
+        return "day", []
+    return "hour", [first_hour + timedelta(hours=index) for index in range(wall_clock_hours)]
+
+
+def _hourly_series(records: Iterable[dict], hours: list[datetime]) -> list[dict]:
+    """按覆盖的自然整点小时聚合，空小时补零；区间无数据时返回空数组。"""
+    rows = list(records)
+    if not rows or not hours:
+        return []
+    buckets: dict[datetime, list[dict]] = {hour: [] for hour in hours}
+    for row in rows:
+        hour = row["ts"].replace(minute=0, second=0, microsecond=0)
+        if hour in buckets:
+            buckets[hour].append(row)
+    cross_day = hours[0].date() != hours[-1].date()
+    label_format = "%m-%d %H:00" if cross_day else "%H:00"
+    return [
+        {"label": hour.strftime(label_format), **_metrics(buckets[hour])}
+        for hour in hours
+    ]
 
 
 def _series(records: Iterable[dict], label_fn) -> list[dict]:
@@ -221,29 +322,39 @@ def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, str, int],
 
 def statistics_snapshot(
     *,
-    monthly_start_year: int,
-    monthly_end_year: int,
-    daily_start_date: date,
-    daily_end_date: date,
-    hourly_date: date,
+    start: str | date | datetime | None = None,
+    end: str | date | datetime | None = None,
+    monthly_start_year: int | None = None,
+    monthly_end_year: int | None = None,
+    daily_start_date: date | None = None,
+    daily_end_date: date | None = None,
+    hourly_date: date | None = None,
     process_code: str | None = None,
     component_code: str | None = None,
     step_no: str | None = None,
     device_code: str | None = None,
     conn: Conn | None = None,
 ) -> dict:
-    """返回固定 KPI、三个独立时间范围的图表和日期区间设备明细。"""
+    """返回固定 KPI、区间趋势与明细；区间端点按分钟闭区间解释。"""
+    range_start, range_end = _resolve_time_range(
+        start=start,
+        end=end,
+        daily_start_date=daily_start_date,
+        daily_end_date=daily_end_date,
+    )
+    if monthly_start_year is None:
+        monthly_start_year = range_start.year
+    if monthly_end_year is None:
+        monthly_end_year = range_end.year
     if monthly_end_year < monthly_start_year:
         raise ValueError("结束年份不能早于开始年份")
-    if daily_end_date < daily_start_date:
-        raise ValueError("结束日期不能早于开始日期")
     if conn is None:
         with with_read_conn() as own:
             return statistics_snapshot(
+                start=range_start,
+                end=range_end,
                 monthly_start_year=monthly_start_year,
                 monthly_end_year=monthly_end_year,
-                daily_start_date=daily_start_date,
-                daily_end_date=daily_end_date,
                 hourly_date=hourly_date,
                 process_code=process_code,
                 component_code=component_code,
@@ -272,19 +383,21 @@ def statistics_snapshot(
 
     monthly_start = _day_start(date(monthly_start_year, 1, 1))
     monthly_end = _day_start(date(monthly_end_year + 1, 1, 1))
-    daily_start = _day_start(daily_start_date)
-    daily_end = _day_start(daily_end_date + timedelta(days=1))
-    hourly_start = _day_start(hourly_date)
-    hourly_end = hourly_start + timedelta(days=1)
+    range_end_exclusive = range_end + timedelta(minutes=1)
+    trend_granularity, hour_starts = _hour_buckets(range_start, range_end)
     monthly_records = [row for row in canonical if monthly_start <= row["ts"] < monthly_end]
-    daily_records = [row for row in canonical if daily_start <= row["ts"] < daily_end]
-    hourly_records = [row for row in canonical if hourly_start <= row["ts"] < hourly_end]
+    range_records = [row for row in canonical if range_start <= row["ts"] < range_end_exclusive]
+    hourly_records = (
+        _hourly_series(range_records, hour_starts)
+        if trend_granularity == "hour"
+        else []
+    )
 
     device_names = _device_names(conn)
     detail_rows = []
     for code in sorted({str(row.get("device_code") or "") for row in records if row.get("device_code")}):
         device_all = _latest_per_barcode(row for row in records if row.get("device_code") == code)
-        device_range = [row for row in device_all if daily_start <= row["ts"] < daily_end]
+        device_range = [row for row in device_all if range_start <= row["ts"] < range_end_exclusive]
         device_today = [row for row in device_range if _day_start(today) <= row["ts"] < tomorrow_start]
         device_month = [row for row in device_range if month_start <= row["ts"] < tomorrow_start]
         detail_rows.append(
@@ -296,6 +409,11 @@ def statistics_snapshot(
                 "month": _metrics(device_month),
                 "cumulative": _metrics(device_all),
                 "daily": _series(device_range, lambda ts: ts.strftime("%m-%d")),
+                "hourly": (
+                    _hourly_series(device_range, hour_starts)
+                    if trend_granularity == "hour"
+                    else []
+                ),
             }
         )
 
@@ -306,7 +424,7 @@ def statistics_snapshot(
         product_all = _latest_per_barcode(
             row for row in records if row.get("component_code") == code
         )
-        product_range = [row for row in product_all if daily_start <= row["ts"] < daily_end]
+        product_range = [row for row in product_all if range_start <= row["ts"] < range_end_exclusive]
         product_rows.append(
             {
                 "component_code": code,
@@ -330,7 +448,7 @@ def statistics_snapshot(
 
     failure_counts: dict[str, int] = {}
     failure_records = []
-    for row in daily_records:
+    for row in range_records:
         if row.get("result") != TEST_RESULT_PASS:
             steps = _fail_steps(row) or ["未记录失败步骤"]
             for step in steps:
@@ -349,7 +467,7 @@ def statistics_snapshot(
 
     production_rows = []
     for key, metrics in _group_metrics(
-        daily_records,
+        range_records,
         lambda row: (str(row.get("device_code") or ""), str(row.get("component_code") or "")),
     ).items():
         device_code, component_code = key
@@ -365,7 +483,7 @@ def statistics_snapshot(
     failure_by_device = [
         {"device_code": code, **metrics}
         for code, metrics in _group_metrics(
-            (row for row in daily_records if row.get("result") != TEST_RESULT_PASS),
+            (row for row in range_records if row.get("result") != TEST_RESULT_PASS),
             lambda row: str(row.get("device_code") or ""),
         ).items()
     ]
@@ -381,15 +499,24 @@ def statistics_snapshot(
         },
         "windows": {
             "monthly": {"start_year": monthly_start_year, "end_year": monthly_end_year},
-            "daily": {"start": daily_start_date.isoformat(), "end": daily_end_date.isoformat()},
-            "hourly": {"date": hourly_date.isoformat()},
+            "range": {
+                "start": range_start.strftime("%Y-%m-%dT%H:%M"),
+                "end": range_end.strftime("%Y-%m-%dT%H:%M"),
+            },
+            "daily": {"start": range_start.date().isoformat(), "end": range_end.date().isoformat()},
+            "hourly": {
+                "date": _coerce_date(hourly_date).isoformat()
+                if hourly_date is not None
+                else range_end.date().isoformat()
+            },
         },
         "target_yield": TARGET_YIELD,
         "kpis": kpis,
-        "range_metrics": _metrics(daily_records),
+        "range_metrics": _metrics(range_records),
         "monthly": _series(monthly_records, lambda ts: ts.strftime("%Y-%m")),
-        "daily": _series(daily_records, lambda ts: ts.strftime("%m-%d")),
-        "hourly": _series(hourly_records, lambda ts: ts.strftime("%H:00")),
+        "daily": _series(range_records, lambda ts: ts.strftime("%m-%d")),
+        "trend_granularity": trend_granularity,
+        "hourly": hourly_records,
         "devices": detail_rows,
         "products": product_rows,
         "failures": [

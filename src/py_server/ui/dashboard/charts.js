@@ -320,7 +320,10 @@ export function renderStatisticsCharts(elements, stats = {}) {
     "暂无不良原因数据",
   );
 
-  renderTrendChart(elements.trend, stats.daily || []);
+  const trendRows = stats.trend_granularity === "hour"
+    ? (stats.hourly || [])
+    : (stats.daily || []);
+  renderTrendChart(elements.trend, trendRows);
 }
 
 window.addEventListener("resize", resizeAllCharts);

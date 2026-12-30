@@ -380,6 +380,10 @@ def test_report_capability_gates_report_queries_statistics_and_csv(client, seede
                 "hourly_date": "2026-12-29",
             },
         ),
+        (
+            "/api/ui/dashboard/statistics",
+            {"start": "2026-12-29T00:00", "end": "2026-12-29T23:59"},
+        ),
         ("/api/ui/dashboard/statistics/options", None),
     ]
     for path, params in endpoints:

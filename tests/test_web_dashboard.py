@@ -713,3 +713,35 @@ def test_statistics_detail_tables_limit_visible_rows_with_internal_scroll(client
     assert "max-height: calc(" in css
     assert "overflow-y: auto" in css
     assert "position: sticky" in css
+
+
+def test_statistics_page_uses_minute_range_and_hourly_trend_controls(client):
+    """统计页使用分钟级 datetime-local 输入并按后端粒度切换趋势副标题。"""
+    html = client.get("/ui/dashboard/").text
+    statistics_js = client.get("/ui/dashboard/statistics.js").text
+    charts_js = client.get("/ui/dashboard/charts.js").text
+
+    assert 'id="stats-start-date" type="datetime-local" step="60"' in html
+    assert 'id="stats-end-date" type="datetime-local" step="60"' in html
+    assert 'id="stats-trend-hint"' in html
+    assert "T00:00" in statistics_js
+    assert "T23:59" in statistics_js
+    assert "start: filters.start" in statistics_js
+    assert "end: filters.end" in statistics_js
+    assert "daily_start_date" not in statistics_js
+    assert "hourly_date" not in statistics_js
+    assert "每小时总生产、合格与不良数量" in statistics_js
+    assert 'stats.trend_granularity === "hour"' in charts_js
+    assert "每小时生产数量趋势" in statistics_js
+    assert "按小时汇总最终报告" in statistics_js
+    assert "每小时合格数量趋势" in statistics_js
+    assert "按小时汇总合格最终报告" in statistics_js
+    assert "每小时不良数量趋势" in statistics_js
+    assert "按小时汇总失败最终报告" in statistics_js
+    assert "各设备每小时产量趋势" in statistics_js
+    assert "按设备对比每小时产量" in statistics_js
+    assert "暂无设备每小时产量数据" in statistics_js
+    assert 'const isHourly = stats.trend_granularity === "hour"' in statistics_js
+    assert "const trendRows = isHourly ? (stats.hourly || []) : (stats.daily || [])" in statistics_js
+    assert "device.hourly" in statistics_js
+    assert "device.daily" in statistics_js

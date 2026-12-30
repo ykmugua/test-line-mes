@@ -26,6 +26,15 @@ function addDays(date, days) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+function minuteValue(value) {
+  const text = String(value || "");
+  return text.length >= 16 ? text.slice(0, 16) : text;
+}
+
+function displayMinuteValue(value) {
+  return minuteValue(value).replace("T", " ");
+}
+
 function metricCards(cards) {
   return cards.map(({ label, value, hint = "", modifier = "", detail = "" }) => {
     const clickable = detail ? " is-clickable" : "";
@@ -73,6 +82,7 @@ export class StatisticsView {
       device: root.querySelector("#stats-device"),
       refresh: root.querySelector("#stats-refresh"),
       meta: root.querySelector("#stats-meta"),
+      trendHint: root.querySelector("#stats-trend-hint"),
       kpis: root.querySelector("#stats-kpis"),
       overview: root.querySelector("#stats-overview"),
       detail: root.querySelector("#stats-detail"),
@@ -131,8 +141,8 @@ export class StatisticsView {
       this._markCustom();
       return;
     }
-    this.elements.startDate.value = formatIsoDate(start);
-    this.elements.endDate.value = formatIsoDate(end);
+    this.elements.startDate.value = `${formatIsoDate(start)}T00:00`;
+    this.elements.endDate.value = `${formatIsoDate(end)}T23:59`;
     this.elements.presetButtons.forEach((button) => {
       button.classList.toggle("active", button.dataset.preset === name);
     });
@@ -141,7 +151,7 @@ export class StatisticsView {
 
   async ensureLoaded() {
     if (this.loaded) return;
-    if (!this.elements.startDate.value) this._setPreset("近7天", false);
+    if (!this.elements.startDate.value || !this.elements.endDate.value) this._setPreset("近7天", false);
     if (!this.optionsLoaded) await this._loadOptions();
     await this.refresh();
   }
@@ -181,8 +191,8 @@ export class StatisticsView {
 
   _filters() {
     return {
-      start: this.elements.startDate.value,
-      end: this.elements.endDate.value,
+      start: minuteValue(this.elements.startDate.value),
+      end: minuteValue(this.elements.endDate.value),
       process_code: this.elements.process.value || null,
       component_code: this.elements.component.value || null,
       step_no: this.elements.step.value || null,
@@ -193,11 +203,11 @@ export class StatisticsView {
   async refresh() {
     const filters = this._filters();
     if (!filters.start || !filters.end) {
-      this.onError?.("请选择统计开始日期和结束日期");
+      this.onError?.("请选择统计开始时间和结束时间");
       return;
     }
     if (filters.end < filters.start) {
-      this.onError?.("结束日期不能早于开始日期");
+      this.onError?.("结束时间不能早于开始时间");
       return;
     }
     const requestId = ++this.requestId;
@@ -206,11 +216,8 @@ export class StatisticsView {
     this.elements.meta.textContent = "正在加载统计数据...";
     try {
       const stats = await api.get("/api/ui/dashboard/statistics", {
-        monthly_start_year: Number(filters.start.slice(0, 4)),
-        monthly_end_year: Number(filters.end.slice(0, 4)),
-        daily_start_date: filters.start,
-        daily_end_date: filters.end,
-        hourly_date: filters.end,
+        start: filters.start,
+        end: filters.end,
         process_code: filters.process_code,
         component_code: filters.component_code,
         step_no: filters.step_no,
@@ -220,7 +227,7 @@ export class StatisticsView {
       this.loaded = true;
       this.stats = stats || {};
       this.filters = filters;
-      this.elements.meta.textContent = `${filters.start} 至 ${filters.end} · 数据刷新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+      this.elements.meta.textContent = `${displayMinuteValue(filters.start)} 至 ${displayMinuteValue(filters.end)} · 数据刷新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
       if (this.currentView === "overview") this._showOverview();
       else this._showDetail(this.currentView);
     } catch (error) {
@@ -266,6 +273,11 @@ export class StatisticsView {
       <div class="kpi-card is-clickable" data-open-detail="pass" role="button" tabindex="0"><span class="kpi-card__label">合格数量</span><strong class="kpi-card__value text-success">${formatInt(metrics.pass_count)}</strong><span class="kpi-card__hint">通过最终报告 · 查看详情</span></div>
       <div class="kpi-card is-clickable" data-open-detail="fail" role="button" tabindex="0"><span class="kpi-card__label">不良数量</span><strong class="kpi-card__value text-danger">${formatInt(metrics.fail_count)}</strong><span class="kpi-card__hint">失败最终报告 · 查看详情</span></div>
       <div class="kpi-card"><span class="kpi-card__label">合格率</span><strong class="kpi-card__value">${percent(metrics)}</strong><span class="kpi-card__hint">目标 ${formatPercent(target)}</span></div>`;
+    if (this.elements.trendHint) {
+      this.elements.trendHint.textContent = stats.trend_granularity === "hour"
+        ? "每小时总生产、合格与不良数量"
+        : "每日总生产、合格与不良数量";
+    }
     renderStatisticsCharts(this.elements.charts, stats);
   }
 
@@ -308,6 +320,7 @@ export class StatisticsView {
 
   _renderProductionDetail(stats) {
     const metrics = stats.range_metrics || {};
+    const isHourly = stats.trend_granularity === "hour";
     const devices = this._deviceRows(stats);
     const products = this._productRows(stats);
     const daily = stats.daily || [];
@@ -320,7 +333,12 @@ export class StatisticsView {
     ]);
     return `
       <div class="stats-kpi-grid">${cards}</div>
-      ${chartPanel("每日生产数量趋势", "按日期汇总最终报告", "detail-chart-production-daily", "chart-lg")}
+      ${chartPanel(
+        isHourly ? "每小时生产数量趋势" : "每日生产数量趋势",
+        isHourly ? "按小时汇总最终报告" : "按日期汇总最终报告",
+        "detail-chart-production-daily",
+        "chart-lg",
+      )}
       <div class="detail-chart-grid">
         ${chartPanel("各设备生产数量", "产量从高到低", "detail-chart-production-device")}
         ${chartPanel("各产品型号生产数量", "产量从高到低", "detail-chart-production-product")}
@@ -330,6 +348,7 @@ export class StatisticsView {
 
   _renderPassDetail(stats) {
     const metrics = stats.range_metrics || {};
+    const isHourly = stats.trend_granularity === "hour";
     const cards = metricCards([
       { label: "合格总数", value: formatInt(metrics.pass_count), hint: "最终报告通过" },
       { label: "合格率", value: percent(metrics), hint: "合格数 / 总生产数" },
@@ -338,7 +357,12 @@ export class StatisticsView {
     ]);
     return `
       <div class="stats-kpi-grid">${cards}</div>
-      ${chartPanel("每日合格数量趋势", "按日期汇总合格最终报告", "detail-chart-pass-daily", "chart-lg")}
+      ${chartPanel(
+        isHourly ? "每小时合格数量趋势" : "每日合格数量趋势",
+        isHourly ? "按小时汇总合格最终报告" : "按日期汇总合格最终报告",
+        "detail-chart-pass-daily",
+        "chart-lg",
+      )}
       <div class="detail-chart-grid">
         ${chartPanel("各设备合格数量排行", "按合格数量从高到低", "detail-chart-pass-device")}
         ${chartPanel("各产品型号合格数量排行", "按合格数量从高到低", "detail-chart-pass-product")}
@@ -348,6 +372,7 @@ export class StatisticsView {
 
   _renderFailDetail(stats) {
     const metrics = stats.range_metrics || {};
+    const isHourly = stats.trend_granularity === "hour";
     const failures = stats.failures || [];
     const failRate = Number(metrics.production || 0) ? Number(metrics.fail_count || 0) / Number(metrics.production) * 100 : 0;
     const cards = metricCards([
@@ -358,7 +383,12 @@ export class StatisticsView {
     ]);
     return `
       <div class="stats-kpi-grid">${cards}</div>
-      ${chartPanel("每日不良数量趋势", "按日期汇总失败最终报告", "detail-chart-fail-daily", "chart-lg")}
+      ${chartPanel(
+        isHourly ? "每小时不良数量趋势" : "每日不良数量趋势",
+        isHourly ? "按小时汇总失败最终报告" : "按日期汇总失败最终报告",
+        "detail-chart-fail-daily",
+        "chart-lg",
+      )}
       <div class="detail-chart-grid">
         ${chartPanel("各设备不良数量排行", "按失败数量从高到低", "detail-chart-fail-device")}
         ${chartPanel("各产品型号不良数量排行", "按失败数量从高到低", "detail-chart-fail-product")}
@@ -389,6 +419,7 @@ export class StatisticsView {
 
   _renderDevicesDetail(stats) {
     const metrics = stats.range_metrics || {};
+    const isHourly = stats.trend_granularity === "hour";
     const devices = this._deviceRows(stats);
     const top = devices[0];
     const avg = devices.length ? Number(metrics.production || 0) / devices.length : 0;
@@ -401,7 +432,12 @@ export class StatisticsView {
     return `
       <div class="stats-kpi-grid">${cards}</div>
       ${chartPanel("各设备产量排行", "按产量从高到低", "detail-chart-devices-bar", "chart-lg")}
-      ${chartPanel("各设备每日产量趋势", "按设备对比每日产量", "detail-chart-devices-trend", "chart-lg")}
+      ${chartPanel(
+        isHourly ? "各设备每小时产量趋势" : "各设备每日产量趋势",
+        isHourly ? "按设备对比每小时产量" : "按设备对比每日产量",
+        "detail-chart-devices-trend",
+        "chart-lg",
+      )}
       <section class="surface detail-table-panel"><div class="section-heading"><div><h3>设备产量统计</h3><p>产量、合格与不良</p></div></div><div id="detail-table"></div></section>`;
   }
 
@@ -427,21 +463,22 @@ export class StatisticsView {
 
   _renderDetailCharts(view, stats) {
     const detail = this.elements.detail;
-    const daily = stats.daily || [];
+    const isHourly = stats.trend_granularity === "hour";
+    const trendRows = isHourly ? (stats.hourly || []) : (stats.daily || []);
     const devices = this._deviceRows(stats);
     const products = this._productRows(stats);
     if (view === "production") {
-      renderLineChart(detail.querySelector("#detail-chart-production-daily"), daily, [["production", "生产数量", "#2563eb"]], "暂无生产趋势数据");
+      renderLineChart(detail.querySelector("#detail-chart-production-daily"), trendRows, [["production", "生产数量", "#2563eb"]], "暂无生产趋势数据");
       renderHorizontalBar(detail.querySelector("#detail-chart-production-device"), devices.map((row) => row.device_name || row.device_code || ""), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无设备产量数据");
       renderHorizontalBar(detail.querySelector("#detail-chart-production-product"), products.map((row) => row.component_code || ""), products.map((row) => Number(row?.range?.production || 0)), "#60a5fa", "暂无产品产量数据");
     } else if (view === "pass") {
-      renderLineChart(detail.querySelector("#detail-chart-pass-daily"), daily, [["pass_count", "合格数量", "#16a34a"]], "暂无合格趋势数据");
+      renderLineChart(detail.querySelector("#detail-chart-pass-daily"), trendRows, [["pass_count", "合格数量", "#16a34a"]], "暂无合格趋势数据");
       const sortedDevices = [...devices].sort((a, b) => Number(b?.range?.pass_count || 0) - Number(a?.range?.pass_count || 0));
       const sortedProducts = [...products].sort((a, b) => Number(b?.range?.pass_count || 0) - Number(a?.range?.pass_count || 0));
       renderHorizontalBar(detail.querySelector("#detail-chart-pass-device"), sortedDevices.map((row) => row.device_name || row.device_code || ""), sortedDevices.map((row) => Number(row?.range?.pass_count || 0)), "#16a34a", "暂无设备合格数据");
       renderHorizontalBar(detail.querySelector("#detail-chart-pass-product"), sortedProducts.map((row) => row.component_code || ""), sortedProducts.map((row) => Number(row?.range?.pass_count || 0)), "#4ade80", "暂无产品合格数据");
     } else if (view === "fail") {
-      renderLineChart(detail.querySelector("#detail-chart-fail-daily"), daily, [["fail_count", "不良数量", "#dc2626"]], "暂无不良趋势数据");
+      renderLineChart(detail.querySelector("#detail-chart-fail-daily"), trendRows, [["fail_count", "不良数量", "#dc2626"]], "暂无不良趋势数据");
       const failureDevices = stats.failure_by_device || [];
       renderHorizontalBar(detail.querySelector("#detail-chart-fail-device"), failureDevices.map((row) => row.device_code || ""), failureDevices.map((row) => Number(row.fail_count || 0)), "#dc2626", "暂无设备不良数据");
       const failedProducts = [...products].sort((a, b) => Number(b?.range?.fail_count || 0) - Number(a?.range?.fail_count || 0));
@@ -452,18 +489,31 @@ export class StatisticsView {
     } else if (view === "devices") {
       renderHorizontalBar(detail.querySelector("#detail-chart-devices-bar"), devices.map((row) => row.device_name || row.device_code || ""), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无设备产量数据");
       const labels = [];
-      const seen = new Set();
-      for (const device of devices) {
-        for (const item of device.daily || []) {
+      if (isHourly) {
+        for (const item of stats.hourly || []) {
           const label = String(item.label || "");
-          if (label && !seen.has(label)) { seen.add(label); labels.push(label); }
+          if (label) labels.push(label);
+        }
+      } else {
+        const seen = new Set();
+        for (const device of devices) {
+          for (const item of device.daily || []) {
+            const label = String(item.label || "");
+            if (label && !seen.has(label)) { seen.add(label); labels.push(label); }
+          }
         }
       }
       const series = devices.map((device) => {
-        const byLabel = new Map((device.daily || []).map((item) => [String(item.label || ""), Number(item.production || 0)]));
+        const rows = isHourly ? (device.hourly || []) : (device.daily || []);
+        const byLabel = new Map(rows.map((item) => [String(item.label || ""), Number(item.production || 0)]));
         return { name: device.device_name || device.device_code || "", values: labels.map((label) => byLabel.get(label) || 0) };
       });
-      renderMultiLineChart(detail.querySelector("#detail-chart-devices-trend"), labels, series, "暂无设备每日产量数据");
+      renderMultiLineChart(
+        detail.querySelector("#detail-chart-devices-trend"),
+        labels,
+        series,
+        isHourly ? "暂无设备每小时产量数据" : "暂无设备每日产量数据",
+      );
     } else if (view === "failures") {
       const failures = stats.failures || [];
       renderHorizontalBar(detail.querySelector("#detail-chart-failures-bar"), failures.slice(0, 8).map((row) => row.reason || ""), failures.slice(0, 8).map((row) => Number(row.count || 0)), "#f59e0b", "暂无不良原因数据");

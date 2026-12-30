@@ -786,11 +786,13 @@ def dashboard_live_snapshot() -> dict:
 
 def dashboard_statistics(
     *,
-    monthly_start_year: int,
-    monthly_end_year: int,
-    daily_start_date: date,
-    daily_end_date: date,
-    hourly_date: date,
+    start: str | None = None,
+    end: str | None = None,
+    monthly_start_year: int | None = None,
+    monthly_end_year: int | None = None,
+    daily_start_date: date | None = None,
+    daily_end_date: date | None = None,
+    hourly_date: date | None = None,
     process_code: str | None = None,
     component_code: str | None = None,
     step_no: str | None = None,
@@ -799,6 +801,8 @@ def dashboard_statistics(
     """读取监控统计页数据。"""
     try:
         return dashboard_statistics_repo.statistics_snapshot(
+            start=start,
+            end=end,
             monthly_start_year=monthly_start_year,
             monthly_end_year=monthly_end_year,
             daily_start_date=daily_start_date,

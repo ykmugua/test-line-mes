@@ -342,3 +342,13 @@
 - 前端总生产/合格/不良详情单线图按 `trend_granularity` 复用全局 `stats.hourly`/`stats.daily`；设备多线图按粒度切换 `device.hourly`/`device.daily`，统一 labels 对齐并缺值补 0。4 张趋势图标题/副标题/设备空态随粒度切换；KPI 与明细表仍按天口径。
 - 新增/补充 `devices[].hourly` 补零、跨日标签、天模式空数组和前端静态断言测试；全量 pytest 325 passed，`node --check src/py_server/ui/dashboard/statistics.js` 通过。
 - 已按脚本重启 8000 服务并实测：今天 00:00–23:59 返回 200、`trend_granularity=hour`、`hourly` 24 桶（00:00–23:00），设备小时桶数量如 24,0,0,0,0；跨两天 48 桶返回 `day`、`hourly=[]`。未 commit/push，未执行 /sync-save。
+
+## 2026-12-30 产品查询测试记录明细改为弹窗查看
+- 测试报告查询与工件流转→测试履历两处的页面内联测试记录明细表替换为“查看测试记录明细”按钮（`report-details-button` / `flow-history-details-button`），页内保留记录总览与 CSV 模板工具栏。
+- 明细改为点击按钮才请求 `/api/ui/product/report-details`，在弹窗中只展示明细表（含搜索/条数/下载 CSV）；标题 `测试记录明细 · <工件条码> · 工序 <step_no>`；加载/失败态在弹窗内显示。
+- `common.js` 新增 `openDetailsModal`；`shared/theme.css` 新增 `modal--detail`（宽屏 min(1280px,100%)、≤640px 近全屏、表区内部滚动、表头 sticky）；移除选中行预取明细及相关状态。
+- 全量 pytest 326 passed（6 worker）；worker 另用无头 Edge 做弹窗/按需请求/搜索/空态/失败态/sticky/390px 窄屏冒烟。未 commit/push，未执行 /sync-save。
+
+## 2026-12-30 修复测试报告查询记录总览与 CSV 工具栏间距
+- `product-query.css` 新增 `.detail-section { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }`（与测试履历面板 `.history-record-panel` 一致），删除 `.detail-section .detail-actions { margin-top: 10px; }`，记录总览标题/信息卡片/CSV 工具栏/查看测试记录明细按钮统一 12px 间距。
+- 仅改测试报告查询 `#report-detail-card` 内部；全量 pytest 326 passed。已提交 `b3a7a7f` 并 fast-forward 到 main（未 push，main ahead origin/main 2）。

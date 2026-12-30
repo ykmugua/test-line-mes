@@ -374,3 +374,9 @@
 - `tests/conftest.py`：每个 xdist worker 仅建一次模板库（`blank`/`master`/`demo`/`bench`/`checkin`），每个测试复制模板 sqlite DB（+ programs 目录）到独立 `tmp_path`（仍每测试独立 DB）；`test_checkin_validation_split`、`test_feature_modules_checkin`、`test_workpiece_check_in` 的 `_seed_resources` 全部改走 `checkin` 模板（新增 `checkin_seeded` fixture）。
 - 全量 `375 passed`：C: 工作树 pytest ~21–22s（墙钟 ~22–23s），main（E:）~29–30.5s（墙钟 ~30.6–34.5s）；优化前 ~63s。AGENTS.md 的 pytest 耗时基线已更新。
 - 相关提交：ed29e79（模板库）、8ed34d6（进站测试模板化）、3fa52f4（入站 API）、34e64f9（context API）、a8517c5（进站校验拆分+程序字段）、80d7a76（合并）；737bcce 为更早的 context 合并。
+
+## 2026-12-30 设备端 context API 迭代（双参 / `/` 跳过 / 整盘条码）
+- `GET /api/workpiece/context`：`barcode` 与 `traycode` 可只传一个或都传；都传时以 `barcode` 为主并校验在制绑定 `traycode` 一致（不一致 409；barcode 无在制 404）。
+- 参数缺省或传 `/` = 不检查该参数；显式空字符串/全空白 → 400；两者都不检查 → 400。
+- `barcodes` 返回：在制有载具时返回该载具全部在制条码（按 `tray_slot` 排序→条码）；无载具返回 `[该条码]`。
+- 相关提交：35ee134、740b182、7be0c88、9c56d9f；全量 390 passed。

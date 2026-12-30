@@ -331,3 +331,14 @@
 - 2026-12-29: 上传报告在制写入改为动作开关门控（用户反馈三开关全关仍进在制）；新增 5 个门控回归用例，全量 320 passed，合并推送 1416789（由功能模块化子会话实现）。
 
 - 2026-12-29: 测试数据看板 UI 优化：dashboard-tabs-bar 按 query-tabs-bar 改 sticky 置顶（整条栏含全屏按钮），按键样式对齐产品查询（128px/700/#f1f5f9）；设备卡片失败详情只取最近 7 条（limit:7 + 渲染截断）。全量 320 passed，合并推送 c7044d2。
+
+## 2026-12-30 统计页自定义时间区间精确到分钟 + 小时趋势横轴
+- 统计页起止控件改为 `datetime-local step=60`，快捷预设填完整日期时间（今日/昨日 00:00–23:59，近7天/近30天截止今日 23:59），自定义保留用户输入；meta 展示 `YYYY-MM-DD HH:mm`。
+- 统计接口新增 `start`/`end`，保留旧 date 参数兼容；新增 `trend_granularity`，≤24 个自然整点小时桶时返回补零 `hourly` 序列（跨日标签带日期），否则 `hourly=[]`；无数据保持空态。生产总览趋势图按粒度切换，详情趋势继续使用 `daily`。
+- 新增分钟闭区间、start==end、倒置/非法格式 400、旧参数整天 24 桶、部分首尾小时、跨日标签、>24 桶天模式、无数据空态及前端静态断言测试；全量 pytest 325 passed，`node --check` 修改 JS 通过；未 commit/push，未执行 /sync-save。
+
+## 2026-12-30 统计页四张钻取趋势图统一小时/天粒度
+- 后端 `devices[]` 新增 `hourly`：小时模式按与全局一致的自然整点桶聚合补零，天模式或该设备无数据为 `[]`；`products[]` 不新增。
+- 前端总生产/合格/不良详情单线图按 `trend_granularity` 复用全局 `stats.hourly`/`stats.daily`；设备多线图按粒度切换 `device.hourly`/`device.daily`，统一 labels 对齐并缺值补 0。4 张趋势图标题/副标题/设备空态随粒度切换；KPI 与明细表仍按天口径。
+- 新增/补充 `devices[].hourly` 补零、跨日标签、天模式空数组和前端静态断言测试；全量 pytest 325 passed，`node --check src/py_server/ui/dashboard/statistics.js` 通过。
+- 已按脚本重启 8000 服务并实测：今天 00:00–23:59 返回 200、`trend_granularity=hour`、`hourly` 24 桶（00:00–23:00），设备小时桶数量如 24,0,0,0,0；跨两天 48 桶返回 `day`、`hourly=[]`。未 commit/push，未执行 /sync-save。

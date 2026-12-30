@@ -118,3 +118,7 @@
 - 历史补传判断必须逐个解析同条码已有 `test_execute_time` 后再比较 datetime，不能直接比较未补零字符串；历史补传仍写报告、明细、治具计量和统计，但跳过 `_apply_flow_actions`，且当前工序配置不可用时应走只读上下文兜底而不是拒绝报告事实。
 
 - 前端 ES 模块缓存混用踩坑：浏览器单独缓存每个 JS 模块，部署后可能出现新页面 JS + 旧依赖模块的混合版本，导致按钮事件丢失、接口参数旧格式等诡异问题；已在 /ui/ 静态资源与页面 HTML 统一加 Cache-Control: no-cache 解决，后续新增页面路由也要用 ui_page_response。
+
+## 56. 2026-12-30 统计接口分钟级区间上线后浏览器报 422
+- 原生 UI 静态资源是 no-cache（每次请求读磁盘），但 8000 的 uvicorn 未开 `--reload`；改动 Python 路由/参数签名后必须执行 `scripts/stop.ps1` + `scripts/start.ps1` 重启才生效。否则浏览器已加载新前端（只传 `start`/`end`）、旧后端仍要求 `monthly_start_year`/`monthly_end_year`/`daily_start_date`/`daily_end_date`/`hourly_date` 必填，页面会显示“读取统计数据失败：[{"type":"missing",...}]”。
+- 涉及前后端接口契约的改动，交付前必须重启测试环境服务并实测 `/api/ui/dashboard/statistics?start=...&end=...` 返回 200 后再交付。

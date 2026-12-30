@@ -71,3 +71,11 @@
 - 批量端点：POST /api/ui/unlock/batch 与 /api/ui/workbench/{workpiece-release,workpiece-downline,tray-unbind}/batch。单次最多 500 条；逐条独立事务，单条 ValidationError/NotFoundError 记为该条失败不中断；响应 {total, success, failed, results:[{key, ok, data?, error?}]}；key 为 strip 后的条码/载具号。前端按 500 分片顺序调用。语义长期约定见 docs/adr/0038。
 
 - 上传报告在制写入门控：最终报告的 active_product_repo.upsert 跟随动作开关——PASS 只由 upload.pass_advance_step 驱动；FAIL 由 upload.fail_lock 或 upload.fail_offline 任一开启驱动；三开关全关时不新建也不更新在制（含已在制工件），但 set_workpiece_status/get_or_create_overview/append_route_log 仍写（PASS/FAIL 事件保留）。动作模块默认全开，默认行为不变。
+
+## 统计页分钟级区间与小时趋势（2026-12-30）
+- `GET /api/ui/dashboard/statistics` 新增 `start`/`end`（`YYYY-MM-DDTHH:mm`，容忍纯日期：start 补 00:00、end 补 23:59），按业务时区左闭右闭到分钟；`end < start`、非法格式、缺少区间返回 400。旧 `daily_start_date`/`daily_end_date` 保留整天语义；`monthly_start_year`/`monthly_end_year` 未传时从区间年份推导；`hourly_date` 仅保留兼容元数据（`windows.hourly.date`），不再决定小时序列。
+- 响应新增 `trend_granularity: "hour" | "day"`。区间覆盖自然整点小时桶数 ≤24 时为 `hour`，`hourly` 覆盖全部小时桶并补零；首尾不完整小时只统计区间内记录；跨自然日标签为 `MM-DD HH:00`，同日为 `HH:00`；天模式或无数据时 `hourly == []`。`daily` 仍为按天聚合，供详情钻取使用。
+
+### 统计接口详情趋势粒度（2026-12-30，Q1–Q4）
+- `statistics` 响应的 `devices[]` 每行新增 `hourly`：小时模式下与全局 `stats.hourly` 共用自然整点小时桶与标签（同日 `HH:00`、跨日 `MM-DD HH:00`），覆盖区间全部小时桶并补零；天模式下返回 `[]`；该设备区间无数据时也返回 `[]`。`products[]` 不新增 `hourly`。
+- 统计页 4 张钻取趋势图（总生产/合格/不良/设备产量）均使用 `trend_granularity` 切换 `hourly` / `daily`；单线图直接复用全局 `stats.hourly`，设备多线图使用 `devices[].hourly` / `devices[].daily` 并对齐统一 labels、缺值补 0；区间完全无数据保持空态。

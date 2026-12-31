@@ -10,6 +10,7 @@ const resizeObserver = typeof ResizeObserver !== "undefined"
   : null;
 
 export const SERIES_COLORS = ["#64748b", "#16a34a", "#2563eb", "#dc2626"];
+const STACKED_BAR_COLORS = ["#2563eb", "#16a34a", "#f59e0b", "#8b5cf6", "#06b6d4", "#ef4444", "#64748b", "#94a3b8"];
 
 function getChart(element) {
   if (!element || !window.echarts) return null;
@@ -182,6 +183,92 @@ export function renderHorizontalBar(element, labels, values, color, emptyText) {
       itemStyle: { color, borderRadius: [0, 5, 5, 0] },
       label: { show: true, position: "right", color: "#475569", fontSize: 11 },
     }],
+  });
+}
+
+function stackedBarTooltip(params, percent) {
+  const items = Array.isArray(params) ? params : [params];
+  const category = items[0]?.axisValueLabel || items[0]?.name || "";
+  const rows = items
+    .filter((item) => Number(item.value || 0) > 0)
+    .map((item) => {
+      const value = Number(item.value || 0);
+      const text = percent ? `${value.toFixed(1)}%` : `次数 ${value}`;
+      return `${item.marker || ""}${item.seriesName}<br/>${category}：${text}`;
+    });
+  return rows.join("<br/><br/>");
+}
+
+export function renderStackedBarChart(
+  element,
+  labels = [],
+  series = [],
+  { emptyText = "暂无数据", percent = false } = {},
+) {
+  const categories = (Array.isArray(labels) ? labels : []).map((label) => String(label || ""));
+  const normalizedSeries = (Array.isArray(series) ? series : []).map((item) => ({
+    name: String(item?.name || ""),
+    values: (Array.isArray(item?.values) ? item.values : []).map((value) => {
+      const number = Number(value || 0);
+      return Number.isFinite(number) ? number : 0;
+    }),
+  }));
+  const hasValue = normalizedSeries.some((item) => item.values.some((value) => value > 0));
+  if (!categories.length || !normalizedSeries.length || !hasValue) {
+    return setOption(element, emptyOption(emptyText));
+  }
+  const rotate = categories.length > 4 ? 22 : 0;
+  return setOption(element, {
+    animationDuration: 300,
+    color: STACKED_BAR_COLORS,
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      formatter: (params) => stackedBarTooltip(params, percent),
+    },
+    legend: {
+      type: "scroll",
+      top: 2,
+      right: 8,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { color: "#475569", fontSize: 11 },
+    },
+    grid: { left: 46, right: 20, top: 42, bottom: rotate ? 62 : 28 },
+    xAxis: {
+      type: "category",
+      data: categories,
+      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisTick: { show: false },
+      axisLabel: {
+        color: "#475569",
+        fontSize: 11,
+        interval: 0,
+        rotate,
+        width: 96,
+        overflow: "truncate",
+      },
+    },
+    yAxis: {
+      type: "value",
+      min: 0,
+      ...(percent ? { max: 100 } : {}),
+      axisLabel: {
+        color: "#64748b",
+        fontSize: 11,
+        ...(percent ? { formatter: "{value}%" } : {}),
+      },
+      splitLine: { lineStyle: { color: "#eef2f7" } },
+    },
+    series: normalizedSeries.map((item, index) => ({
+      name: item.name,
+      type: "bar",
+      stack: "total",
+      barMaxWidth: 30,
+      emphasis: { focus: "series" },
+      itemStyle: { color: STACKED_BAR_COLORS[index % STACKED_BAR_COLORS.length] },
+      data: categories.map((_, labelIndex) => item.values[labelIndex] || 0),
+    })),
   });
 }
 

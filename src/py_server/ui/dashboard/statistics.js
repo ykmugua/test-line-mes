@@ -7,6 +7,7 @@ import {
   renderLineChart,
   renderMultiLineChart,
   renderPieChart,
+  renderStackedBarChart,
   renderStatisticsCharts,
 } from "./charts.js";
 import { renderDataTable } from "../shared/data-table.js";
@@ -614,6 +615,18 @@ export class StatisticsView {
         ${chartPanel("不良原因占比", "失败步骤分布", "detail-chart-failures-pie")}
       </div>
       ${chartPanel(stationMode ? "不同工位的不良数量" : "不同设备的不良数量", stationMode ? "按工位失败数量" : "按设备失败数量", "detail-chart-failures-device", "chart-lg")}
+      <div class="detail-chart-grid">
+        ${chartPanel(
+          stationMode ? "不同工位的各不良原因占比" : "不同设备的各不良原因占比",
+          stationMode ? "各工位不良原因构成" : "各设备不良原因构成",
+          "detail-chart-failures-reason-share",
+        )}
+        ${chartPanel(
+          stationMode ? "各不良原因在各工位上的分布" : "各不良原因在各设备上的分布",
+          "按失败次数",
+          "detail-chart-failures-reason-distribution",
+        )}
+      </div>
       <section class="surface detail-table-panel"><div class="section-heading"><div><h3>不良原因记录</h3><p>失败记录与失败步骤</p></div></div><div id="detail-table"></div></section>`;
   }
 
@@ -702,6 +715,67 @@ export class StatisticsView {
       renderPieChart(detail.querySelector("#detail-chart-failures-pie"), failures.map((row) => row.reason || ""), failures.map((row) => Number(row.count || 0)), "暂无不良原因数据");
       const failureDevices = this._failureDeviceRows(stats);
       renderHorizontalBar(detail.querySelector("#detail-chart-failures-device"), failureDevices.map((row) => this._failureRowLabel(row, stationMode)), failureDevices.map((row) => Number(row.fail_count || 0)), "#fb923c", unitText === "工位" ? "暂无工位不良数据" : "暂无设备不良数据");
+
+      const topReasons = failures.slice(0, 8).map((row) => String(row.reason || ""));
+      const topReasonSet = new Set(topReasons);
+      const hasOtherReason = failures.length > 8;
+      const reasonCategories = hasOtherReason && !topReasonSet.has("其他")
+        ? [...topReasons, "其他"]
+        : topReasons;
+      const unitKey = (row) => stationMode
+        ? `${row.device_code || ""}|${Number(row.station_no || 0)}`
+        : String(row.device_code || "");
+      const unitRows = failureDevices.filter((row) => Number(row.fail_count || 0) > 0 && unitKey(row));
+      const countsByUnit = new Map(unitRows.map((row) => [unitKey(row), new Map()]));
+      const reasonTotals = new Map(reasonCategories.map((reason) => [reason, 0]));
+      const reasonRows = stationMode
+        ? (stats.failure_reason_by_station || [])
+        : (stats.failure_reason_by_device || []);
+      for (const row of reasonRows) {
+        const key = unitKey(row);
+        const unitCounts = countsByUnit.get(key);
+        if (!unitCounts) continue;
+        const rawReason = String(row.reason || "");
+        const reason = topReasonSet.has(rawReason) ? rawReason : (hasOtherReason ? "其他" : "");
+        if (!reason) continue;
+        const count = Number(row.count || 0);
+        if (count <= 0) continue;
+        unitCounts.set(reason, (unitCounts.get(reason) || 0) + count);
+        reasonTotals.set(reason, (reasonTotals.get(reason) || 0) + count);
+      }
+      const activeUnitRows = unitRows.filter((row) => {
+        const counts = countsByUnit.get(unitKey(row));
+        return [...counts.values()].reduce((sum, value) => sum + value, 0) > 0;
+      });
+      const shareLabels = activeUnitRows.map((row) => this._failureRowLabel(row, stationMode));
+      const shareSeries = reasonCategories.map((reason) => ({
+        name: reason,
+        values: activeUnitRows.map((row) => {
+          const counts = countsByUnit.get(unitKey(row));
+          const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
+          return total > 0 ? Math.round(((counts.get(reason) || 0) / total) * 1000) / 10 : 0;
+        }),
+      }));
+      renderStackedBarChart(
+        detail.querySelector("#detail-chart-failures-reason-share"),
+        shareLabels,
+        shareSeries,
+        { emptyText: "暂无不良原因数据", percent: true },
+      );
+      const distributionReasons = reasonCategories.filter((reason) => Number(reasonTotals.get(reason) || 0) > 0);
+      const distributionSeries = activeUnitRows.map((row) => {
+        const counts = countsByUnit.get(unitKey(row));
+        return {
+          name: this._failureRowLabel(row, stationMode),
+          values: distributionReasons.map((reason) => counts.get(reason) || 0),
+        };
+      });
+      renderStackedBarChart(
+        detail.querySelector("#detail-chart-failures-reason-distribution"),
+        distributionReasons,
+        distributionSeries,
+        { emptyText: "暂无不良原因数据" },
+      );
     }
   }
 

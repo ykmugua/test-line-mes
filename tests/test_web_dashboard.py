@@ -862,3 +862,23 @@ def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
     assert "暂无工位产量数据" in charts_js
     assert "station_label" in charts_js
     assert "暂无设备产量数据" in charts_js
+
+    # 不良原因详情：设备/工位切换的占比与分布堆叠柱图。
+    assert "renderStackedBarChart" in statistics_js
+    assert "export function renderStackedBarChart" in charts_js
+    assert 'stack: "total"' in charts_js
+    assert "percent: true" in statistics_js
+    assert "failure_reason_by_device" in statistics_js
+    assert "failure_reason_by_station" in statistics_js
+    for chart_id in (
+        "detail-chart-failures-reason-share",
+        "detail-chart-failures-reason-distribution",
+    ):
+        assert chart_id in statistics_js
+    for text in (
+        "不同设备的各不良原因占比",
+        "不同工位的各不良原因占比",
+        "各不良原因在各设备上的分布",
+        "各不良原因在各工位上的分布",
+    ):
+        assert text in statistics_js, text

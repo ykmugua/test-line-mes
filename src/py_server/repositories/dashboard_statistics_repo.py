@@ -531,18 +531,31 @@ def statistics_snapshot(
         )
 
     failure_counts: dict[str, int] = {}
+    failure_reason_by_device_counts: dict[tuple[str, str], int] = {}
+    failure_reason_by_station_counts: dict[tuple[str, int, str], int] = {}
     failure_records = []
     for row in range_records:
         if row.get("result") != TEST_RESULT_PASS:
             steps = _fail_steps(row) or ["未记录失败步骤"]
+            failure_device_code = str(row.get("device_code") or "")
+            failure_station_no = int(row.get("station_no") or 0)
             for step in steps:
                 failure_counts[step] = failure_counts.get(step, 0) + 1
+                if failure_device_code:
+                    device_key = (failure_device_code, step)
+                    failure_reason_by_device_counts[device_key] = (
+                        failure_reason_by_device_counts.get(device_key, 0) + 1
+                    )
+                    station_key = (failure_device_code, failure_station_no, step)
+                    failure_reason_by_station_counts[station_key] = (
+                        failure_reason_by_station_counts.get(station_key, 0) + 1
+                    )
             failure_records.append(
                 {
                     "time": row["ts"].strftime("%Y/%m/%d %H:%M:%S"),
-                    "device_code": str(row.get("device_code") or ""),
-                    "device_name": device_names.get(str(row.get("device_code") or ""), ""),
-                    "station_no": int(row.get("station_no") or 0),
+                    "device_code": failure_device_code,
+                    "device_name": device_names.get(failure_device_code, ""),
+                    "station_no": failure_station_no,
                     "component_code": str(row.get("component_code") or ""),
                     "barcode": str(row.get("barcode") or ""),
                     "test_item": "、".join(steps),
@@ -588,6 +601,37 @@ def statistics_snapshot(
         )
     failure_by_station.sort(
         key=lambda row: (-int(row["fail_count"]), row["device_code"], row["station_no"])
+    )
+    failure_reason_by_device = [
+        {
+            "device_code": code,
+            "device_name": device_names.get(code, code),
+            "reason": reason,
+            "count": count,
+        }
+        for (code, reason), count in failure_reason_by_device_counts.items()
+    ]
+    failure_reason_by_device.sort(
+        key=lambda row: (row["device_code"], -int(row["count"]), row["reason"])
+    )
+    failure_reason_by_station = [
+        {
+            "device_code": code,
+            "device_name": device_names.get(code, code),
+            "station_no": station_index,
+            "station_label": _station_label(code, station_index, device_names),
+            "reason": reason,
+            "count": count,
+        }
+        for (code, station_index, reason), count in failure_reason_by_station_counts.items()
+    ]
+    failure_reason_by_station.sort(
+        key=lambda row: (
+            row["device_code"],
+            row["station_no"],
+            -int(row["count"]),
+            row["reason"],
+        )
     )
     station_production_rows = []
     for key, metrics in _group_metrics(
@@ -658,6 +702,8 @@ def statistics_snapshot(
         "failure_records": failure_records,
         "failure_by_device": failure_by_device,
         "failure_by_station": failure_by_station,
+        "failure_reason_by_device": failure_reason_by_device,
+        "failure_reason_by_station": failure_reason_by_station,
         "production_rows": production_rows,
         "station_production_rows": station_production_rows,
     }

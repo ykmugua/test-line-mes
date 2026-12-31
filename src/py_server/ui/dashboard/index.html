@@ -145,7 +145,11 @@
               <label class="field-label">工序
                 <select id="stats-step"></select>
               </label>
-              <label class="field-label">设备
+              <div id="stats-unit-switch" class="unit-switch" role="group" aria-label="统计单位">
+                <button class="unit-switch__btn active" type="button" data-stats-unit="device" aria-pressed="true">设备级</button>
+                <button class="unit-switch__btn" type="button" data-stats-unit="station" aria-pressed="false">工位级</button>
+              </div>
+              <label class="field-label"><span id="stats-device-select-label">设备</span>
                 <select id="stats-device"></select>
               </label>
             </div>
@@ -159,7 +163,7 @@
                   <div id="chart-product-pie" class="chart chart-sm"></div>
                 </section>
                 <section class="surface chart-panel">
-                  <div class="section-heading"><div><h3>设备产量排行</h3><p>按最终报告产量统计</p></div><button class="btn small" type="button" data-open-detail="devices">查看详情</button></div>
+                  <div class="section-heading"><div><h3 id="stats-device-ranking-title">设备产量排行</h3><p id="stats-device-ranking-subtitle">按最终报告产量统计</p></div><button class="btn small" type="button" data-open-detail="devices">查看详情</button></div>
                   <div id="chart-device-bar" class="chart chart-sm"></div>
                 </section>
                 <section class="surface chart-panel">

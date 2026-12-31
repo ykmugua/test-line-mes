@@ -745,3 +745,88 @@ def test_statistics_page_uses_minute_range_and_hourly_trend_controls(client):
     assert "const trendRows = isHourly ? (stats.hourly || []) : (stats.daily || [])" in statistics_js
     assert "device.hourly" in statistics_js
     assert "device.daily" in statistics_js
+
+
+def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
+    """统计页 KPI 合并、详情三列占比饼图与设备级/工位级切换静态断言。"""
+    html = client.get("/ui/dashboard/").text
+    statistics_js = client.get("/ui/dashboard/statistics.js").text
+    charts_js = client.get("/ui/dashboard/charts.js").text
+    css = client.get("/ui/dashboard/dashboard.css").text
+
+    # 总览：去掉第 4 张合格率卡，合格/不良卡 hint 内嵌 1 位小数比率，零产量显示 --。
+    assert "target_yield" not in statistics_js
+    assert "目标 ${formatPercent(target)}" not in statistics_js
+    assert "function yieldRateText(metrics)" in statistics_js
+    assert "function failRateText(metrics)" in statistics_js
+    assert 'if (!Number(metrics?.production || 0)) return "--";' in statistics_js
+    assert "合格率 ${escapeHtml(yieldRateText(metrics))} · 通过最终报告 · 查看详情" in statistics_js
+    assert "不合格率 ${escapeHtml(failRateText(metrics))} · 失败最终报告 · 查看详情" in statistics_js
+
+    # 三个数量详情页使用 3 列 grid 并新增设备/工位占比饼图，其它详情页保持 2 列。
+    assert statistics_js.count("detail-chart-grid detail-chart-grid--3") == 3
+    assert ".detail-chart-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }" in css
+    assert ".detail-chart-grid--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }" in css
+    assert ".detail-chart-grid--3 { grid-template-columns: 1fr; }" in css
+    assert "#detail-chart-production-pie" in statistics_js
+    assert "#detail-chart-pass-pie" in statistics_js
+    assert "#detail-chart-fail-pie" in statistics_js
+
+    for text in (
+        "各设备占生产总数比率",
+        "各工位占生产总数比率",
+        "各设备合格数量占合格总数比率",
+        "各工位合格数量占合格总数比率",
+        "各设备不良数量占不良总数比率",
+        "各工位不良数量占不良总数比率",
+        "暂无工位产量数据",
+        "暂无工位合格数据",
+        "暂无工位不良数据",
+    ):
+        assert text in statistics_js, text
+
+    # 工具栏设备级/工位级切换控件。
+    assert 'id="stats-unit-switch"' in html
+    assert 'data-stats-unit="device"' in html
+    assert 'data-stats-unit="station"' in html
+    assert "设备级" in html and "工位级" in html
+    assert 'id="stats-device-select-label"' in html
+    assert 'id="stats-device-ranking-title"' in html
+    assert 'id="stats-device-ranking-subtitle"' in html
+    assert ".unit-switch" in css
+    assert ".unit-switch__btn.active" in css
+    assert "data-stats-unit" in statistics_js
+    assert "options.stations" in statistics_js
+    assert "value: `${item.device_code}|${item.station_no}`" in statistics_js
+    assert "unit: filters.unit" in statistics_js
+    assert "station_no: filters.station_no" in statistics_js
+    assert "_stationMode" in statistics_js
+    assert "station_label" in statistics_js
+
+    # 工位级文案与数据源切换，同时保留设备级文案兼容。
+    for text in (
+        "工位产量排行",
+        "工位产量排行详情",
+        "各工位产量排行",
+        "工位产量统计",
+        "各工位每小时产量趋势",
+        "按工位对比每小时产量",
+        "暂无工位每小时产量数据",
+        "不同工位的不良数量",
+        "按工位失败数量",
+        "涉及工位",
+        "最高产量工位",
+        "平均工位产量",
+        "各设备每小时产量趋势",
+        "按设备对比每小时产量",
+        "暂无设备每小时产量数据",
+    ):
+        assert text in statistics_js, text
+
+    assert "stats.stations" in statistics_js
+    assert "stats.failure_by_station" in statistics_js
+    assert "stats.station_production_rows" in statistics_js
+    assert "stats.stations" in charts_js
+    assert "暂无工位产量数据" in charts_js
+    assert "station_label" in charts_js
+    assert "暂无设备产量数据" in charts_js

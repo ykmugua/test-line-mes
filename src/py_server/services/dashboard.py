@@ -797,6 +797,8 @@ def dashboard_statistics(
     component_code: str | None = None,
     step_no: str | None = None,
     device_code: str | None = None,
+    unit: str = "device",
+    station_no: int | None = None,
 ) -> dict:
     """读取监控统计页数据。"""
     try:
@@ -812,6 +814,8 @@ def dashboard_statistics(
             component_code=(component_code or "").strip() or None,
             step_no=(step_no or "").strip() or None,
             device_code=(device_code or "").strip() or None,
+            unit=(unit or "device").strip() or "device",
+            station_no=station_no,
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc

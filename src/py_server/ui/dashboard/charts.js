@@ -300,15 +300,20 @@ export function renderStatisticsCharts(elements, stats = {}) {
     "暂无产品产量数据",
   );
 
-  const devices = [...(stats.devices || [])]
+  const stationMode = (stats.filters?.unit || "device") === "station";
+  const devices = [...(stationMode ? (stats.stations || []) : (stats.devices || []))]
     .sort((a, b) => Number(b?.range?.production || 0) - Number(a?.range?.production || 0))
     .slice(0, 10);
   renderHorizontalBar(
     elements.deviceBar,
-    devices.map((row) => String(row.device_name || row.device_code || "")),
+    devices.map((row) => String(
+      stationMode
+        ? (row.station_label || `${row.device_name || row.device_code || ""} · 工位 ${Number(row.station_no || 0) + 1}`)
+        : (row.device_name || row.device_code || ""),
+    )),
     devices.map((row) => Number(row?.range?.production || 0)),
     "#2563eb",
-    "暂无设备产量数据",
+    stationMode ? "暂无工位产量数据" : "暂无设备产量数据",
   );
 
   const failures = [...(stats.failures || [])].slice(0, 8);

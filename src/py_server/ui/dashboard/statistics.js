@@ -60,6 +60,15 @@ function percent(metrics) {
   return formatPercent(metrics?.yield_rate);
 }
 
+function yieldRateText(metrics) {
+  return Number(metrics?.production || 0) ? percent(metrics) : "--";
+}
+
+function failRateText(metrics) {
+  if (!Number(metrics?.production || 0)) return "--";
+  return formatPercent(100 - Number(metrics?.yield_rate || 0), 1);
+}
+
 export class StatisticsView {
   constructor(root, { onError } = {}) {
     this.root = root;
@@ -71,6 +80,8 @@ export class StatisticsView {
     this.currentView = "overview";
     this.stats = {};
     this.filters = null;
+    this.unit = "device";
+    this.options = null;
     this.debouncedRefresh = debounce(() => this.refresh(), 650);
     this.elements = {
       presetButtons: [...root.querySelectorAll("[data-preset]")],
@@ -79,6 +90,8 @@ export class StatisticsView {
       process: root.querySelector("#stats-process"),
       component: root.querySelector("#stats-component"),
       step: root.querySelector("#stats-step"),
+      unitButtons: [...root.querySelectorAll("[data-stats-unit]")],
+      deviceLabel: root.querySelector("#stats-device-select-label"),
       device: root.querySelector("#stats-device"),
       refresh: root.querySelector("#stats-refresh"),
       meta: root.querySelector("#stats-meta"),
@@ -86,6 +99,8 @@ export class StatisticsView {
       kpis: root.querySelector("#stats-kpis"),
       overview: root.querySelector("#stats-overview"),
       detail: root.querySelector("#stats-detail"),
+      deviceRankingTitle: root.querySelector("#stats-device-ranking-title"),
+      deviceRankingSubtitle: root.querySelector("#stats-device-ranking-subtitle"),
       charts: {
         productPie: root.querySelector("#chart-product-pie"),
         deviceBar: root.querySelector("#chart-device-bar"),
@@ -93,6 +108,7 @@ export class StatisticsView {
         trend: root.querySelector("#chart-trend"),
       },
     };
+    this._syncUnitUI();
     this._bind();
   }
 
@@ -101,6 +117,9 @@ export class StatisticsView {
       button.addEventListener("click", () => this._setPreset(button.dataset.preset, true));
     });
     this.elements.refresh?.addEventListener("click", () => this.refresh());
+    this.elements.unitButtons.forEach((button) => {
+      button.addEventListener("click", () => this._setUnit(button.dataset.statsUnit));
+    });
     for (const input of [this.elements.startDate, this.elements.endDate]) {
       input?.addEventListener("change", () => this._markCustom());
     }
@@ -168,13 +187,8 @@ export class StatisticsView {
           label: `${item.step_no} · ${item.step_name || ""}`.replace(/ ·$/, ""),
         })),
       );
-      this._populate(
-        this.elements.device,
-        (options.devices || []).map((item) => ({
-          value: item.device_code,
-          label: `${item.device_name || item.device_code} (${item.device_code})`,
-        })),
-      );
+      this.options = options;
+      this._populateDeviceOptions();
       this.optionsLoaded = true;
     } catch (error) {
       this.onError?.(`读取统计筛选项失败：${error.message || error}`);
@@ -189,14 +203,65 @@ export class StatisticsView {
     }).join("");
   }
 
+  _populateDeviceOptions() {
+    const options = this.options || {};
+    if (this.unit === "station") {
+      this._populate(
+        this.elements.device,
+        (options.stations || []).map((item) => ({
+          value: `${item.device_code}|${item.station_no}`,
+          label: item.station_label || `${item.device_name || item.device_code} · 工位 ${Number(item.station_no || 0) + 1}`,
+        })),
+      );
+      return;
+    }
+    this._populate(
+      this.elements.device,
+      (options.devices || []).map((item) => ({
+        value: item.device_code,
+        label: `${item.device_name || item.device_code} (${item.device_code})`,
+      })),
+    );
+  }
+
+  _syncUnitUI({ resetSelection = false } = {}) {
+    const isStation = this.unit === "station";
+    this.elements.unitButtons.forEach((button) => {
+      const active = button.dataset.statsUnit === this.unit;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    if (this.elements.deviceLabel) this.elements.deviceLabel.textContent = isStation ? "工位" : "设备";
+    this._populateDeviceOptions();
+    if (resetSelection && this.elements.device) this.elements.device.value = "";
+  }
+
+  _setUnit(unit) {
+    if (!["device", "station"].includes(unit) || unit === this.unit) return;
+    this.unit = unit;
+    this._syncUnitUI({ resetSelection: true });
+    if (this.loaded) this.refresh();
+  }
+
   _filters() {
+    const unit = this.unit;
+    const selected = this.elements.device?.value || "";
+    let deviceCode = selected || null;
+    let stationNo = null;
+    if (unit === "station" && selected) {
+      const [code, rawStation] = selected.split("|");
+      deviceCode = code || null;
+      stationNo = rawStation !== undefined && rawStation !== "" ? Number(rawStation) : null;
+    }
     return {
       start: minuteValue(this.elements.startDate.value),
       end: minuteValue(this.elements.endDate.value),
       process_code: this.elements.process.value || null,
       component_code: this.elements.component.value || null,
       step_no: this.elements.step.value || null,
-      device_code: this.elements.device.value || null,
+      device_code: deviceCode,
+      unit,
+      station_no: stationNo,
     };
   }
 
@@ -222,6 +287,8 @@ export class StatisticsView {
         component_code: filters.component_code,
         step_no: filters.step_no,
         device_code: filters.device_code,
+        unit: filters.unit,
+        station_no: filters.station_no,
       });
       if (requestId !== this.requestId) return;
       this.loaded = true;
@@ -267,12 +334,19 @@ export class StatisticsView {
 
   _renderOverview(stats) {
     const metrics = stats.range_metrics || {};
-    const target = Number(stats.target_yield || 0);
+    const stationMode = this._stationMode(stats);
     this.elements.kpis.innerHTML = `
       <div class="kpi-card is-clickable" data-open-detail="production" role="button" tabindex="0"><span class="kpi-card__label">总生产数</span><strong class="kpi-card__value">${formatInt(metrics.production)}</strong><span class="kpi-card__hint">区间内最终测试报告 · 查看详情</span></div>
-      <div class="kpi-card is-clickable" data-open-detail="pass" role="button" tabindex="0"><span class="kpi-card__label">合格数量</span><strong class="kpi-card__value text-success">${formatInt(metrics.pass_count)}</strong><span class="kpi-card__hint">通过最终报告 · 查看详情</span></div>
-      <div class="kpi-card is-clickable" data-open-detail="fail" role="button" tabindex="0"><span class="kpi-card__label">不良数量</span><strong class="kpi-card__value text-danger">${formatInt(metrics.fail_count)}</strong><span class="kpi-card__hint">失败最终报告 · 查看详情</span></div>
-      <div class="kpi-card"><span class="kpi-card__label">合格率</span><strong class="kpi-card__value">${percent(metrics)}</strong><span class="kpi-card__hint">目标 ${formatPercent(target)}</span></div>`;
+      <div class="kpi-card is-clickable" data-open-detail="pass" role="button" tabindex="0"><span class="kpi-card__label">合格数量</span><strong class="kpi-card__value text-success">${formatInt(metrics.pass_count)}</strong><span class="kpi-card__hint">合格率 ${escapeHtml(yieldRateText(metrics))} · 通过最终报告 · 查看详情</span></div>
+      <div class="kpi-card is-clickable" data-open-detail="fail" role="button" tabindex="0"><span class="kpi-card__label">不良数量</span><strong class="kpi-card__value text-danger">${formatInt(metrics.fail_count)}</strong><span class="kpi-card__hint">不合格率 ${escapeHtml(failRateText(metrics))} · 失败最终报告 · 查看详情</span></div>`;
+    if (this.elements.deviceRankingTitle) {
+      this.elements.deviceRankingTitle.textContent = stationMode ? "工位产量排行" : "设备产量排行";
+    }
+    if (this.elements.deviceRankingSubtitle) {
+      this.elements.deviceRankingSubtitle.textContent = stationMode
+        ? "按工位最终报告产量统计"
+        : "按最终报告产量统计";
+    }
     if (this.elements.trendHint) {
       this.elements.trendHint.textContent = stats.trend_granularity === "hour"
         ? "每小时总生产、合格与不良数量"
@@ -281,13 +355,19 @@ export class StatisticsView {
     renderStatisticsCharts(this.elements.charts, stats);
   }
 
-  _detailHeader(view) {
+  _detailTitle(view, stats) {
+    if (view === "devices" && this._stationMode(stats)) return "工位产量排行详情";
+    return DETAIL_TITLES[view];
+  }
+
+  _detailHeader(view, stats) {
+    const title = this._detailTitle(view, stats);
     return `
       <div class="detail-head">
         <div>
           <button class="btn small" type="button" data-open-detail="overview">← 返回生产总览</button>
-          <h2>${escapeHtml(DETAIL_TITLES[view])}</h2>
-          <p>MES 生产总览 / ${escapeHtml(DETAIL_TITLES[view])} · ${escapeHtml(this.elements.meta.textContent)}</p>
+          <h2>${escapeHtml(title)}</h2>
+          <p>MES 生产总览 / ${escapeHtml(title)} · ${escapeHtml(this.elements.meta.textContent)}</p>
         </div>
       </div>`;
   }
@@ -301,15 +381,58 @@ export class StatisticsView {
       devices: () => this._renderDevicesDetail(stats),
       failures: () => this._renderFailuresDetail(stats),
     };
-    this.elements.detail.innerHTML = this._detailHeader(view) + renderers[view]();
+    this.elements.detail.innerHTML = this._detailHeader(view, stats) + renderers[view]();
     this._renderDetailCharts(view, stats);
     this._renderDetailTable(view, stats);
   }
 
+  _stationMode(stats = this.stats) {
+    return ((stats?.filters || {}).unit || this.unit) === "station";
+  }
+
   _deviceRows(stats) {
-    return [...(stats.devices || [])].sort(
+    const rows = this._stationMode(stats) ? (stats.stations || []) : (stats.devices || []);
+    return [...rows].sort(
       (a, b) => Number(b?.range?.production || 0) - Number(a?.range?.production || 0),
     );
+  }
+
+  _deviceLabel(row, stationMode) {
+    if (stationMode) {
+      return row.station_label || `${row.device_name || row.device_code || ""} · 工位 ${Number(row.station_no || 0) + 1}`;
+    }
+    return row.device_name || row.device_code || "";
+  }
+
+  _failureDeviceRows(stats) {
+    return this._stationMode(stats) ? (stats.failure_by_station || []) : (stats.failure_by_device || []);
+  }
+
+  _failureRowLabel(row, stationMode) {
+    if (stationMode) {
+      return row.station_label || `${row.device_code || ""} · 工位 ${Number(row.station_no || 0) + 1}`;
+    }
+    return row.device_code || "";
+  }
+
+  _failureRecordLabel(row) {
+    const device = row.device_name || row.device_code || "";
+    return `${device} · 工位 ${Number(row.station_no || 0) + 1}`;
+  }
+
+  _deviceTrendTitles(isHourly, stationMode) {
+    if (stationMode) {
+      return {
+        title: isHourly ? "各工位每小时产量趋势" : "各工位每日产量趋势",
+        subtitle: isHourly ? "按工位对比每小时产量" : "按工位对比每日产量",
+        empty: isHourly ? "暂无工位每小时产量数据" : "暂无工位每日产量数据",
+      };
+    }
+    return {
+      title: isHourly ? "各设备每小时产量趋势" : "各设备每日产量趋势",
+      subtitle: isHourly ? "按设备对比每小时产量" : "按设备对比每日产量",
+      empty: isHourly ? "暂无设备每小时产量数据" : "暂无设备每日产量数据",
+    };
   }
 
   _productRows(stats) {
@@ -321,14 +444,16 @@ export class StatisticsView {
   _renderProductionDetail(stats) {
     const metrics = stats.range_metrics || {};
     const isHourly = stats.trend_granularity === "hour";
+    const stationMode = this._stationMode(stats);
     const devices = this._deviceRows(stats);
     const products = this._productRows(stats);
     const daily = stats.daily || [];
     const dailyCount = Math.max(daily.length, 1);
+    const unitText = stationMode ? "工位" : "设备";
     const cards = metricCards([
       { label: "总生产数量", value: formatInt(metrics.production), hint: "最终报告去重" },
       { label: "涉及产品型号", value: formatInt(products.length), hint: "区间内有报告" },
-      { label: "涉及设备", value: formatInt(devices.length), hint: "区间内有报告" },
+      { label: stationMode ? "涉及工位" : "涉及设备", value: formatInt(devices.length), hint: "区间内有报告" },
       { label: "日均生产数量", value: formatInt(Number(metrics.production || 0) / dailyCount), hint: "按有数据天数均摊" },
     ]);
     return `
@@ -339,16 +464,18 @@ export class StatisticsView {
         "detail-chart-production-daily",
         "chart-lg",
       )}
-      <div class="detail-chart-grid">
-        ${chartPanel("各设备生产数量", "产量从高到低", "detail-chart-production-device")}
+      <div class="detail-chart-grid detail-chart-grid--3">
+        ${chartPanel(stationMode ? "各工位生产数量" : "各设备生产数量", "产量从高到低", "detail-chart-production-device")}
+        ${chartPanel(stationMode ? "各工位占生产总数比率" : "各设备占生产总数比率", "占生产总数比例", "detail-chart-production-pie")}
         ${chartPanel("各产品型号生产数量", "产量从高到低", "detail-chart-production-product")}
       </div>
-      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>生产数量明细</h3><p>设备 × 产品型号</p></div></div><div id="detail-table"></div></section>`;
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>生产数量明细</h3><p>${unitText} × 产品型号</p></div></div><div id="detail-table"></div></section>`;
   }
 
   _renderPassDetail(stats) {
     const metrics = stats.range_metrics || {};
     const isHourly = stats.trend_granularity === "hour";
+    const stationMode = this._stationMode(stats);
     const cards = metricCards([
       { label: "合格总数", value: formatInt(metrics.pass_count), hint: "最终报告通过" },
       { label: "合格率", value: percent(metrics), hint: "合格数 / 总生产数" },
@@ -363,22 +490,25 @@ export class StatisticsView {
         "detail-chart-pass-daily",
         "chart-lg",
       )}
-      <div class="detail-chart-grid">
-        ${chartPanel("各设备合格数量排行", "按合格数量从高到低", "detail-chart-pass-device")}
+      <div class="detail-chart-grid detail-chart-grid--3">
+        ${chartPanel(stationMode ? "各工位合格数量排行" : "各设备合格数量排行", "按合格数量从高到低", "detail-chart-pass-device")}
+        ${chartPanel(stationMode ? "各工位合格数量占合格总数比率" : "各设备合格数量占合格总数比率", "占合格总数比例", "detail-chart-pass-pie")}
         ${chartPanel("各产品型号合格数量排行", "按合格数量从高到低", "detail-chart-pass-product")}
       </div>
-      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>合格数量明细</h3><p>按设备统计</p></div></div><div id="detail-table"></div></section>`;
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>合格数量明细</h3><p>${stationMode ? "按工位统计" : "按设备统计"}</p></div></div><div id="detail-table"></div></section>`;
   }
 
   _renderFailDetail(stats) {
     const metrics = stats.range_metrics || {};
     const isHourly = stats.trend_granularity === "hour";
+    const stationMode = this._stationMode(stats);
     const failures = stats.failures || [];
     const failRate = Number(metrics.production || 0) ? Number(metrics.fail_count || 0) / Number(metrics.production) * 100 : 0;
+    const failureRows = this._failureDeviceRows(stats);
     const cards = metricCards([
       { label: "不良总数", value: formatInt(metrics.fail_count), hint: "失败最终报告" },
       { label: "不良率", value: formatPercent(failRate, 2), hint: "不良数 / 总生产数" },
-      { label: "涉及设备", value: formatInt((stats.failure_by_device || []).length), hint: "有不良记录的设备" },
+      { label: stationMode ? "涉及工位" : "涉及设备", value: formatInt(failureRows.length), hint: stationMode ? "有不良记录的工位" : "有不良记录的设备" },
       { label: "主要不良原因", value: String(failures[0]?.reason || "--"), hint: "最高频失败步骤" },
     ]);
     return `
@@ -389,8 +519,9 @@ export class StatisticsView {
         "detail-chart-fail-daily",
         "chart-lg",
       )}
-      <div class="detail-chart-grid">
-        ${chartPanel("各设备不良数量排行", "按失败数量从高到低", "detail-chart-fail-device")}
+      <div class="detail-chart-grid detail-chart-grid--3">
+        ${chartPanel(stationMode ? "各工位不良数量排行" : "各设备不良数量排行", "按失败数量从高到低", "detail-chart-fail-device")}
+        ${chartPanel(stationMode ? "各工位不良数量占不良总数比率" : "各设备不良数量占不良总数比率", "占不良总数比例", "detail-chart-fail-pie")}
         ${chartPanel("各产品型号不良数量排行", "按失败数量从高到低", "detail-chart-fail-product")}
       </div>
       <section class="surface detail-table-panel"><div class="section-heading"><div><h3>不良数量明细</h3><p>失败记录与失败步骤</p></div></div><div id="detail-table"></div></section>`;
@@ -420,29 +551,34 @@ export class StatisticsView {
   _renderDevicesDetail(stats) {
     const metrics = stats.range_metrics || {};
     const isHourly = stats.trend_granularity === "hour";
+    const stationMode = this._stationMode(stats);
     const devices = this._deviceRows(stats);
     const top = devices[0];
     const avg = devices.length ? Number(metrics.production || 0) / devices.length : 0;
+    const trendTitles = this._deviceTrendTitles(isHourly, stationMode);
+    const unitText = stationMode ? "工位" : "设备";
+    const topLabel = top ? this._deviceLabel(top, stationMode) : "--";
     const cards = metricCards([
-      { label: "设备总数", value: formatInt(devices.length), hint: "区间内有报告" },
+      { label: stationMode ? "工位总数" : "设备总数", value: formatInt(devices.length), hint: "区间内有报告" },
       { label: "总生产数量", value: formatInt(metrics.production), hint: "最终报告去重" },
-      { label: "最高产量设备", value: String(top?.device_name || top?.device_code || "--"), hint: `产量 ${formatInt(top?.range?.production || 0)}` },
-      { label: "平均设备产量", value: formatInt(avg), hint: "总生产数 / 设备数" },
+      { label: stationMode ? "最高产量工位" : "最高产量设备", value: String(topLabel), hint: `产量 ${formatInt(top?.range?.production || 0)}` },
+      { label: stationMode ? "平均工位产量" : "平均设备产量", value: formatInt(avg), hint: stationMode ? "总生产数 / 工位数" : "总生产数 / 设备数" },
     ]);
     return `
       <div class="stats-kpi-grid">${cards}</div>
-      ${chartPanel("各设备产量排行", "按产量从高到低", "detail-chart-devices-bar", "chart-lg")}
+      ${chartPanel(stationMode ? "各工位产量排行" : "各设备产量排行", "按产量从高到低", "detail-chart-devices-bar", "chart-lg")}
       ${chartPanel(
-        isHourly ? "各设备每小时产量趋势" : "各设备每日产量趋势",
-        isHourly ? "按设备对比每小时产量" : "按设备对比每日产量",
+        trendTitles.title,
+        trendTitles.subtitle,
         "detail-chart-devices-trend",
         "chart-lg",
       )}
-      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>设备产量统计</h3><p>产量、合格与不良</p></div></div><div id="detail-table"></div></section>`;
+      <section class="surface detail-table-panel"><div class="section-heading"><div><h3>${unitText}产量统计</h3><p>产量、合格与不良</p></div></div><div id="detail-table"></div></section>`;
   }
 
   _renderFailuresDetail(stats) {
     const metrics = stats.range_metrics || {};
+    const stationMode = this._stationMode(stats);
     const failures = stats.failures || [];
     const failRate = Number(metrics.production || 0) ? Number(metrics.fail_count || 0) / Number(metrics.production) * 100 : 0;
     const cards = metricCards([
@@ -457,37 +593,63 @@ export class StatisticsView {
         ${chartPanel("不良原因数量排行", "失败步骤 TOP 8", "detail-chart-failures-bar")}
         ${chartPanel("不良原因占比", "失败步骤分布", "detail-chart-failures-pie")}
       </div>
-      ${chartPanel("不同设备的不良数量", "按设备失败数量", "detail-chart-failures-device", "chart-lg")}
+      ${chartPanel(stationMode ? "不同工位的不良数量" : "不同设备的不良数量", stationMode ? "按工位失败数量" : "按设备失败数量", "detail-chart-failures-device", "chart-lg")}
       <section class="surface detail-table-panel"><div class="section-heading"><div><h3>不良原因记录</h3><p>失败记录与失败步骤</p></div></div><div id="detail-table"></div></section>`;
   }
 
   _renderDetailCharts(view, stats) {
     const detail = this.elements.detail;
     const isHourly = stats.trend_granularity === "hour";
+    const stationMode = this._stationMode(stats);
+    const unitText = stationMode ? "工位" : "设备";
     const trendRows = isHourly ? (stats.hourly || []) : (stats.daily || []);
     const devices = this._deviceRows(stats);
     const products = this._productRows(stats);
+    const deviceEmpty = stationMode ? "暂无工位产量数据" : "暂无设备产量数据";
     if (view === "production") {
       renderLineChart(detail.querySelector("#detail-chart-production-daily"), trendRows, [["production", "生产数量", "#2563eb"]], "暂无生产趋势数据");
-      renderHorizontalBar(detail.querySelector("#detail-chart-production-device"), devices.map((row) => row.device_name || row.device_code || ""), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无设备产量数据");
+      renderHorizontalBar(detail.querySelector("#detail-chart-production-device"), devices.map((row) => this._deviceLabel(row, stationMode)), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", deviceEmpty);
+      const totalProduction = Number(stats.range_metrics?.production || 0);
+      renderPieChart(
+        detail.querySelector("#detail-chart-production-pie"),
+        totalProduction > 0 ? devices.map((row) => this._deviceLabel(row, stationMode)) : [],
+        totalProduction > 0 ? devices.map((row) => Number(row?.range?.production || 0)) : [],
+        deviceEmpty,
+      );
       renderHorizontalBar(detail.querySelector("#detail-chart-production-product"), products.map((row) => row.component_code || ""), products.map((row) => Number(row?.range?.production || 0)), "#60a5fa", "暂无产品产量数据");
     } else if (view === "pass") {
       renderLineChart(detail.querySelector("#detail-chart-pass-daily"), trendRows, [["pass_count", "合格数量", "#16a34a"]], "暂无合格趋势数据");
       const sortedDevices = [...devices].sort((a, b) => Number(b?.range?.pass_count || 0) - Number(a?.range?.pass_count || 0));
       const sortedProducts = [...products].sort((a, b) => Number(b?.range?.pass_count || 0) - Number(a?.range?.pass_count || 0));
-      renderHorizontalBar(detail.querySelector("#detail-chart-pass-device"), sortedDevices.map((row) => row.device_name || row.device_code || ""), sortedDevices.map((row) => Number(row?.range?.pass_count || 0)), "#16a34a", "暂无设备合格数据");
+      const passEmpty = stationMode ? "暂无工位合格数据" : "暂无设备合格数据";
+      renderHorizontalBar(detail.querySelector("#detail-chart-pass-device"), sortedDevices.map((row) => this._deviceLabel(row, stationMode)), sortedDevices.map((row) => Number(row?.range?.pass_count || 0)), "#16a34a", passEmpty);
+      const totalPass = Number(stats.range_metrics?.pass_count || 0);
+      renderPieChart(
+        detail.querySelector("#detail-chart-pass-pie"),
+        totalPass > 0 ? sortedDevices.map((row) => this._deviceLabel(row, stationMode)) : [],
+        totalPass > 0 ? sortedDevices.map((row) => Number(row?.range?.pass_count || 0)) : [],
+        passEmpty,
+      );
       renderHorizontalBar(detail.querySelector("#detail-chart-pass-product"), sortedProducts.map((row) => row.component_code || ""), sortedProducts.map((row) => Number(row?.range?.pass_count || 0)), "#4ade80", "暂无产品合格数据");
     } else if (view === "fail") {
       renderLineChart(detail.querySelector("#detail-chart-fail-daily"), trendRows, [["fail_count", "不良数量", "#dc2626"]], "暂无不良趋势数据");
-      const failureDevices = stats.failure_by_device || [];
-      renderHorizontalBar(detail.querySelector("#detail-chart-fail-device"), failureDevices.map((row) => row.device_code || ""), failureDevices.map((row) => Number(row.fail_count || 0)), "#dc2626", "暂无设备不良数据");
+      const failureDevices = this._failureDeviceRows(stats);
+      const failEmpty = stationMode ? "暂无工位不良数据" : "暂无设备不良数据";
+      renderHorizontalBar(detail.querySelector("#detail-chart-fail-device"), failureDevices.map((row) => this._failureRowLabel(row, stationMode)), failureDevices.map((row) => Number(row.fail_count || 0)), "#dc2626", failEmpty);
+      const totalFail = Number(stats.range_metrics?.fail_count || 0);
+      renderPieChart(
+        detail.querySelector("#detail-chart-fail-pie"),
+        totalFail > 0 ? failureDevices.map((row) => this._failureRowLabel(row, stationMode)) : [],
+        totalFail > 0 ? failureDevices.map((row) => Number(row.fail_count || 0)) : [],
+        failEmpty,
+      );
       const failedProducts = [...products].sort((a, b) => Number(b?.range?.fail_count || 0) - Number(a?.range?.fail_count || 0));
       renderHorizontalBar(detail.querySelector("#detail-chart-fail-product"), failedProducts.map((row) => row.component_code || ""), failedProducts.map((row) => Number(row?.range?.fail_count || 0)), "#f87171", "暂无产品不良数据");
     } else if (view === "products") {
       renderPieChart(detail.querySelector("#detail-chart-products-pie"), products.map((row) => row.component_code || ""), products.map((row) => Number(row?.range?.production || 0)), "暂无产品产量数据");
       renderHorizontalBar(detail.querySelector("#detail-chart-products-bar"), products.map((row) => row.component_code || ""), products.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无产品产量数据");
     } else if (view === "devices") {
-      renderHorizontalBar(detail.querySelector("#detail-chart-devices-bar"), devices.map((row) => row.device_name || row.device_code || ""), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", "暂无设备产量数据");
+      renderHorizontalBar(detail.querySelector("#detail-chart-devices-bar"), devices.map((row) => this._deviceLabel(row, stationMode)), devices.map((row) => Number(row?.range?.production || 0)), "#2563eb", deviceEmpty);
       const labels = [];
       if (isHourly) {
         for (const item of stats.hourly || []) {
@@ -506,36 +668,49 @@ export class StatisticsView {
       const series = devices.map((device) => {
         const rows = isHourly ? (device.hourly || []) : (device.daily || []);
         const byLabel = new Map(rows.map((item) => [String(item.label || ""), Number(item.production || 0)]));
-        return { name: device.device_name || device.device_code || "", values: labels.map((label) => byLabel.get(label) || 0) };
+        return { name: this._deviceLabel(device, stationMode), values: labels.map((label) => byLabel.get(label) || 0) };
       });
       renderMultiLineChart(
         detail.querySelector("#detail-chart-devices-trend"),
         labels,
         series,
-        isHourly ? "暂无设备每小时产量数据" : "暂无设备每日产量数据",
+        this._deviceTrendTitles(isHourly, stationMode).empty,
       );
     } else if (view === "failures") {
       const failures = stats.failures || [];
       renderHorizontalBar(detail.querySelector("#detail-chart-failures-bar"), failures.slice(0, 8).map((row) => row.reason || ""), failures.slice(0, 8).map((row) => Number(row.count || 0)), "#f59e0b", "暂无不良原因数据");
       renderPieChart(detail.querySelector("#detail-chart-failures-pie"), failures.map((row) => row.reason || ""), failures.map((row) => Number(row.count || 0)), "暂无不良原因数据");
-      const failureDevices = stats.failure_by_device || [];
-      renderHorizontalBar(detail.querySelector("#detail-chart-failures-device"), failureDevices.map((row) => row.device_code || ""), failureDevices.map((row) => Number(row.fail_count || 0)), "#fb923c", "暂无设备不良数据");
+      const failureDevices = this._failureDeviceRows(stats);
+      renderHorizontalBar(detail.querySelector("#detail-chart-failures-device"), failureDevices.map((row) => this._failureRowLabel(row, stationMode)), failureDevices.map((row) => Number(row.fail_count || 0)), "#fb923c", unitText === "工位" ? "暂无工位不良数据" : "暂无设备不良数据");
     }
   }
 
   _renderDetailTable(view, stats) {
     const container = this.elements.detail.querySelector("#detail-table");
+    const stationMode = this._stationMode(stats);
+    const unitText = stationMode ? "工位" : "设备";
     const devices = this._deviceRows(stats);
     const products = this._productRows(stats);
-    const failureColumns = [
-      { key: "time", label: "时间" },
-      { key: "device_code", label: "设备" },
-      { key: "component_code", label: "产品型号" },
-      { key: "barcode", label: "工件条码" },
-      { key: "test_item", label: "失败步骤" },
-    ];
+    const failureRows = stationMode
+      ? (stats.failure_records || []).map((row) => ({ ...row, station: this._failureRecordLabel(row) }))
+      : (stats.failure_records || []);
+    const failureColumns = stationMode
+      ? [
+          { key: "time", label: "时间" },
+          { key: "station", label: "工位" },
+          { key: "component_code", label: "产品型号" },
+          { key: "barcode", label: "工件条码" },
+          { key: "test_item", label: "失败步骤" },
+        ]
+      : [
+          { key: "time", label: "时间" },
+          { key: "device_code", label: "设备" },
+          { key: "component_code", label: "产品型号" },
+          { key: "barcode", label: "工件条码" },
+          { key: "test_item", label: "失败步骤" },
+        ];
     const deviceColumns = [
-      { key: "device", label: "设备" },
+      { key: "device", label: unitText },
       { key: "production", label: "生产数", format: (value) => formatInt(value) },
       { key: "pass_count", label: "合格数", format: (value) => formatInt(value) },
       { key: "fail_count", label: "不良数", format: (value) => formatInt(value) },
@@ -552,25 +727,25 @@ export class StatisticsView {
       renderDataTable(container, {
         maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
         columns: [
-          { key: "device_name", label: "设备" },
+          stationMode ? { key: "station_label", label: "工位" } : { key: "device_name", label: "设备" },
           { key: "component_code", label: "产品型号" },
           { key: "production", label: "生产数", format: (value) => formatInt(value) },
           { key: "pass_count", label: "合格数", format: (value) => formatInt(value) },
           { key: "fail_count", label: "不良数", format: (value) => formatInt(value) },
           { key: "yield_rate", label: "合格率", format: (value) => formatPercent(value, 2) },
         ],
-        rows: stats.production_rows || [],
+        rows: stationMode ? (stats.station_production_rows || []) : (stats.production_rows || []),
         filename: "总生产数明细",
       });
     } else if (view === "pass") {
       renderDataTable(container, {
         maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
         columns: deviceColumns,
-        rows: devices.map((row) => ({ device: row.device_name || row.device_code || "", ...(row.range || {}) })),
+        rows: devices.map((row) => ({ device: this._deviceLabel(row, stationMode), ...(row.range || {}) })),
         filename: "合格数量明细",
       });
     } else if (view === "fail") {
-      renderDataTable(container, { maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS, columns: failureColumns, rows: stats.failure_records || [], filename: "不良数量明细" });
+      renderDataTable(container, { maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS, columns: failureColumns, rows: failureRows, filename: "不良数量明细" });
     } else if (view === "products") {
       renderDataTable(container, {
         maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
@@ -582,11 +757,11 @@ export class StatisticsView {
       renderDataTable(container, {
         maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS,
         columns: deviceColumns,
-        rows: devices.map((row) => ({ device: row.device_name || row.device_code || "", ...(row.range || {}) })),
-        filename: "设备产量统计",
+        rows: devices.map((row) => ({ device: this._deviceLabel(row, stationMode), ...(row.range || {}) })),
+        filename: stationMode ? "工位产量统计" : "设备产量统计",
       });
     } else if (view === "failures") {
-      renderDataTable(container, { maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS, columns: failureColumns, rows: stats.failure_records || [], filename: "不良原因记录" });
+      renderDataTable(container, { maxVisibleRows: DETAIL_TABLE_MAX_VISIBLE_ROWS, columns: failureColumns, rows: failureRows, filename: "不良原因记录" });
     }
   }
 

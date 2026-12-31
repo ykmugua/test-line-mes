@@ -42,6 +42,7 @@ def _filter_records(
     component_code: str | None = None,
     step_no: str | None = None,
     device_code: str | None = None,
+    station_no: int | None = None,
 ) -> list[dict]:
     filters = {
         "process_code": process_code,
@@ -53,6 +54,7 @@ def _filter_records(
     return [
         row for row in records
         if all(str(row.get(key) or "") == value for key, value in active.items())
+        and (station_no is None or int(row.get("station_no") or 0) == station_no)
     ]
 
 
@@ -230,6 +232,36 @@ def _device_names(conn: Conn) -> dict[str, str]:
     }
 
 
+def _station_label(device_code: str, station_no: int, device_names: dict[str, str]) -> str:
+    """生成工位显示标签：设备名（缺省设备编码） · 工位 N（1 基显示）。"""
+    return f"{device_names.get(device_code, device_code)} · 工位 {station_no + 1}"
+
+
+def _station_options(conn: Conn) -> list[dict]:
+    """从设备主数据的未删除设备展开 0 基工位选项，station_count 缺省按 1。"""
+    stations: list[dict] = []
+    for row in rows_to_dicts(conn.execute(select(engine.devices)).fetchall()):
+        if int(row.get("deleted") or 0):
+            continue
+        device_code = str(row.get("device_code") or "")
+        if not device_code:
+            continue
+        device_name = str(row.get("device_name") or device_code)
+        raw_count = row.get("station_count")
+        station_count = max(1, int(raw_count)) if raw_count is not None else 1
+        for station_no in range(station_count):
+            stations.append(
+                {
+                    "device_code": device_code,
+                    "device_name": device_name,
+                    "station_no": station_no,
+                    "station_label": f"{device_name} · 工位 {station_no + 1}",
+                }
+            )
+    stations.sort(key=lambda item: (item["device_code"], item["station_no"]))
+    return stations
+
+
 def statistics_options(conn: Conn | None = None) -> dict:
     """返回统计页筛选选项，选项来自主数据与最终报告快照。"""
     if conn is None:
@@ -278,6 +310,7 @@ def statistics_options(conn: Conn | None = None) -> dict:
             {"device_code": value, "device_name": device_names.get(value, value)}
             for value in sorted(value for value in devices if value)
         ],
+        "stations": _station_options(conn),
         "years": years,
     }
 
@@ -333,9 +366,15 @@ def statistics_snapshot(
     component_code: str | None = None,
     step_no: str | None = None,
     device_code: str | None = None,
+    unit: str = "device",
+    station_no: int | None = None,
     conn: Conn | None = None,
 ) -> dict:
     """返回固定 KPI、区间趋势与明细；区间端点按分钟闭区间解释。"""
+    if unit not in {"device", "station"}:
+        raise ValueError("统计单位仅支持 device 或 station")
+    if station_no is not None and station_no < 0:
+        raise ValueError("工位号不能小于 0")
     range_start, range_end = _resolve_time_range(
         start=start,
         end=end,
@@ -360,15 +399,19 @@ def statistics_snapshot(
                 component_code=component_code,
                 step_no=step_no,
                 device_code=device_code,
+                unit=unit,
+                station_no=station_no,
                 conn=own,
             )
 
+    station_filter = station_no if unit == "station" else None
     records = _filter_records(
         _final_records(conn),
         process_code=process_code,
         component_code=component_code,
         step_no=step_no,
         device_code=device_code,
+        station_no=station_filter,
     )
     canonical = _latest_per_barcode(records)
     now = datetime.now(config.timezone())
@@ -417,6 +460,47 @@ def statistics_snapshot(
             }
         )
 
+    station_rows = []
+    station_keys = sorted(
+        {
+            (str(row.get("device_code") or ""), int(row.get("station_no") or 0))
+            for row in records
+            if row.get("device_code")
+        }
+    )
+    for code, station_index in station_keys:
+        station_all = _latest_per_barcode(
+            row
+            for row in records
+            if str(row.get("device_code") or "") == code
+            and int(row.get("station_no") or 0) == station_index
+        )
+        station_range = [
+            row for row in station_all if range_start <= row["ts"] < range_end_exclusive
+        ]
+        station_rows.append(
+            {
+                "device_code": code,
+                "device_name": device_names.get(code, code),
+                "station_no": station_index,
+                "station_label": _station_label(code, station_index, device_names),
+                "range": _metrics(station_range),
+                "today": _metrics(
+                    row for row in station_range if _day_start(today) <= row["ts"] < tomorrow_start
+                ),
+                "month": _metrics(
+                    row for row in station_range if month_start <= row["ts"] < tomorrow_start
+                ),
+                "cumulative": _metrics(station_all),
+                "daily": _series(station_range, lambda ts: ts.strftime("%m-%d")),
+                "hourly": (
+                    _hourly_series(station_range, hour_starts)
+                    if trend_granularity == "hour"
+                    else []
+                ),
+            }
+        )
+
     product_rows = []
     for code in sorted(
         {str(row.get("component_code") or "") for row in records if row.get("component_code")}
@@ -458,6 +542,7 @@ def statistics_snapshot(
                     "time": row["ts"].strftime("%Y/%m/%d %H:%M:%S"),
                     "device_code": str(row.get("device_code") or ""),
                     "device_name": device_names.get(str(row.get("device_code") or ""), ""),
+                    "station_no": int(row.get("station_no") or 0),
                     "component_code": str(row.get("component_code") or ""),
                     "barcode": str(row.get("barcode") or ""),
                     "test_item": "、".join(steps),
@@ -488,6 +573,50 @@ def statistics_snapshot(
         ).items()
     ]
     failure_by_device.sort(key=lambda row: (-int(row["fail_count"]), row["device_code"]))
+    failure_by_station = []
+    for (code, station_index), metrics in _group_metrics(
+        (row for row in range_records if row.get("result") != TEST_RESULT_PASS),
+        lambda row: (str(row.get("device_code") or ""), int(row.get("station_no") or 0)),
+    ).items():
+        failure_by_station.append(
+            {
+                "device_code": code,
+                "station_no": station_index,
+                "station_label": _station_label(code, station_index, device_names),
+                **metrics,
+            }
+        )
+    failure_by_station.sort(
+        key=lambda row: (-int(row["fail_count"]), row["device_code"], row["station_no"])
+    )
+    station_production_rows = []
+    for key, metrics in _group_metrics(
+        range_records,
+        lambda row: (
+            str(row.get("device_code") or ""),
+            int(row.get("station_no") or 0),
+            str(row.get("component_code") or ""),
+        ),
+    ).items():
+        code, station_index, component_code = key
+        station_production_rows.append(
+            {
+                "device_code": code,
+                "device_name": device_names.get(code, code),
+                "station_no": station_index,
+                "station_label": _station_label(code, station_index, device_names),
+                "component_code": component_code,
+                **metrics,
+            }
+        )
+    station_production_rows.sort(
+        key=lambda row: (
+            -int(row["production"]),
+            row["device_code"],
+            row["station_no"],
+            row["component_code"],
+        )
+    )
 
     return {
         "line_name": "当前产线",
@@ -496,6 +625,8 @@ def statistics_snapshot(
             "component_code": component_code or "",
             "step_no": step_no or "",
             "device_code": device_code or "",
+            "unit": unit,
+            **({"station_no": station_no} if station_no is not None else {}),
         },
         "windows": {
             "monthly": {"start_year": monthly_start_year, "end_year": monthly_end_year},
@@ -518,6 +649,7 @@ def statistics_snapshot(
         "trend_granularity": trend_granularity,
         "hourly": hourly_records,
         "devices": detail_rows,
+        "stations": station_rows,
         "products": product_rows,
         "failures": [
             {"reason": reason, "count": count}
@@ -525,5 +657,7 @@ def statistics_snapshot(
         ],
         "failure_records": failure_records,
         "failure_by_device": failure_by_device,
+        "failure_by_station": failure_by_station,
         "production_rows": production_rows,
+        "station_production_rows": station_production_rows,
     }

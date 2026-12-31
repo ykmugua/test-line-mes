@@ -45,6 +45,8 @@ def ui_dashboard_statistics(
     component_code: str | None = None,
     step_no: str | None = None,
     device_code: str | None = None,
+    unit: str = "device",
+    station_no: int | None = None,
 ) -> dict:
     """读取监控统计页数据。"""
     require_feature("test_report")
@@ -60,6 +62,8 @@ def ui_dashboard_statistics(
         component_code=component_code,
         step_no=step_no,
         device_code=device_code,
+        unit=unit,
+        station_no=station_no,
     )
 
 

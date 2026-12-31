@@ -117,7 +117,6 @@ export class StatisticsView {
     this.requestId = 0;
     this.route = { parent: null, tab: null };
     this.currentView = "overview";
-    this.compositionMode = "products";
     this.stats = {};
     this.filters = null;
     this.unit = "device";
@@ -139,20 +138,15 @@ export class StatisticsView {
       kpis: root.querySelector("#stats-kpis"),
       overview: root.querySelector("#stats-overview"),
       detail: root.querySelector("#stats-detail"),
-      compositionModeButtons: [...root.querySelectorAll("[data-composition-mode]")],
-      compositionPanels: [...root.querySelectorAll("[data-composition-panel]")],
-      compositionUnitToggle: root.querySelector("#stats-composition-unit-toggle"),
       deviceRankingTitle: root.querySelector("#stats-device-ranking-title"),
       deviceRankingSubtitle: root.querySelector("#stats-device-ranking-subtitle"),
       charts: {
-        productPie: root.querySelector("#chart-product-pie"),
         deviceBar: root.querySelector("#chart-device-bar"),
         failureBar: root.querySelector("#chart-failure-bar"),
         trend: root.querySelector("#chart-trend"),
       },
     };
     this._syncUnitUI();
-    this._syncCompositionUI();
     this._bind();
   }
 
@@ -178,12 +172,6 @@ export class StatisticsView {
       if (tabTrigger && this.route.parent && this.root.contains(tabTrigger)) {
         event.preventDefault();
         this._showDetail(this.route.parent, tabTrigger.dataset.detailTab || "overview");
-        return;
-      }
-      const compositionTrigger = event.target.closest("[data-composition-mode]");
-      if (compositionTrigger && this.root.contains(compositionTrigger)) {
-        event.preventDefault();
-        this._setCompositionMode(compositionTrigger.dataset.compositionMode);
       }
     });
     this.root.addEventListener("keydown", (event) => {
@@ -202,25 +190,6 @@ export class StatisticsView {
       return;
     }
     this._showDetail(target, trigger.dataset.detailTab || "overview");
-  }
-
-  _setCompositionMode(mode) {
-    if (!["products", "units"].includes(mode) || mode === this.compositionMode) return;
-    this.compositionMode = mode;
-    this._syncCompositionUI();
-    if (this.loaded && !this.route.parent) this._renderOverviewCharts(this.stats);
-    window.requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-  }
-
-  _syncCompositionUI() {
-    this.elements.compositionModeButtons.forEach((button) => {
-      const active = button.dataset.compositionMode === this.compositionMode;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-pressed", active ? "true" : "false");
-    });
-    this.elements.compositionPanels.forEach((panel) => {
-      panel.hidden = panel.dataset.compositionPanel !== this.compositionMode;
-    });
   }
 
   _markCustom() {
@@ -315,7 +284,6 @@ export class StatisticsView {
       button.setAttribute("aria-pressed", active ? "true" : "false");
     });
     if (this.elements.deviceLabel) this.elements.deviceLabel.textContent = isStation ? "工位" : "设备";
-    if (this.elements.compositionUnitToggle) this.elements.compositionUnitToggle.textContent = isStation ? "按工位" : "按设备";
     this._populateDeviceOptions();
     if (resetSelection && this.elements.device) this.elements.device.value = "";
   }
@@ -452,8 +420,6 @@ export class StatisticsView {
         </span>
         <span class="kpi-card__hint">失败最终报告 · 查看详情</span>
       </div>`;
-    const unitText = stationMode ? "工位" : "设备";
-    if (this.elements.compositionUnitToggle) this.elements.compositionUnitToggle.textContent = `按${unitText}`;
     if (this.elements.deviceRankingTitle) {
       this.elements.deviceRankingTitle.textContent = stationMode ? "工位产量排行" : "设备产量排行";
     }
@@ -467,14 +433,12 @@ export class StatisticsView {
         ? "每小时总生产、合格与不良数量"
         : "每日总生产、合格与不良数量";
     }
-    this._syncCompositionUI();
     this._renderOverviewCharts(stats);
   }
 
   _renderOverviewCharts(stats) {
     renderStatisticsCharts({
-      productPie: this.compositionMode === "products" ? this.elements.charts.productPie : null,
-      deviceBar: this.compositionMode === "units" ? this.elements.charts.deviceBar : null,
+      deviceBar: this.elements.charts.deviceBar,
       failureBar: this.elements.charts.failureBar,
       trend: this.elements.charts.trend,
     }, stats);

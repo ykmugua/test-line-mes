@@ -28,7 +28,10 @@ def test_web_dashboard_page_and_assets_are_served_offline(client, isolated):
     assert 'id="open-device-manager"' in page.text
     assert 'id="account-button"' in page.text
     assert 'id="stats-detail"' in page.text
-    assert 'data-open-detail="production" data-detail-tab="products"' in page.text
+    assert 'data-open-detail="production" data-detail-tab="units"' in page.text
+    assert 'data-open-detail="production" data-detail-tab="products"' not in page.text
+    assert 'id="chart-product-pie"' not in page.text
+    assert "data-composition-mode" not in page.text
     assert 'data-open-detail="products"' not in page.text
     assert 'data-open-detail="devices"' not in page.text
     assert 'data-open-detail="failures"' not in page.text
@@ -884,31 +887,42 @@ def test_statistics_information_architecture_parent_details_and_tabs(client):
     """总览构成分组、三个父详情页、子页签与统一入口映射。"""
     html = client.get("/ui/dashboard/").text
     statistics_js = client.get("/ui/dashboard/statistics.js").text.replace("\r\n", "\n").replace("\r", "\n")
+    charts_js = client.get("/ui/dashboard/charts.js").text.replace("\r\n", "\n").replace("\r", "\n")
     css = client.get("/ui/dashboard/dashboard.css").text
 
-    # 总览只有 3 张 KPI 和 2 个构成分组，生产拆分在面板内切换。
+    # 总览只有 3 张 KPI 和 2 个构成分组；生产构成只保留设备/工位产量排行柱图。
     assert 'id="stats-kpis" class="stats-kpi-grid stats-kpi-grid--3"' in html
     assert "生产构成 · 总生产数" in html
     assert "不良构成 · 失败步骤" in html
-    assert html.count('class="surface chart-panel composition-panel"') == 2
+    assert html.count('class="surface chart-panel stats-composition-card"') == 2
     assert 'class="stats-composition-grid"' in html
-    assert 'data-composition-mode="products"' in html
-    assert 'data-composition-mode="units"' in html
-    assert 'data-composition-panel="products"' in html
-    assert 'data-composition-panel="units"' in html
-    assert "产品型号产量占比" in html
+    assert "composition-switch" not in html
+    assert "data-composition-mode" not in html
+    assert "data-composition-panel" not in html
+    assert "chart-product-pie" not in html
+    assert "产品型号产量占比" not in html
+    assert html.count('id="chart-device-bar"') == 1
+    assert html.count('data-open-detail="production" data-detail-tab="units"') == 1
+    assert 'data-open-detail="production" data-detail-tab="products"' not in html
+    assert '<h4 id="stats-device-ranking-title">设备产量排行</h4>' in html
+    assert '<p id="stats-device-ranking-subtitle">按设备最终报告产量统计</p>' in html
     assert "按失败步骤计数" in html
     assert "单条不良报告可能有多个失败步骤" in html
+    assert 'id="chart-failure-bar"' in html
+    assert 'data-open-detail="fail" data-detail-tab="reasons"' in html
     assert 'class="stats-chart-grid"' not in html
     assert 'data-open-detail="products"' not in html
     assert 'data-open-detail="devices"' not in html
     assert 'data-open-detail="failures"' not in html
     assert ".stats-composition-grid" in css
-    assert ".composition-switch" in css
+    assert ".stats-composition-card" in css
+    assert ".composition-switch" not in css
+    assert ".composition-view" not in css
+    assert ".composition-panel" not in css
     assert ".stats-composition-grid { grid-template-columns: 1fr; }" in css
     assert ".detail-chart-grid { grid-template-columns: minmax(0, 1fr); }" in css
 
-    # 统一路由状态与总览入口映射。
+    # 统一路由状态与总览入口映射；总览只渲染排行、不良原因和趋势。
     assert "this.route = { parent: null, tab: null }" in statistics_js
     assert '_showDetail(parent, tab = "overview")' in statistics_js
     assert "this.route = { parent, tab: nextTab }" in statistics_js
@@ -921,9 +935,25 @@ def test_statistics_information_architecture_parent_details_and_tabs(client):
     assert 'data-open-detail="production" data-detail-tab="overview"' in statistics_js
     assert 'data-open-detail="pass" data-detail-tab="overview"' in statistics_js
     assert 'data-open-detail="fail" data-detail-tab="overview"' in statistics_js
-    assert 'data-open-detail="fail" data-detail-tab="reasons"' in html
-    assert 'data-open-detail="production" data-detail-tab="products"' in html
-    assert 'data-open-detail="production" data-detail-tab="units"' in html
+    assert "deviceBar: this.elements.charts.deviceBar" in statistics_js
+    assert "failureBar: this.elements.charts.failureBar" in statistics_js
+    assert "trend: this.elements.charts.trend" in statistics_js
+    for removed in (
+        "compositionMode",
+        "_setCompositionMode",
+        "_syncCompositionUI",
+        "compositionModeButtons",
+        "compositionPanels",
+        "data-composition-mode",
+        "chart-product-pie",
+        "productPie",
+    ):
+        assert removed not in statistics_js, removed
+    assert "productPie" not in charts_js
+    assert "renderPieChart(elements.productPie" not in charts_js
+    assert "stationMode ? \"工位产量排行\" : \"设备产量排行\"" in statistics_js
+    assert '? "按工位最终报告产量统计"' in statistics_js
+    assert ': "按设备最终报告产量统计"' in statistics_js
 
     # 三个父详情页及各自子页签。
     assert '''production: {
@@ -958,24 +988,38 @@ def test_statistics_information_architecture_parent_details_and_tabs(client):
     assert ".detail-tabs" in css
     assert "flex-wrap: wrap" in css
 
+    # 总生产数详情的产品型号、设备/工位两套图表、趋势和聚合表全部保留。
+    assert '"production:products": () => this._renderProductionProducts(stats)' in statistics_js
+    assert '"production:units": () => this._renderProductionUnits(stats)' in statistics_js
+    for chart_id in (
+        "detail-chart-production-product",
+        "detail-chart-production-product-pie",
+        "detail-chart-production-device",
+        "detail-chart-production-pie",
+        "detail-chart-devices-trend",
+    ):
+        assert chart_id in statistics_js
+    assert "renderPieChart" in charts_js
+    assert "stats.production_rows" in statistics_js
+    assert "stats.station_production_rows" in statistics_js
+
     # 生产与合格明细使用设备/工位 × 产品型号聚合表，不展示条码级列表。
     assert '"production:records": () => this._renderProductionRecords(stats)' in statistics_js
     assert '"pass:records": () => this._renderPassRecords(stats)' in statistics_js
     assert 'this._renderAggregateRows(container, stats, stationMode, "production", "总生产数明细")' in statistics_js
     assert 'this._renderAggregateRows(container, stats, stationMode, "pass", "合格明细")' in statistics_js
-    assert "stats.production_rows" in statistics_js
-    assert "stats.station_production_rows" in statistics_js
     assert "生产明细" in statistics_js
     assert "合格明细" in statistics_js
 
-    # 不良详情同时呈现失败最终报告数与失败步骤次数，语义口径明确。
+    # 不良详情同时呈现失败最终报告数与失败步骤次数，交叉图数据入口保留。
     assert 'label: "不良总数"' in statistics_js
     assert 'label: "失败步骤次数"' in statistics_js
     assert "stats.failures || []" in statistics_js
     assert "_failureStepsTotal(stats)" in statistics_js
+    assert "failure_reason_by_device" in statistics_js
+    assert "failure_reason_by_station" in statistics_js
     assert "按失败步骤计数，单条不良报告可能有多个失败步骤" in statistics_js
     assert "detail-note" in statistics_js
     assert ".detail-note" in css
     assert "detail-chart-fail-product-pie" in statistics_js
     assert "detail-chart-pass-product-pie" in statistics_js
-    assert "detail-chart-production-product-pie" in statistics_js

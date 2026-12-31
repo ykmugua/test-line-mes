@@ -385,16 +385,6 @@ export function disposeChartsIn(root) {
 }
 
 export function renderStatisticsCharts(elements, stats = {}) {
-  const products = [...(stats.products || [])].sort(
-    (a, b) => Number(b?.range?.production || 0) - Number(a?.range?.production || 0),
-  );
-  renderPieChart(
-    elements.productPie,
-    products.map((row) => String(row.component_code || "")),
-    products.map((row) => Number(row?.range?.production || 0)),
-    "暂无产品产量数据",
-  );
-
   const stationMode = (stats.filters?.unit || "device") === "station";
   const devices = [...(stationMode ? (stats.stations || []) : (stats.devices || []))]
     .sort((a, b) => Number(b?.range?.production || 0) - Number(a?.range?.production || 0))

@@ -353,6 +353,310 @@ def device_today_metrics(conn: Conn | None = None) -> dict[tuple[str, str, int],
     return result
 
 
+_FAILURE_MULTIDIM_DIMENSIONS = (
+    ("component", "组件/产品型号"),
+    ("device", "设备"),
+    ("station", "工位"),
+    ("fixture", "治具"),
+    ("fixture_unit", "治具测试单元"),
+    ("program", "程序"),
+)
+_FAILURE_MULTIDIM_LABELS = dict(_FAILURE_MULTIDIM_DIMENSIONS)
+
+
+def _normalize_dimension_text(value) -> str:
+    text = str(value or "").strip()
+    if not text or text == "/":
+        return ""
+    return text
+
+
+def _normalize_dimension_index(value) -> int | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        index = int(text)
+    except (TypeError, ValueError):
+        return None
+    return index if index >= 0 else None
+
+
+def _failure_dimension_value(
+    row: dict,
+    dimension: str,
+    device_names: dict[str, str],
+) -> tuple[str, str]:
+    """返回多维失败分析的规范化键与可读标签。"""
+    if dimension == "component":
+        component = _normalize_dimension_text(row.get("component_code"))
+        return component, component or "未记录型号"
+
+    if dimension == "device":
+        device = _normalize_dimension_text(row.get("device_code"))
+        return device, (device_names.get(device, device) if device else "未记录设备")
+
+    if dimension == "station":
+        device = _normalize_dimension_text(row.get("device_code"))
+        station_no = _normalize_dimension_index(row.get("station_no"))
+        if device and station_no is not None:
+            return f"{device}|{station_no}", _station_label(device, station_no, device_names)
+        if device:
+            return f"{device}|", f"{device_names.get(device, device)} · 未记录工位"
+        if station_no is not None:
+            return f"|{station_no}", f"未记录设备 · 工位 {station_no + 1}"
+        return "", "未记录工位"
+
+    if dimension == "fixture":
+        fixture = _normalize_dimension_text(row.get("fixture_code"))
+        return fixture, fixture or "未记录治具"
+
+    if dimension == "fixture_unit":
+        fixture = _normalize_dimension_text(row.get("fixture_code"))
+        unit_no = _normalize_dimension_index(row.get("fixture_unit_no"))
+        if fixture and unit_no is not None:
+            return f"{fixture}|{unit_no}", f"{fixture} · 单元 {unit_no + 1}"
+        if fixture:
+            return f"{fixture}|", f"{fixture} · 未记录单元"
+        if unit_no is not None:
+            return f"|{unit_no}", f"未记录治具 · 单元 {unit_no + 1}"
+        return "", "未记录单元"
+
+    if dimension == "program":
+        program_code = _normalize_dimension_text(row.get("program_code"))
+        program_version = _normalize_dimension_text(row.get("program_version"))
+        if program_code and program_version:
+            return f"{program_code}|{program_version}", f"{program_code} · {program_version}"
+        if program_code:
+            return f"{program_code}|", program_code
+        if program_version:
+            return f"|{program_version}", program_version
+        return "", "未记录程序"
+
+    raise ValueError(f"不支持的分析维度：{dimension}")
+
+
+def failure_multidim_snapshot(
+    *,
+    start: str | date | datetime | None = None,
+    end: str | date | datetime | None = None,
+    process_code: str | None = None,
+    component_code: str | None = None,
+    step_no: str | None = None,
+    device_code: str | None = None,
+    unit: str = "device",
+    station_no: int | None = None,
+    dimensions: list[str] | None = None,
+    values: dict[str, list[str]] | None = None,
+    conn: Conn | None = None,
+) -> dict:
+    """按所选维度组合分析失败最终报告；失败原因按失败步骤计数。"""
+    if unit not in {"device", "station"}:
+        raise ValueError("统计单位仅支持 device 或 station")
+    if station_no is not None and station_no < 0:
+        raise ValueError("工位号不能小于 0")
+    range_start, range_end = _resolve_time_range(
+        start=start,
+        end=end,
+        daily_start_date=None,
+        daily_end_date=None,
+    )
+    if conn is None:
+        with with_read_conn() as own:
+            return failure_multidim_snapshot(
+                start=range_start,
+                end=range_end,
+                process_code=process_code,
+                component_code=component_code,
+                step_no=step_no,
+                device_code=device_code,
+                unit=unit,
+                station_no=station_no,
+                dimensions=dimensions,
+                values=values,
+                conn=own,
+            )
+
+    selected_dimensions = [str(item) for item in (dimensions or [])]
+    if not selected_dimensions:
+        raise ValueError("请至少选择一个分析维度")
+    unknown_dimensions = [item for item in selected_dimensions if item not in _FAILURE_MULTIDIM_LABELS]
+    if unknown_dimensions:
+        raise ValueError(f"不支持的分析维度：{', '.join(unknown_dimensions)}")
+    if len(set(selected_dimensions)) != len(selected_dimensions):
+        raise ValueError("分析维度不能重复")
+
+    value_filters = values or {}
+    for key, selected_values in value_filters.items():
+        if key not in _FAILURE_MULTIDIM_LABELS:
+            raise ValueError(f"不支持的分析维度：{key}")
+        if key not in selected_dimensions:
+            raise ValueError(f"维度值筛选必须对应已选分析维度：{key}")
+        if not isinstance(selected_values, list) or any(not isinstance(item, str) for item in selected_values):
+            raise ValueError(f"{_FAILURE_MULTIDIM_LABELS[key]}筛选值格式不正确")
+
+    station_filter = station_no if unit == "station" else None
+    records = _filter_records(
+        _final_records(conn),
+        process_code=process_code,
+        component_code=component_code,
+        step_no=step_no,
+        device_code=device_code,
+        station_no=station_filter,
+    )
+    canonical = _latest_per_barcode(records)
+    range_end_exclusive = range_end + timedelta(minutes=1)
+    failure_rows = [
+        row
+        for row in canonical
+        if range_start <= row["ts"] < range_end_exclusive and row.get("result") != TEST_RESULT_PASS
+    ]
+    device_names = _device_names(conn)
+    decorated_rows = [
+        (
+            row,
+            {
+                dimension: _failure_dimension_value(row, dimension, device_names)
+                for dimension, _ in _FAILURE_MULTIDIM_DIMENSIONS
+            },
+        )
+        for row in failure_rows
+    ]
+
+    options_by_dimension: dict[str, list[dict]] = {}
+    for dimension, _ in _FAILURE_MULTIDIM_DIMENSIONS:
+        options: dict[str, str] = {}
+        for _, dimension_values in decorated_rows:
+            key, label = dimension_values[dimension]
+            options.setdefault(key, label)
+        options_by_dimension[dimension] = [
+            {"key": key, "value": key, "label": label}
+            for key, label in sorted(options.items(), key=lambda item: (item[1], item[0]))
+        ]
+
+    allowed_values: dict[str, set[str]] = {}
+    for dimension in selected_dimensions:
+        requested = value_filters.get(dimension)
+        if requested is None or not requested:
+            continue
+        known_keys = {item["key"] for item in options_by_dimension[dimension]}
+        invalid_values = [item for item in requested if item not in known_keys]
+        if invalid_values:
+            raise ValueError(
+                f"{_FAILURE_MULTIDIM_LABELS[dimension]}筛选值不存在：{', '.join(invalid_values)}"
+            )
+        allowed_values[dimension] = set(requested)
+
+    analysis_rows = [
+        (row, dimension_values)
+        for row, dimension_values in decorated_rows
+        if all(
+            dimension not in allowed_values
+            or dimension_values[dimension][0] in allowed_values[dimension]
+            for dimension in selected_dimensions
+        )
+    ]
+
+    grouped: dict[str, dict] = {}
+    overall_reason_counts: dict[str, int] = {}
+    total_failure_steps = 0
+    for row, dimension_values in analysis_rows:
+        identity = [dimension_values[dimension][0] for dimension in selected_dimensions]
+        group_key = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
+        labels = {dimension: dimension_values[dimension][1] for dimension in selected_dimensions}
+        normalized_values = {dimension: dimension_values[dimension][0] for dimension in selected_dimensions}
+        covered_dimensions = {
+            dimension
+            for dimension, covering_dimension in (
+                ("device", "station"),
+                ("fixture", "fixture_unit"),
+            )
+            if covering_dimension in labels
+        }
+        display_label = " · ".join(
+            label
+            for dimension, label in labels.items()
+            if dimension not in covered_dimensions
+        )
+        steps = _fail_steps(row) or ["未记录失败步骤"]
+        group = grouped.get(group_key)
+        if group is None:
+            group = {
+                "key": group_key,
+                "values": normalized_values,
+                "labels": labels,
+                "label": display_label,
+                "failure_reports": 0,
+                "failure_steps": 0,
+                "reasons": {},
+            }
+            grouped[group_key] = group
+        group["failure_reports"] += 1
+        group["failure_steps"] += len(steps)
+        reason_counts = dict(group["reasons"])
+        for step in steps:
+            overall_reason_counts[step] = overall_reason_counts.get(step, 0) + 1
+            reason_counts[step] = reason_counts.get(step, 0) + 1
+        group["reasons"] = reason_counts
+        total_failure_steps += len(steps)
+
+    groups = list(grouped.values())
+    for group in groups:
+        group["reasons"] = {
+            reason: count
+            for reason, count in sorted(
+                group["reasons"].items(),
+                key=lambda item: (-int(item[1]), item[0]),
+            )
+        }
+    groups.sort(
+        key=lambda group: (
+            -int(group["failure_steps"]),
+            -int(group["failure_reports"]),
+            group["label"],
+            group["key"],
+        )
+    )
+
+    return {
+        "filters": {
+            "start": range_start.strftime("%Y-%m-%dT%H:%M"),
+            "end": range_end.strftime("%Y-%m-%dT%H:%M"),
+            "process_code": process_code or "",
+            "component_code": component_code or "",
+            "step_no": step_no or "",
+            "device_code": device_code or "",
+            "unit": unit,
+            **({"station_no": station_no} if station_no is not None else {}),
+        },
+        "active_dimensions": [
+            {"key": dimension, "label": _FAILURE_MULTIDIM_LABELS[dimension]}
+            for dimension in selected_dimensions
+        ],
+        "dimensions": [
+            {
+                "key": dimension,
+                "label": label,
+                "active": dimension in selected_dimensions,
+                "values": options_by_dimension[dimension],
+            }
+            for dimension, label in _FAILURE_MULTIDIM_DIMENSIONS
+        ],
+        "groups": groups,
+        "reasons": [
+            {"reason": reason, "count": count}
+            for reason, count in sorted(
+                overall_reason_counts.items(),
+                key=lambda item: (-int(item[1]), item[0]),
+            )
+        ],
+        "total_failure_reports": len(analysis_rows),
+        "total_failure_steps": total_failure_steps,
+    }
+
+
 def statistics_snapshot(
     *,
     start: str | date | datetime | None = None,

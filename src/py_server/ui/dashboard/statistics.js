@@ -23,9 +23,18 @@ const DETAIL_CONFIGS = {
   },
   fail: {
     title: "不良数量详情",
-    tabs: ["overview", "reasons", "units", "products", "records"],
+    tabs: ["overview", "reasons", "multidim", "records"],
   },
 };
+
+const MULTIDIM_DIMENSIONS = [
+  { key: "component", label: "组件/产品型号" },
+  { key: "device", label: "设备" },
+  { key: "station", label: "工位" },
+  { key: "fixture", label: "治具" },
+  { key: "fixture_unit", label: "治具测试单元" },
+  { key: "program", label: "程序" },
+];
 
 const DETAIL_TABLE_MAX_VISIBLE_ROWS = 10;
 
@@ -76,6 +85,7 @@ function detailTabLabel(parent, tab, stationMode) {
   if (tab === "products") return "按产品型号";
   if (tab === "units") return stationMode ? "按工位" : "按设备";
   if (tab === "reasons") return "按不良原因";
+  if (tab === "multidim") return "多维分析";
   if (tab === "records") {
     if (parent === "production") return "生产明细";
     if (parent === "pass") return "合格明细";
@@ -117,6 +127,16 @@ export class StatisticsView {
     this.requestId = 0;
     this.route = { parent: null, tab: null };
     this.currentView = "overview";
+    this.failureMultidim = {
+      dimensions: null,
+      selectedValues: {},
+      filterKey: "",
+      data: null,
+      loading: false,
+      error: "",
+      requestId: 0,
+      requestKey: "",
+    };
     this.stats = {};
     this.filters = null;
     this.unit = "device";
@@ -162,6 +182,12 @@ export class StatisticsView {
       input?.addEventListener("change", () => this._markCustom());
     }
     this.root.addEventListener("click", (event) => {
+      const multidimAllTrigger = event.target.closest("[data-multidim-all]");
+      if (multidimAllTrigger && this.root.contains(multidimAllTrigger)) {
+        event.preventDefault();
+        this._selectAllFailureMultidimValues(multidimAllTrigger.dataset.multidimAll || "");
+        return;
+      }
       const openTrigger = event.target.closest("[data-open-detail]");
       if (openTrigger && this.root.contains(openTrigger)) {
         event.preventDefault();
@@ -172,6 +198,24 @@ export class StatisticsView {
       if (tabTrigger && this.route.parent && this.root.contains(tabTrigger)) {
         event.preventDefault();
         this._showDetail(this.route.parent, tabTrigger.dataset.detailTab || "overview");
+      }
+    });
+    this.root.addEventListener("change", (event) => {
+      const dimensionInput = event.target.closest("[data-multidim-dimension]");
+      if (dimensionInput && this.root.contains(dimensionInput)) {
+        this._toggleFailureMultidimDimension(
+          dimensionInput.dataset.multidimDimension || "",
+          Boolean(dimensionInput.checked),
+        );
+        return;
+      }
+      const valueInput = event.target.closest("[data-multidim-value]");
+      if (valueInput && this.root.contains(valueInput)) {
+        this._toggleFailureMultidimValue(
+          valueInput.dataset.dimension || "",
+          valueInput.dataset.valueKey ?? "",
+          Boolean(valueInput.checked),
+        );
       }
     });
     this.root.addEventListener("keydown", (event) => {
@@ -190,6 +234,201 @@ export class StatisticsView {
       return;
     }
     this._showDetail(target, trigger.dataset.detailTab || "overview");
+  }
+
+  _failureMultidimFilterKey() {
+    const filters = this.filters || this._filters();
+    return JSON.stringify({
+      start: filters.start || "",
+      end: filters.end || "",
+      process_code: filters.process_code || "",
+      component_code: filters.component_code || "",
+      step_no: filters.step_no || "",
+      device_code: filters.device_code || "",
+      unit: filters.unit || this.unit,
+      station_no: filters.station_no ?? null,
+    });
+  }
+
+  _prepareFailureMultidimState() {
+    const state = this.failureMultidim;
+    if (state.dimensions === null) {
+      state.dimensions = [this._stationMode(this.stats) ? "station" : "device"];
+    }
+    const filterKey = this._failureMultidimFilterKey();
+    if (state.filterKey !== filterKey) {
+      state.filterKey = filterKey;
+      state.selectedValues = {};
+      state.data = null;
+      state.loading = false;
+      state.error = "";
+      state.requestKey = "";
+      state.requestId += 1;
+    }
+  }
+
+  _failureMultidimMetadata() {
+    const responseDimensions = new Map(
+      (this.failureMultidim.data?.dimensions || []).map((item) => [item.key, item]),
+    );
+    return MULTIDIM_DIMENSIONS.map((item) => ({
+      ...item,
+      values: responseDimensions.get(item.key)?.values || [],
+    }));
+  }
+
+  _failureMultidimResolvedPayload() {
+    const state = this.failureMultidim;
+    const dimensions = [...(state.dimensions || [])];
+    if (!dimensions.length) return { error: "请至少选择一个分析维度" };
+    const metadata = this._failureMultidimMetadata();
+    const values = {};
+    for (const dimension of dimensions) {
+      const selected = state.selectedValues[dimension];
+      if (!(selected instanceof Set)) continue;
+      if (!selected.size) {
+        const label = metadata.find((item) => item.key === dimension)?.label || dimension;
+        return { error: `请为“${label}”至少选择一个值` };
+      }
+      const optionKeys = (metadata.find((item) => item.key === dimension)?.values || [])
+        .map((item) => item.key);
+      const selectedKeys = optionKeys.length
+        ? optionKeys.filter((key) => selected.has(key))
+        : [...selected];
+      if (!selectedKeys.length) {
+        const label = metadata.find((item) => item.key === dimension)?.label || dimension;
+        return { error: `请为“${label}”重新选择有效值` };
+      }
+      values[dimension] = selectedKeys;
+    }
+    const filters = this.filters || this._filters();
+    return {
+      payload: {
+        start: filters.start || "",
+        end: filters.end || "",
+        process_code: filters.process_code || null,
+        component_code: filters.component_code || null,
+        step_no: filters.step_no || null,
+        device_code: filters.device_code || null,
+        unit: filters.unit || this.unit,
+        station_no: filters.station_no ?? null,
+        dimensions,
+        values,
+      },
+    };
+  }
+
+  _reconcileFailureMultidimSelections(data) {
+    const state = this.failureMultidim;
+    const optionKeysByDimension = new Map(
+      (data?.dimensions || []).map((item) => [item.key, (item.values || []).map((value) => value.key)]),
+    );
+    for (const dimension of state.dimensions || []) {
+      const selected = state.selectedValues[dimension];
+      if (!(selected instanceof Set)) continue;
+      const optionKeys = optionKeysByDimension.get(dimension) || [];
+      const validKeys = new Set(optionKeys.filter((key) => selected.has(key)));
+      if (!validKeys.size || validKeys.size === optionKeys.length) {
+        state.selectedValues[dimension] = null;
+      } else {
+        state.selectedValues[dimension] = validKeys;
+      }
+    }
+  }
+
+  _rerenderFailureMultidim() {
+    if (!this.loaded || this.route.parent !== "fail" || this.route.tab !== "multidim") return;
+    disposeChartsIn(this.elements.detail);
+    this._renderDetail("fail", "multidim", this.stats, { loadMultidim: false });
+    window.requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  }
+
+  async _ensureFailureMultidimLoaded() {
+    if (this.route.parent !== "fail" || this.route.tab !== "multidim") return;
+    const state = this.failureMultidim;
+    const resolved = this._failureMultidimResolvedPayload();
+    if (resolved.error) {
+      state.requestId += 1;
+      state.loading = false;
+      state.error = resolved.error;
+      state.requestKey = "";
+      state.data = null;
+      this._rerenderFailureMultidim();
+      return;
+    }
+    const requestKey = JSON.stringify(resolved.payload);
+    if (state.requestKey === requestKey && !state.error && (state.loading || state.data)) return;
+    state.requestKey = requestKey;
+    state.loading = true;
+    state.error = "";
+    const requestId = ++state.requestId;
+    this._rerenderFailureMultidim();
+    try {
+      const data = await api.post("/api/ui/dashboard/statistics/multidim", resolved.payload);
+      if (requestId !== state.requestId) return;
+      state.loading = false;
+      state.data = data || {};
+      state.error = "";
+      this._reconcileFailureMultidimSelections(state.data);
+      this._rerenderFailureMultidim();
+    } catch (error) {
+      if (requestId !== state.requestId) return;
+      state.loading = false;
+      state.data = null;
+      state.error = `读取多维分析失败：${error.message || error}`;
+      this._rerenderFailureMultidim();
+    }
+  }
+
+  _resetFailureMultidimRequest({ clearData = true } = {}) {
+    const state = this.failureMultidim;
+    state.requestId += 1;
+    state.requestKey = "";
+    state.loading = false;
+    state.error = "";
+    if (clearData) state.data = null;
+  }
+
+  _toggleFailureMultidimDimension(dimension, checked) {
+    if (!MULTIDIM_DIMENSIONS.some((item) => item.key === dimension)) return;
+    const state = this.failureMultidim;
+    const current = state.dimensions || [];
+    if (checked) {
+      if (current.includes(dimension)) return;
+      state.dimensions = [...current, dimension];
+      if (!Object.prototype.hasOwnProperty.call(state.selectedValues, dimension)) {
+        state.selectedValues[dimension] = null;
+      }
+    } else {
+      if (!current.includes(dimension)) return;
+      state.dimensions = current.filter((item) => item !== dimension);
+      delete state.selectedValues[dimension];
+    }
+    this._resetFailureMultidimRequest();
+    this._showDetail("fail", "multidim");
+  }
+
+  _toggleFailureMultidimValue(dimension, valueKey, checked) {
+    const state = this.failureMultidim;
+    if (!(state.dimensions || []).includes(dimension)) return;
+    const metadata = this._failureMultidimMetadata().find((item) => item.key === dimension);
+    const optionKeys = (metadata?.values || []).map((item) => item.key);
+    if (!optionKeys.includes(valueKey)) return;
+    let selected = state.selectedValues[dimension];
+    if (!(selected instanceof Set)) selected = new Set(optionKeys);
+    if (checked) selected.add(valueKey);
+    else selected.delete(valueKey);
+    state.selectedValues[dimension] = selected.size === optionKeys.length ? null : selected;
+    this._resetFailureMultidimRequest();
+    this._showDetail("fail", "multidim");
+  }
+
+  _selectAllFailureMultidimValues(dimension) {
+    const state = this.failureMultidim;
+    if (!(state.dimensions || []).includes(dimension)) return;
+    state.selectedValues[dimension] = null;
+    this._resetFailureMultidimRequest();
+    this._showDetail("fail", "multidim");
   }
 
   _markCustom() {
@@ -464,7 +703,8 @@ export class StatisticsView {
       <nav class="detail-tabs" role="tablist" aria-label="${escapeHtml(config.title)}页签">${tabs}</nav>`;
   }
 
-  _renderDetail(parent, tab, stats) {
+  _renderDetail(parent, tab, stats, { loadMultidim = true } = {}) {
+    if (parent === "fail" && tab === "multidim") this._prepareFailureMultidimState();
     const renderers = {
       "production:overview": () => this._renderProductionOverview(stats),
       "production:products": () => this._renderProductionProducts(stats),
@@ -476,8 +716,7 @@ export class StatisticsView {
       "pass:records": () => this._renderPassRecords(stats),
       "fail:overview": () => this._renderFailOverview(stats),
       "fail:reasons": () => this._renderFailReasons(stats),
-      "fail:units": () => this._renderFailUnits(stats),
-      "fail:products": () => this._renderFailProducts(stats),
+      "fail:multidim": () => this._renderFailMultidim(stats),
       "fail:records": () => this._renderFailRecords(stats),
     };
     const renderer = renderers[`${parent}:${tab}`] || renderers[`${parent}:overview`];
@@ -486,6 +725,9 @@ export class StatisticsView {
       <div id="detail-tab-panel" class="detail-tab-panel" role="tabpanel">${content}</div>`;
     this._renderDetailCharts(parent, tab, stats);
     this._renderDetailTable(parent, tab, stats);
+    if (loadMultidim && parent === "fail" && tab === "multidim") {
+      this._ensureFailureMultidimLoaded();
+    }
   }
 
   _stationMode(stats = this.stats) {
@@ -510,22 +752,9 @@ export class StatisticsView {
     return this._stationMode(stats) ? (stats.failure_by_station || []) : (stats.failure_by_device || []);
   }
 
-  _failureRowLabel(row, stationMode) {
-    if (stationMode) {
-      return row.station_label || `${row.device_code || ""} · 工位 ${Number(row.station_no || 0) + 1}`;
-    }
-    return row.device_code || "";
-  }
-
   _failureRecordLabel(row) {
     const device = row.device_name || row.device_code || "";
     return `${device} · 工位 ${Number(row.station_no || 0) + 1}`;
-  }
-
-  _unitKey(row, stationMode) {
-    return stationMode
-      ? `${row.device_code || ""}|${Number(row.station_no || 0)}`
-      : String(row.device_code || "");
   }
 
   _failureStepsTotal(stats) {
@@ -678,63 +907,89 @@ export class StatisticsView {
   }
 
   _renderFailReasons(stats) {
-    const stationMode = this._stationMode(stats);
     return `
       <div class="detail-chart-grid">
         ${chartPanel("不良原因数量排行", "按失败步骤计数 · TOP 8", "detail-chart-failures-bar")}
         ${chartPanel("不良原因占比", "按失败步骤计数 · 失败步骤分布", "detail-chart-failures-pie")}
       </div>
-      ${chartPanel(
-        stationMode ? "不同工位的不良数量" : "不同设备的不良数量",
-        stationMode ? "按工位统计失败最终报告" : "按设备统计失败最终报告",
-        "detail-chart-failures-device",
-        "chart-lg",
-      )}
-      <div class="detail-chart-grid">
-        ${chartPanel(
-          stationMode ? "不同工位的各不良原因占比" : "不同设备的各不良原因占比",
-          stationMode ? "各工位不良原因构成 · 按失败步骤计数" : "各设备不良原因构成 · 按失败步骤计数",
-          "detail-chart-failures-reason-share",
-        )}
-        ${chartPanel(
-          stationMode ? "各不良原因在各工位上的分布" : "各不良原因在各设备上的分布",
-          "按失败步骤次数",
-          "detail-chart-failures-reason-distribution",
-        )}
-      </div>
       ${detailTablePanel("不良原因统计", "按失败步骤计数 · 原因次数可大于不良总数")}`;
   }
 
-  _renderFailUnits(stats) {
-    const stationMode = this._stationMode(stats);
-    const unitText = stationMode ? "工位" : "设备";
-    return `
-      <div class="detail-chart-grid">
-        ${chartPanel(`各${unitText}不良数量排行`, "按失败最终报告从高到低", "detail-chart-fail-device")}
-        ${chartPanel(`各${unitText}不良数量占不良总数比率`, "占不良总数比例", "detail-chart-fail-pie")}
-      </div>
-      <div class="detail-chart-grid">
-        ${chartPanel(
-          stationMode ? "不同工位的各不良原因占比" : "不同设备的各不良原因占比",
-          stationMode ? "各工位不良原因构成 · 按失败步骤计数" : "各设备不良原因构成 · 按失败步骤计数",
-          "detail-chart-fail-unit-reason-share",
-        )}
-        ${chartPanel(
-          stationMode ? "各不良原因在各工位上的分布" : "各不良原因在各设备上的分布",
-          "按失败步骤次数",
-          "detail-chart-fail-unit-reason-distribution",
-        )}
-      </div>
-      ${detailTablePanel(`${unitText}不良统计`, "不良数、占不良总数比例与不良率")}`;
-  }
+  _renderFailMultidim(stats) {
+    const state = this.failureMultidim;
+    const selectedDimensions = state.dimensions || [];
+    const metadata = this._failureMultidimMetadata();
+    const dimensionControls = metadata.map((item) => {
+      const checked = selectedDimensions.includes(item.key);
+      return `
+        <label class="multidim-check">
+          <input type="checkbox" data-multidim-dimension="${escapeHtml(item.key)}" ${checked ? "checked" : ""}>
+          <span>${escapeHtml(item.label)}</span>
+        </label>`;
+    }).join("");
+    const valueGroups = selectedDimensions.map((dimension) => {
+      const item = metadata.find((entry) => entry.key === dimension);
+      if (!item) return "";
+      const selected = state.selectedValues[dimension];
+      const options = (item.values || []).map((value) => {
+        const checked = !(selected instanceof Set) || selected.has(value.key);
+        return `
+          <label class="multidim-value-option">
+            <input type="checkbox" data-multidim-value data-dimension="${escapeHtml(dimension)}" data-value-key="${escapeHtml(value.key)}" ${checked ? "checked" : ""}>
+            <span>${escapeHtml(value.label)}</span>
+          </label>`;
+      }).join("");
+      const emptyText = state.loading || !state.data ? "正在加载可选值..." : "暂无可选值";
+      return `
+        <fieldset class="multidim-value-group">
+          <legend>
+            <span>${escapeHtml(item.label)}值</span>
+            <button class="multidim-link-btn" type="button" data-multidim-all="${escapeHtml(dimension)}">全选</button>
+          </legend>
+          <div class="multidim-value-options">${options || `<span class="multidim-empty-values">${emptyText}</span>`}</div>
+        </fieldset>`;
+    }).join("");
 
-  _renderFailProducts(stats) {
+    let resultHtml = "";
+    if (state.error) {
+      resultHtml = `<section class="surface multidim-state multidim-state--error">${escapeHtml(state.error)}</section>`;
+    } else if (state.loading || !state.data) {
+      resultHtml = `<section class="surface multidim-state">正在加载多维分析...</section>`;
+    } else {
+      const data = state.data;
+      const groups = data.groups || [];
+      resultHtml = `
+        <div class="multidim-summary">
+          <span>实际组合 <strong>${formatInt(groups.length)}</strong> 个</span>
+          <span>失败最终报告 <strong>${formatInt(data.total_failure_reports)}</strong> 个</span>
+          <span>失败步骤 <strong>${formatInt(data.total_failure_steps)}</strong> 次</span>
+        </div>
+        <div class="detail-chart-grid">
+          ${chartPanel("各组合不良数量排行", "按失败最终报告数从高到低 · 图表最多 10 组 + 其他", "detail-chart-multidim-bar")}
+          ${chartPanel("各组合不良数量占不良总数比率", "按失败最终报告数统计", "detail-chart-multidim-pie")}
+        </div>
+        <div class="detail-chart-grid">
+          ${chartPanel("各组合的各不良原因占比", "100% 堆叠 · 按失败步骤计数", "detail-chart-multidim-reason-share")}
+          ${chartPanel("各不良原因在各组合上的分布", "按失败步骤次数", "detail-chart-multidim-reason-distribution")}
+        </div>
+        ${detailTablePanel("组合明细", `实际组合 ${formatInt(groups.length)} 个 · 表格保留全部组合`)}`;
+    }
+
     return `
-      <div class="detail-chart-grid">
-        ${chartPanel("各产品型号不良数量排行", "按失败最终报告从高到低", "detail-chart-fail-product")}
-        ${chartPanel("各产品型号不良数量占不良总数比率", "占不良总数比例", "detail-chart-fail-product-pie")}
-      </div>
-      ${detailTablePanel("产品型号不良统计", "不良数、占比与型号不良率")}`;
+      <section id="detail-multidim-controls" class="surface multidim-controls-panel">
+        <div class="section-heading">
+          <div>
+            <h3>分析维度</h3>
+            <p>选择维度用于分组，按勾选顺序拼接组合标签。</p>
+          </div>
+        </div>
+        <div class="multidim-dimension-options" role="group" aria-label="分析维度">${dimensionControls}</div>
+        <p class="multidim-hint">选择维度是分组；选择值是限制该维度参与组合的值，不会改变顶部全局筛选。每个维度默认全选全部值；同一维度多值为 OR，跨维度为 AND。</p>
+        <div class="multidim-value-controls">
+          ${valueGroups || '<p class="multidim-empty-values">请至少选择一个分析维度。</p>'}
+        </div>
+      </section>
+      ${resultHtml}`;
   }
 
   _renderFailRecords(stats) {
@@ -746,13 +1001,10 @@ export class StatisticsView {
     const detail = this.elements.detail;
     const isHourly = stats.trend_granularity === "hour";
     const stationMode = this._stationMode(stats);
-    const unitText = stationMode ? "工位" : "设备";
     const trendRows = isHourly ? (stats.hourly || []) : (stats.daily || []);
     const devices = this._deviceRows(stats);
     const products = this._productRows(stats);
-    const failureDevices = this._failureDeviceRows(stats);
     const deviceEmpty = stationMode ? "暂无工位产量数据" : "暂无设备产量数据";
-    const failEmpty = stationMode ? "暂无工位不良数据" : "暂无设备不良数据";
 
     if (parent === "production" && tab === "overview") {
       renderLineChart(
@@ -854,54 +1106,8 @@ export class StatisticsView {
         failures.map((row) => Number(row.count || 0)),
         "暂无不良原因数据",
       );
-      renderHorizontalBar(
-        detail.querySelector("#detail-chart-failures-device"),
-        failureDevices.map((row) => this._failureRowLabel(row, stationMode)),
-        failureDevices.map((row) => Number(row.fail_count || 0)),
-        "#fb923c",
-        unitText === "工位" ? "暂无工位不良数据" : "暂无设备不良数据",
-      );
-      this._renderFailureCrossCharts(
-        "#detail-chart-failures-reason-share",
-        "#detail-chart-failures-reason-distribution",
-        stats,
-      );
-    } else if (parent === "fail" && tab === "units") {
-      renderHorizontalBar(
-        detail.querySelector("#detail-chart-fail-device"),
-        failureDevices.map((row) => this._failureRowLabel(row, stationMode)),
-        failureDevices.map((row) => Number(row.fail_count || 0)),
-        "#dc2626",
-        failEmpty,
-      );
-      renderPieChart(
-        detail.querySelector("#detail-chart-fail-pie"),
-        failureDevices.map((row) => this._failureRowLabel(row, stationMode)),
-        failureDevices.map((row) => Number(row.fail_count || 0)),
-        failEmpty,
-      );
-      this._renderFailureCrossCharts(
-        "#detail-chart-fail-unit-reason-share",
-        "#detail-chart-fail-unit-reason-distribution",
-        stats,
-      );
-    } else if (parent === "fail" && tab === "products") {
-      const failedProducts = [...products].sort(
-        (a, b) => Number(b?.range?.fail_count || 0) - Number(a?.range?.fail_count || 0),
-      );
-      renderHorizontalBar(
-        detail.querySelector("#detail-chart-fail-product"),
-        failedProducts.map((row) => row.component_code || ""),
-        failedProducts.map((row) => Number(row?.range?.fail_count || 0)),
-        "#f87171",
-        "暂无产品不良数据",
-      );
-      renderPieChart(
-        detail.querySelector("#detail-chart-fail-product-pie"),
-        failedProducts.map((row) => row.component_code || ""),
-        failedProducts.map((row) => Number(row?.range?.fail_count || 0)),
-        "暂无产品不良数据",
-      );
+    } else if (parent === "fail" && tab === "multidim") {
+      this._renderFailureMultidimCharts();
     }
   }
 
@@ -941,77 +1147,108 @@ export class StatisticsView {
     );
   }
 
-  _failureCrossCharts(stats) {
-    const stationMode = this._stationMode(stats);
-    const failures = stats.failures || [];
-    const failureDevices = this._failureDeviceRows(stats);
-    const topReasons = failures.slice(0, 8).map((row) => String(row.reason || ""));
-    const topReasonSet = new Set(topReasons);
-    const hasOtherReason = failures.length > 8;
-    const reasonCategories = hasOtherReason && !topReasonSet.has("其他")
-      ? [...topReasons, "其他"]
-      : topReasons;
-    const unitRows = failureDevices.filter(
-      (row) => Number(row.fail_count || 0) > 0 && this._unitKey(row, stationMode),
-    );
-    const countsByUnit = new Map(
-      unitRows.map((row) => [this._unitKey(row, stationMode), new Map()]),
-    );
-    const reasonTotals = new Map(reasonCategories.map((reason) => [reason, 0]));
-    const reasonRows = stationMode
-      ? (stats.failure_reason_by_station || [])
-      : (stats.failure_reason_by_device || []);
-    for (const row of reasonRows) {
-      const key = this._unitKey(row, stationMode);
-      const unitCounts = countsByUnit.get(key);
-      if (!unitCounts) continue;
-      const rawReason = String(row.reason || "");
-      const reason = topReasonSet.has(rawReason) ? rawReason : (hasOtherReason ? "其他" : "");
-      if (!reason) continue;
-      const count = Number(row.count || 0);
-      if (count <= 0) continue;
-      unitCounts.set(reason, (unitCounts.get(reason) || 0) + count);
-      reasonTotals.set(reason, (reasonTotals.get(reason) || 0) + count);
+  _failureMultidimChartGroups(data) {
+    const groups = [...(data?.groups || [])];
+    if (groups.length <= 10) return groups;
+    const topGroups = groups.slice(0, 10);
+    const restGroups = groups.slice(10);
+    let failureReports = 0;
+    let failureSteps = 0;
+    const reasonCounts = {};
+    for (const group of restGroups) {
+      failureReports += Number(group.failure_reports || 0);
+      failureSteps += Number(group.failure_steps || 0);
+      for (const [reason, count] of Object.entries(group.reasons || {})) {
+        reasonCounts[reason] = (reasonCounts[reason] || 0) + Number(count || 0);
+      }
     }
-    const activeUnitRows = unitRows.filter((row) => {
-      const counts = countsByUnit.get(this._unitKey(row, stationMode));
-      return [...counts.values()].reduce((sum, value) => sum + value, 0) > 0;
-    });
-    const shareLabels = activeUnitRows.map((row) => this._failureRowLabel(row, stationMode));
-    const shareSeries = reasonCategories.map((reason) => ({
-      name: reason,
-      values: activeUnitRows.map((row) => {
-        const counts = countsByUnit.get(this._unitKey(row, stationMode));
-        const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
-        return total > 0 ? Math.round(((counts.get(reason) || 0) / total) * 1000) / 10 : 0;
-      }),
-    }));
-    const distributionReasons = reasonCategories.filter(
-      (reason) => Number(reasonTotals.get(reason) || 0) > 0,
-    );
-    const distributionSeries = activeUnitRows.map((row) => {
-      const counts = countsByUnit.get(this._unitKey(row, stationMode));
-      return {
-        name: this._failureRowLabel(row, stationMode),
-        values: distributionReasons.map((reason) => counts.get(reason) || 0),
-      };
-    });
-    return { shareLabels, shareSeries, distributionReasons, distributionSeries };
+    const otherGroup = {
+      key: "__other__",
+      label: "其他",
+      failure_reports: failureReports,
+      failure_steps: failureSteps,
+      reasons: Object.fromEntries(
+        Object.entries(reasonCounts).sort((left, right) => (
+          Number(right[1]) - Number(left[1]) || left[0].localeCompare(right[0], "zh-CN")
+        )),
+      ),
+    };
+    return [...topGroups, otherGroup];
   }
 
-  _renderFailureCrossCharts(shareSelector, distributionSelector, stats) {
-    const data = this._failureCrossCharts(stats);
-    renderStackedBarChart(
-      this.elements.detail.querySelector(shareSelector),
-      data.shareLabels,
-      data.shareSeries,
-      { emptyText: "暂无不良原因数据", percent: true },
+  _failureMultidimReasonModel(data) {
+    const reasons = (data?.reasons || []).map((row) => String(row.reason || "")).filter(Boolean);
+    const topReasons = reasons.slice(0, 8);
+    const topReasonSet = new Set(topReasons);
+    const hasOtherReason = reasons.length > 8;
+    const categories = hasOtherReason && !topReasonSet.has("其他")
+      ? [...topReasons, "其他"]
+      : topReasons;
+    return { categories, topReasonSet, hasOtherReason };
+  }
+
+  _failureMultidimReasonCount(group, reason, topReasonSet, hasOtherReason) {
+    const counts = group?.reasons || {};
+    if (reason === "其他" && hasOtherReason) {
+      return Object.entries(counts).reduce((sum, [name, count]) => {
+        if (!topReasonSet.has(name) || name === "其他") return sum + Number(count || 0);
+        return sum;
+      }, 0);
+    }
+    return Number(counts[reason] || 0);
+  }
+
+  _renderFailureMultidimCharts() {
+    const detail = this.elements.detail;
+    const data = this.failureMultidim.data;
+    if (!data) return;
+    const chartGroups = this._failureMultidimChartGroups(data);
+    const labels = chartGroups.map((group) => group.label || "");
+    const failureReports = chartGroups.map((group) => Number(group.failure_reports || 0));
+    renderHorizontalBar(
+      detail.querySelector("#detail-chart-multidim-bar"),
+      labels,
+      failureReports,
+      "#dc2626",
+      "暂无多维分析数据",
     );
+    renderPieChart(
+      detail.querySelector("#detail-chart-multidim-pie"),
+      labels,
+      failureReports,
+      "暂无多维分析数据",
+    );
+
+    const { categories, topReasonSet, hasOtherReason } = this._failureMultidimReasonModel(data);
+    const shareSeries = categories.map((reason) => ({
+      name: reason,
+      values: chartGroups.map((group) => {
+        const total = Object.values(group.reasons || {}).reduce(
+          (sum, count) => sum + Number(count || 0),
+          0,
+        );
+        const count = this._failureMultidimReasonCount(group, reason, topReasonSet, hasOtherReason);
+        return total > 0 ? Math.round(count / total * 1000) / 10 : 0;
+      }),
+    }));
     renderStackedBarChart(
-      this.elements.detail.querySelector(distributionSelector),
-      data.distributionReasons,
-      data.distributionSeries,
-      { emptyText: "暂无不良原因数据" },
+      detail.querySelector("#detail-chart-multidim-reason-share"),
+      labels,
+      shareSeries,
+      { emptyText: "暂无多维分析数据", percent: true },
+    );
+
+    const distributionSeries = chartGroups.map((group) => ({
+      name: group.label || "",
+      values: categories.map(
+        (reason) => this._failureMultidimReasonCount(group, reason, topReasonSet, hasOtherReason),
+      ),
+    }));
+    renderStackedBarChart(
+      detail.querySelector("#detail-chart-multidim-reason-distribution"),
+      categories,
+      distributionSeries,
+      { emptyText: "暂无多维分析数据" },
     );
   }
 
@@ -1032,7 +1269,6 @@ export class StatisticsView {
     const products = this._productRows(stats);
     const totalProduction = Number(metrics.production || 0);
     const totalPass = Number(metrics.pass_count || 0);
-    const totalFail = Number(metrics.fail_count || 0);
     const share = (value, total) => sharePercent(value, total);
     const countFormat = (value) => formatInt(value);
     const rateFormat = (value) => formatPercent(value, 2);
@@ -1129,53 +1365,27 @@ export class StatisticsView {
         })),
         filename: "不良原因统计",
       });
-    } else if (parent === "fail" && tab === "units") {
-      const allDevicesByKey = new Map(
-        devices.map((row) => [this._unitKey(row, stationMode), row]),
-      );
-      const rows = this._failureDeviceRows(stats).map((row) => {
-        const all = allDevicesByKey.get(this._unitKey(row, stationMode));
-        const production = Number(all?.range?.production || 0);
-        const failureCount = Number(row.fail_count || 0);
-        return {
-          unit_label: this._failureRowLabel(row, stationMode),
-          fail_count: failureCount,
-          fail_share: share(failureCount, totalFail),
-          production,
-          fail_rate: production > 0 ? failureCount / production * 100 : 0,
-        };
-      });
+    } else if (parent === "fail" && tab === "multidim") {
+      const data = this.failureMultidim.data;
+      if (!data) return;
+      const rows = (data.groups || []).map((group) => ({
+        label: group.label || "",
+        failure_reports: Number(group.failure_reports || 0),
+        failure_steps: Number(group.failure_steps || 0),
+        reason_summary: Object.entries(group.reasons || {})
+          .map(([reason, count]) => `${reason} ${formatInt(count)} 次`)
+          .join("；") || "--",
+      }));
       this._renderTable(container, {
         columns: [
-          { key: "unit_label", label: unitText },
-          { key: "fail_count", label: "不良数", format: countFormat },
-          { key: "fail_share", label: "占不良总数比例", format: (value) => formatPercent(value, 1) },
-          { key: "production", label: "生产数", format: countFormat },
-          { key: "fail_rate", label: "不良率", format: rateFormat },
+          { key: "label", label: "组合标签" },
+          { key: "failure_reports", label: "失败报告数", format: countFormat },
+          { key: "failure_steps", label: "失败步骤次数", format: countFormat },
+          { key: "reason_summary", label: "各不良原因次数" },
         ],
         rows,
-        filename: stationMode ? "工位不良统计" : "设备不良统计",
-      });
-    } else if (parent === "fail" && tab === "products") {
-      const failedProducts = [...products].sort(
-        (a, b) => Number(b?.range?.fail_count || 0) - Number(a?.range?.fail_count || 0),
-      );
-      this._renderTable(container, {
-        columns: [
-          { key: "component_code", label: "产品型号" },
-          { key: "fail_count", label: "不良数", format: countFormat },
-          { key: "fail_share", label: "占不良总数比例", format: (value) => formatPercent(value, 1) },
-          { key: "fail_rate", label: "不良率", format: rateFormat },
-          { key: "production", label: "生产数", format: countFormat },
-          { key: "pass_count", label: "合格数", format: countFormat },
-        ],
-        rows: failedProducts.map((row) => ({
-          component_code: row.component_code || "",
-          ...(row.range || {}),
-          fail_share: share(row?.range?.fail_count, totalFail),
-          fail_rate: failRate(row.range),
-        })),
-        filename: "产品型号不良统计",
+        filename: "不良多维分析",
+        emptyText: "暂无多维分析数据",
       });
     } else if (parent === "fail" && tab === "records") {
       const failureRows = stationMode

@@ -798,13 +798,11 @@ def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
     for chart_id in (
         "#detail-chart-production-pie",
         "#detail-chart-pass-pie",
-        "#detail-chart-fail-pie",
     ):
         assert chart_id in statistics_js
     for text in (
         "暂无工位产量数据",
         "暂无工位合格数据",
-        "暂无工位不良数据",
     ):
         assert text in statistics_js, text
 
@@ -843,8 +841,6 @@ def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
         "各工位每小时产量趋势",
         "按工位对比每小时产量",
         "暂无工位每小时产量数据",
-        "不同工位的不良数量",
-        "按工位统计失败最终报告",
         "涉及工位",
         "各设备每小时产量趋势",
         "按设备对比每小时产量",
@@ -860,27 +856,28 @@ def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
     assert "station_label" in charts_js
     assert "暂无设备产量数据" in charts_js
 
-    # 不良原因详情：设备/工位切换的占比与分布堆叠柱图。
+    # 不良原因页签只保留全局原因排行、占比和统计表；旧设备/工位交叉图已清理。
     assert "renderStackedBarChart" in statistics_js
     assert "export function renderStackedBarChart" in charts_js
     assert 'stack: "total"' in charts_js
     assert "percent: true" in statistics_js
-    assert "failure_reason_by_device" in statistics_js
-    assert "failure_reason_by_station" in statistics_js
-    for chart_id in (
+    for removed in (
+        "detail-chart-failures-device",
         "detail-chart-failures-reason-share",
         "detail-chart-failures-reason-distribution",
         "detail-chart-fail-unit-reason-share",
         "detail-chart-fail-unit-reason-distribution",
+        "failure_reason_by_device",
+        "failure_reason_by_station",
     ):
-        assert chart_id in statistics_js
+        assert removed not in statistics_js, removed
     for text in (
         "不同设备的各不良原因占比",
         "不同工位的各不良原因占比",
         "各不良原因在各设备上的分布",
         "各不良原因在各工位上的分布",
     ):
-        assert text in statistics_js, text
+        assert text not in statistics_js, text
 
 
 def test_statistics_information_architecture_parent_details_and_tabs(client):
@@ -966,7 +963,7 @@ def test_statistics_information_architecture_parent_details_and_tabs(client):
   },''' in statistics_js
     assert '''fail: {
     title: "不良数量详情",
-    tabs: ["overview", "reasons", "units", "products", "records"],
+    tabs: ["overview", "reasons", "multidim", "records"],
   },''' in statistics_js
     for text in (
         "返回生产总览",
@@ -978,6 +975,7 @@ def test_statistics_information_architecture_parent_details_and_tabs(client):
         "按设备",
         "按工位",
         "按不良原因",
+        "多维分析",
         "生产明细",
         "合格明细",
         "不良记录",
@@ -1011,15 +1009,71 @@ def test_statistics_information_architecture_parent_details_and_tabs(client):
     assert "生产明细" in statistics_js
     assert "合格明细" in statistics_js
 
-    # 不良详情同时呈现失败最终报告数与失败步骤次数，交叉图数据入口保留。
+    # 不良详情总览口径不变；旧按设备/工位、按产品型号两个页签及死代码已移除。
     assert 'label: "不良总数"' in statistics_js
     assert 'label: "失败步骤次数"' in statistics_js
     assert "stats.failures || []" in statistics_js
     assert "_failureStepsTotal(stats)" in statistics_js
-    assert "failure_reason_by_device" in statistics_js
-    assert "failure_reason_by_station" in statistics_js
     assert "按失败步骤计数，单条不良报告可能有多个失败步骤" in statistics_js
     assert "detail-note" in statistics_js
     assert ".detail-note" in css
-    assert "detail-chart-fail-product-pie" in statistics_js
+    for removed in (
+        '"fail:units"',
+        '"fail:products"',
+        "_renderFailUnits",
+        "_renderFailProducts",
+        "detail-chart-fail-device",
+        "detail-chart-fail-pie",
+        "detail-chart-fail-product",
+        "detail-chart-fail-product-pie",
+    ):
+        assert removed not in statistics_js, removed
     assert "detail-chart-pass-product-pie" in statistics_js
+
+    # 多维分析页：六维选择、维度值过滤、四个图表、全量组合表和 CSV。
+    for dimension in (
+        '"component"',
+        '"device"',
+        '"station"',
+        '"fixture"',
+        '"fixture_unit"',
+        '"program"',
+    ):
+        assert dimension in statistics_js
+    for text in (
+        "组件/产品型号",
+        "治具测试单元",
+        "分析维度",
+        "选择维度是分组；选择值是限制该维度参与组合的值，不会改变顶部全局筛选",
+        "同一维度多值为 OR，跨维度为 AND",
+    ):
+        assert text in statistics_js, text
+    assert 'this._stationMode(this.stats) ? "station" : "device"' in statistics_js
+    assert "data-multidim-dimension" in statistics_js
+    assert "data-multidim-value" in statistics_js
+    assert "data-multidim-all" in statistics_js
+    assert "api.post(\"/api/ui/dashboard/statistics/multidim\"" in statistics_js
+    assert "requestId !== state.requestId" in statistics_js
+    for chart_id in (
+        "detail-chart-multidim-bar",
+        "detail-chart-multidim-pie",
+        "detail-chart-multidim-reason-share",
+        "detail-chart-multidim-reason-distribution",
+    ):
+        assert chart_id in statistics_js
+    assert "各组合不良数量排行" in statistics_js
+    assert "各组合不良数量占不良总数比率" in statistics_js
+    assert "各组合的各不良原因占比" in statistics_js
+    assert "各不良原因在各组合上的分布" in statistics_js
+    assert "_failureMultidimChartGroups(data)" in statistics_js
+    assert "groups.slice(0, 10)" in statistics_js
+    assert 'label: "其他"' in statistics_js
+    assert "const rows = (data.groups || []).map((group) => ({" in statistics_js
+    assert 'label: "组合标签"' in statistics_js
+    assert 'label: "失败报告数"' in statistics_js
+    assert 'label: "失败步骤次数"' in statistics_js
+    assert 'filename: "不良多维分析"' in statistics_js
+    assert "downloadCsv" in client.get("/ui/shared/data-table.js").text
+    assert "max-height: 156px" in css
+    assert ".multidim-controls-panel" in css
+    assert ".multidim-state--error" in css

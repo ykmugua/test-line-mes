@@ -219,6 +219,22 @@ class FixtureTestUnitUsageLimitIn(BaseModel):
     max_usage_count: int | None = Field(default=None, ge=1)
 
 
+class DashboardFailureMultidimIn(BaseModel):
+    """统计页不良多维分析请求。"""
+    model_config = ConfigDict(extra="forbid")
+
+    start: str | None = None
+    end: str | None = None
+    process_code: str | None = None
+    component_code: str | None = None
+    step_no: str | None = None
+    device_code: str | None = None
+    unit: str = "device"
+    station_no: int | None = None
+    dimensions: list[str] = Field(default_factory=list)
+    values: dict[str, list[str]] = Field(default_factory=dict)
+
+
 class DashboardSettingsIn(BaseModel):
     """看板阈值配置。"""
     heartbeat_timeout_seconds: int = Field(ge=1)

@@ -9,7 +9,7 @@ from fastapi import APIRouter
 from ...websocket.dashboard import dashboard_events
 from ....services import dashboard as services
 from ....services.feature_modules import require_enabled as require_feature
-from ...schemas import DashboardSettingsIn, StationEnabledIn
+from ...schemas import DashboardFailureMultidimIn, DashboardSettingsIn, StationEnabledIn
 
 router = APIRouter(tags=["dashboard"])
 
@@ -65,6 +65,13 @@ def ui_dashboard_statistics(
         unit=unit,
         station_no=station_no,
     )
+
+
+@router.post("/api/ui/dashboard/statistics/multidim")
+def ui_dashboard_statistics_multidim(payload: DashboardFailureMultidimIn) -> dict:
+    """读取统计页不良多维分析数据。"""
+    require_feature("test_report")
+    return services.dashboard_failure_multidim(**payload.model_dump())
 
 
 @router.get("/api/ui/dashboard/statistics/options")

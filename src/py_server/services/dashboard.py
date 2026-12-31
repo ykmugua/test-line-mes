@@ -821,6 +821,37 @@ def dashboard_statistics(
         raise ValidationError(str(exc)) from exc
 
 
+def dashboard_failure_multidim(
+    *,
+    start: str | None = None,
+    end: str | None = None,
+    process_code: str | None = None,
+    component_code: str | None = None,
+    step_no: str | None = None,
+    device_code: str | None = None,
+    unit: str = "device",
+    station_no: int | None = None,
+    dimensions: list[str] | None = None,
+    values: dict[str, list[str]] | None = None,
+) -> dict:
+    """读取统计页不良多维分析数据。"""
+    try:
+        return dashboard_statistics_repo.failure_multidim_snapshot(
+            start=start,
+            end=end,
+            process_code=(process_code or "").strip() or None,
+            component_code=(component_code or "").strip() or None,
+            step_no=(step_no or "").strip() or None,
+            device_code=(device_code or "").strip() or None,
+            unit=(unit or "device").strip() or "device",
+            station_no=station_no,
+            dimensions=dimensions,
+            values=values,
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
 def dashboard_statistics_options() -> dict:
     """读取统计页下拉筛选选项。"""
     return dashboard_statistics_repo.statistics_options()

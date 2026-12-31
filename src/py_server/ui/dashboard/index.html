@@ -161,43 +161,37 @@
               <div id="stats-kpis" class="stats-kpi-grid stats-kpi-grid--3"></div>
 
               <div class="stats-composition-grid">
-                <section class="surface chart-panel composition-panel" aria-labelledby="stats-production-composition-title">
-                  <div class="section-heading composition-panel__heading">
+                <section class="surface chart-panel stats-composition-card" aria-labelledby="stats-production-composition-title">
+                  <div class="section-heading">
                     <div>
                       <h3 id="stats-production-composition-title">生产构成 · 总生产数</h3>
-                      <p>按最终报告产量拆分</p>
                     </div>
-                    <div class="composition-switch" role="group" aria-label="生产构成拆分方式">
-                      <button class="composition-switch__btn active" type="button" data-composition-mode="products" aria-pressed="true">按产品型号</button>
-                      <button id="stats-composition-unit-toggle" class="composition-switch__btn" type="button" data-composition-mode="units" aria-pressed="false">按设备</button>
-                    </div>
+                    <button class="btn small" type="button" data-open-detail="production" data-detail-tab="units">查看详情</button>
                   </div>
-                  <div class="composition-view" data-composition-panel="products">
-                    <div class="composition-view__heading">
-                      <div><h4>产品型号产量占比</h4><p>产品型号拆分 · 按最终报告产量</p></div>
-                      <button class="btn small" type="button" data-open-detail="production" data-detail-tab="products">查看详情</button>
-                    </div>
-                    <div id="chart-product-pie" class="chart chart-sm"></div>
-                  </div>
-                  <div class="composition-view" data-composition-panel="units" hidden>
-                    <div class="composition-view__heading">
-                      <div><h4 id="stats-device-ranking-title">设备产量排行</h4><p id="stats-device-ranking-subtitle">按最终报告产量统计</p></div>
-                      <button class="btn small" type="button" data-open-detail="production" data-detail-tab="units">查看详情</button>
+                  <div class="stats-composition-card__body">
+                    <div class="stats-composition-card__heading">
+                      <div>
+                        <h4 id="stats-device-ranking-title">设备产量排行</h4>
+                        <p id="stats-device-ranking-subtitle">按设备最终报告产量统计</p>
+                      </div>
                     </div>
                     <div id="chart-device-bar" class="chart chart-sm"></div>
                   </div>
                 </section>
-                <section class="surface chart-panel composition-panel" aria-labelledby="stats-failure-composition-title">
-                  <div class="section-heading composition-panel__heading">
+                <section class="surface chart-panel stats-composition-card" aria-labelledby="stats-failure-composition-title">
+                  <div class="section-heading">
                     <div>
                       <h3 id="stats-failure-composition-title">不良构成 · 失败步骤</h3>
                       <p>按失败步骤计数，单条不良报告可能有多个失败步骤</p>
                     </div>
                     <button class="btn small" type="button" data-open-detail="fail" data-detail-tab="reasons">查看详情</button>
                   </div>
-                  <div class="composition-view">
-                    <div class="composition-view__heading">
-                      <div><h4>不良原因统计</h4><p>按失败步骤计数 · TOP 8</p></div>
+                  <div class="stats-composition-card__body">
+                    <div class="stats-composition-card__heading">
+                      <div>
+                        <h4>不良原因统计</h4>
+                        <p>按失败步骤计数 · TOP 8</p>
+                      </div>
                     </div>
                     <div id="chart-failure-bar" class="chart chart-sm"></div>
                   </div>

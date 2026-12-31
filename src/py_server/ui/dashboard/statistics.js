@@ -336,9 +336,29 @@ export class StatisticsView {
     const metrics = stats.range_metrics || {};
     const stationMode = this._stationMode(stats);
     this.elements.kpis.innerHTML = `
-      <div class="kpi-card is-clickable" data-open-detail="production" role="button" tabindex="0"><span class="kpi-card__label">总生产数</span><strong class="kpi-card__value">${formatInt(metrics.production)}</strong><span class="kpi-card__hint">区间内最终测试报告 · 查看详情</span></div>
-      <div class="kpi-card is-clickable" data-open-detail="pass" role="button" tabindex="0"><span class="kpi-card__label">合格数量</span><strong class="kpi-card__value text-success">${formatInt(metrics.pass_count)}</strong><span class="kpi-card__hint">合格率 ${escapeHtml(yieldRateText(metrics))} · 通过最终报告 · 查看详情</span></div>
-      <div class="kpi-card is-clickable" data-open-detail="fail" role="button" tabindex="0"><span class="kpi-card__label">不良数量</span><strong class="kpi-card__value text-danger">${formatInt(metrics.fail_count)}</strong><span class="kpi-card__hint">不合格率 ${escapeHtml(failRateText(metrics))} · 失败最终报告 · 查看详情</span></div>`;
+      <div class="kpi-card is-clickable" data-open-detail="production" role="button" tabindex="0">
+        <span class="kpi-card__label">总生产数</span>
+        <strong class="kpi-card__value">${formatInt(metrics.production)}</strong>
+        <span class="kpi-card__hint">区间内最终测试报告 · 查看详情</span>
+      </div>
+      <div class="kpi-card is-clickable" data-open-detail="pass" role="button" tabindex="0">
+        <span class="kpi-card__label">合格数量</span>
+        <strong class="kpi-card__value text-success">${formatInt(metrics.pass_count)}</strong>
+        <span class="kpi-card__rate">
+          <span class="kpi-card__rate-label">合格率</span>
+          <strong class="text-success">${escapeHtml(yieldRateText(metrics))}</strong>
+        </span>
+        <span class="kpi-card__hint">通过最终报告 · 查看详情</span>
+      </div>
+      <div class="kpi-card is-clickable" data-open-detail="fail" role="button" tabindex="0">
+        <span class="kpi-card__label">不良数量</span>
+        <strong class="kpi-card__value text-danger">${formatInt(metrics.fail_count)}</strong>
+        <span class="kpi-card__rate">
+          <span class="kpi-card__rate-label">不合格率</span>
+          <strong class="text-danger">${escapeHtml(failRateText(metrics))}</strong>
+        </span>
+        <span class="kpi-card__hint">失败最终报告 · 查看详情</span>
+      </div>`;
     if (this.elements.deviceRankingTitle) {
       this.elements.deviceRankingTitle.textContent = stationMode ? "工位产量排行" : "设备产量排行";
     }

@@ -131,8 +131,9 @@ export function renderStepChart(element, steps = []) {
 }
 
 export function renderPieChart(element, labels, values, emptyText = "暂无数据") {
-  const total = values.reduce((sum, value) => sum + Number(value || 0), 0);
-  if (!labels.length || total <= 0) return setOption(element, emptyOption(emptyText));
+  const items = positiveChartItems(labels, values);
+  const total = items.reduce((sum, item) => sum + item.value, 0);
+  if (!items.length || total <= 0) return setOption(element, emptyOption(emptyText));
   return setOption(element, {
     color: ["#2563eb", "#16a34a", "#f59e0b", "#8b5cf6", "#06b6d4", "#ef4444", "#64748b"],
     tooltip: { trigger: "item", formatter: "{b}<br/>产量：{c}<br/>占比：{d}%" },
@@ -144,13 +145,20 @@ export function renderPieChart(element, labels, values, emptyText = "暂无数�
       avoidLabelOverlap: true,
       itemStyle: { borderColor: "#fff", borderWidth: 2, borderRadius: 4 },
       label: { color: "#475569", fontSize: 11, formatter: "{b}\n{d}%" },
-      data: labels.map((label, index) => ({ name: label, value: Number(values[index] || 0) })),
+      data: items.map((item) => ({ name: item.label, value: item.value })),
     }],
   });
 }
 
+function positiveChartItems(labels, values) {
+  return labels
+    .map((label, index) => ({ label, value: Number(values[index] || 0) }))
+    .filter((item) => item.value > 0);
+}
+
 export function renderHorizontalBar(element, labels, values, color, emptyText) {
-  if (!labels.length) return setOption(element, emptyOption(emptyText));
+  const items = positiveChartItems(labels, values);
+  if (!items.length) return setOption(element, emptyOption(emptyText));
   return setOption(element, {
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: "{b}<br/>数量：{c}" },
     grid: { left: 110, right: 24, top: 12, bottom: 16 },
@@ -162,14 +170,14 @@ export function renderHorizontalBar(element, labels, values, color, emptyText) {
     yAxis: {
       type: "category",
       inverse: true,
-      data: labels,
+      data: items.map((item) => item.label),
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: "#475569", fontSize: 11, width: 96, overflow: "truncate" },
     },
     series: [{
       type: "bar",
-      data: values,
+      data: items.map((item) => item.value),
       barMaxWidth: 20,
       itemStyle: { color, borderRadius: [0, 5, 5, 0] },
       label: { show: true, position: "right", color: "#475569", fontSize: 11 },

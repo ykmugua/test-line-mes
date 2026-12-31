@@ -748,20 +748,41 @@ def test_statistics_page_uses_minute_range_and_hourly_trend_controls(client):
 
 
 def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
-    """统计页 KPI 合并、详情三列占比饼图与设备级/工位级切换静态断言。"""
+    """统计页 KPI 比率行、0 值过滤、三列总览卡与头部统计维度切换静态断言。"""
     html = client.get("/ui/dashboard/").text
     statistics_js = client.get("/ui/dashboard/statistics.js").text
     charts_js = client.get("/ui/dashboard/charts.js").text
     css = client.get("/ui/dashboard/dashboard.css").text
 
-    # 总览：去掉第 4 张合格率卡，合格/不良卡 hint 内嵌 1 位小数比率，零产量显示 --。
+    # 总览：去掉第 4 张合格率卡，合格/不良率独立成行，hint 只保留说明，零产量显示 --。
     assert "target_yield" not in statistics_js
     assert "目标 ${formatPercent(target)}" not in statistics_js
     assert "function yieldRateText(metrics)" in statistics_js
     assert "function failRateText(metrics)" in statistics_js
     assert 'if (!Number(metrics?.production || 0)) return "--";' in statistics_js
-    assert "合格率 ${escapeHtml(yieldRateText(metrics))} · 通过最终报告 · 查看详情" in statistics_js
-    assert "不合格率 ${escapeHtml(failRateText(metrics))} · 失败最终报告 · 查看详情" in statistics_js
+    assert "合格率 ${escapeHtml(yieldRateText(metrics))} ·" not in statistics_js
+    assert "不合格率 ${escapeHtml(failRateText(metrics))} ·" not in statistics_js
+    assert 'class="kpi-card__rate"' in statistics_js
+    assert 'class="kpi-card__rate-label">合格率</span>' in statistics_js
+    assert 'class="kpi-card__rate-label">不合格率</span>' in statistics_js
+    assert '<strong class="text-success">${escapeHtml(yieldRateText(metrics))}</strong>' in statistics_js
+    assert '<strong class="text-danger">${escapeHtml(failRateText(metrics))}</strong>' in statistics_js
+    assert '<span class="kpi-card__hint">通过最终报告 · 查看详情</span>' in statistics_js
+    assert '<span class="kpi-card__hint">失败最终报告 · 查看详情</span>' in statistics_js
+    assert ".kpi-card__rate" in css
+    assert ".kpi-card__rate strong" in css
+
+    # 饼图与横向柱状图过滤 0 值项；时间趋势图不套用该过滤。
+    assert "function positiveChartItems(labels, values)" in charts_js
+    assert "value: Number(values[index] || 0)" in charts_js
+    assert ".filter((item) => item.value > 0)" in charts_js
+    assert charts_js.count("const items = positiveChartItems(labels, values);") == 2
+    assert "function renderLineChart" in charts_js and "positiveChartItems" in charts_js.split("function renderLineChart")[0]
+
+    # 总览 KPI 三列，详情页仍沿用 .stats-kpi-grid 的四列布局。
+    assert 'id="stats-kpis" class="stats-kpi-grid stats-kpi-grid--3"' in html
+    assert ".stats-kpi-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }" in css
+    assert css.index(".stats-kpi-grid--3") < css.index("@media (max-width: 1100px)")
 
     # 三个数量详情页使用 3 列 grid 并新增设备/工位占比饼图，其它详情页保持 2 列。
     assert statistics_js.count("detail-chart-grid detail-chart-grid--3") == 3
@@ -785,15 +806,26 @@ def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
     ):
         assert text in statistics_js, text
 
-    # 工具栏设备级/工位级切换控件。
+    # 统计页头部统计维度切换控件（设备/工位短标签）。
     assert 'id="stats-unit-switch"' in html
+    assert "统计维度" in html
     assert 'data-stats-unit="device"' in html
     assert 'data-stats-unit="station"' in html
-    assert "设备级" in html and "工位级" in html
+    assert "设备级" not in html and "工位级" not in html
+    assert 'data-stats-unit="device" aria-pressed="true">设备</button>' in html
+    assert 'data-stats-unit="station" aria-pressed="false">工位</button>' in html
+    head_html = html[html.index('<div class="statistics-head">'):html.index('<div class="stats-toolbar surface">')]
+    toolbar_html = html[html.index('<div class="stats-toolbar surface">'):html.index('<div id="stats-overview">')]
+    assert 'class="statistics-head__actions"' in head_html
+    assert 'id="stats-unit-switch"' in head_html
+    assert "统计维度" in head_html
+    assert head_html.index("统计维度") < head_html.index('id="stats-unit-switch"')
+    assert 'id="stats-unit-switch"' not in toolbar_html
     assert 'id="stats-device-select-label"' in html
     assert 'id="stats-device-ranking-title"' in html
     assert 'id="stats-device-ranking-subtitle"' in html
     assert ".unit-switch" in css
+    assert ".statistics-head__actions" in css
     assert ".unit-switch__btn.active" in css
     assert "data-stats-unit" in statistics_js
     assert "options.stations" in statistics_js

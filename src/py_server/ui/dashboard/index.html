@@ -119,7 +119,14 @@
                 <h2>生产总览</h2>
                 <p id="stats-meta">选择时间范围与筛选条件后查询</p>
               </div>
-              <button id="stats-refresh" class="btn" type="button">刷新数据</button>
+              <div class="statistics-head__actions">
+                <span class="unit-switch__caption">统计维度</span>
+                <div id="stats-unit-switch" class="unit-switch" role="group" aria-label="统计单位">
+                  <button class="unit-switch__btn active" type="button" data-stats-unit="device" aria-pressed="true">设备</button>
+                  <button class="unit-switch__btn" type="button" data-stats-unit="station" aria-pressed="false">工位</button>
+                </div>
+                <button id="stats-refresh" class="btn" type="button">刷新数据</button>
+              </div>
             </div>
 
             <div class="stats-toolbar surface">
@@ -145,17 +152,13 @@
               <label class="field-label">工序
                 <select id="stats-step"></select>
               </label>
-              <div id="stats-unit-switch" class="unit-switch" role="group" aria-label="统计单位">
-                <button class="unit-switch__btn active" type="button" data-stats-unit="device" aria-pressed="true">设备级</button>
-                <button class="unit-switch__btn" type="button" data-stats-unit="station" aria-pressed="false">工位级</button>
-              </div>
               <label class="field-label"><span id="stats-device-select-label">设备</span>
                 <select id="stats-device"></select>
               </label>
             </div>
 
             <div id="stats-overview">
-              <div id="stats-kpis" class="stats-kpi-grid"></div>
+              <div id="stats-kpis" class="stats-kpi-grid stats-kpi-grid--3"></div>
 
               <div class="stats-chart-grid">
                 <section class="surface chart-panel">

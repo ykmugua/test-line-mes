@@ -133,3 +133,7 @@
 - 组件可用工艺由有效组件程序绑定反推，且绑定查询要求程序/版本启用；因此停用已绑定程序或版本后，`checkin.product_route` 会先因“工艺不可用或未启用”失败，未必执行到 `checkin.program.enabled`。验证进站程序启用模块时需单独关闭 `checkin.product_route`，不能依赖正常可用工艺上下文。
 - 进站五个基础模块不能把上游缺失一概当作本组失败：`device_station` 只在工序配置存在时检查工位治具分配，否则关闭 `product_route` 后会因无上下文误报设备工位失败；`fixture`/`tray` 同样仅在对应分配或工序配置可取得时执行其局部规则。
 - 旧 `checkin.flow_route` 覆盖行必须保留并按相同作用域复制到五个基础 key；迁移必须逐 key `NOT EXISTS` 判断，目标配置已存在时不得覆盖，重复调用返回新增数 0。
+
+## 59. 2026-12-31 统计页联调注意
+- E: 主仓库当前 uvicorn 进程不自动重载后端 Python；新增或修改统计后端字段/路由后，需要执行 `scripts/stop.ps1` + `scripts/start.ps1` 重启 8000，否则旧进程会返回缺少新字段的响应（例如多维分析字段或 failure_reason_by_*）。前端静态文件刷新即可加载。
+- Windows EF 仓库 `core.autocrlf=true` 时，后端读取静态 JS 文本为 CRLF；测试中对多行 JS 源码做精确断言前需先 `.replace("\r\n", "\n")`，否则在子工作树（LF）通过但主仓库（CRLF）失败。

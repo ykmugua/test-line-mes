@@ -92,3 +92,11 @@
 - `GET /api/workpiece/context` 读取 `flow_active_components` 当前在制视图；`barcode` 与 `traycode` 缺省或传 `/` 表示不检查该参数，显式空字符串/全空白返回 HTTP 200 + `code="400"` 并提示改传 `/`；两者均不检查返回 HTTP 200 + `code="400"`，message 为 `barcode 与 traycode 至少需要传一个有效参数`；`flow` 关闭为 HTTP 200 + `code="403"`。
 - 只传 `barcode` 或只传 `traycode` 时按对应有效参数查在制；两者都有效时以 `barcode` 为主，条码无在制返回 `404`，有在制则比较该行 `traycode` 与请求 `traycode`（无载具按 `/`），不一致返回 `409`，message 为 `工件 {barcode} 当前绑定载具 {在制行traycode}，与请求载具 {traycode} 不一致`。
 - 仅按载具查询时，同一载具多行在制的 `componentcode`/`process_code`/`current_step` 任一不一致返回 `409`。按 `barcode`、`barcode+traycode` 或 `traycode` 查到在制后，绑定载具时 `barcodes` 返回同载具全部当前在制条码并按 `tray_slot` 数字升序、条码升序排列（空/非数字仓位排后），无载具时返回 `[该条码]`；同盘一致性 `409` 仅用于仅按 `traycode` 查询，`barcode` 路径不校验。`stepon` 固定为字符串业务编号，接口只读且不触发 dashboard notify。
+
+## POST `/api/ui/dashboard/statistics/multidim`（2026-12-31）
+- 请求为 JSON：`start`/`end`（分钟精度）、可选的 `process_code`/`component_code`/`step_no`/`device_code`/`unit`/`station_no` 全局过滤、`dimensions` 列表、`values`（维度 key → 允许值 key 列表）。至少一个分析维度，维度不可重复，不能传未选维度的值筛选；非法维度/值/区间返回 HTTP 400（业务校验错误沿用项目错误处理），Pydantic 结构错误为 422。
+- 维度 key：`component`（component_code）、`device`（device_code）、`station`（device_code + station_no，稳定键形如 `DEVICE|0`，界面显示 1 基工位）、`fixture`（fixture_code）、`fixture_unit`（fixture_code + fixture_unit_no，界面显示 1 基单元）、`program`（program_code + program_version）。空串和 `/` 归一化为未记录；程序键为 `code|version`，缺失回退可读标签。
+- 分析口径：最终报告按 barcode 取最新、时间左闭右闭到分钟；只分析失败最终报告；失败原因沿用 `_fail_steps` 的失败步骤计数（无步骤归“未记录失败步骤”），每个失败步骤计一次，`failure_reports` 按失败最终报告计数，`failure_steps` 可大于报告数。全局过滤与门控与现有统计接口一致，接口只读。
+- 响应包含 `filters`、`active_dimensions`、`dimensions`（六维及可选值）、`groups`（key/values/labels/label/failure_reports/failure_steps/reasons）、`reasons`（全局原因计数）、`total_failure_reports`、`total_failure_steps`。组合按 failure_steps 降序、failure_reports 降序、标签升序；图表由前端取 TOP 10 + 其他，表格保留全量。
+- 组合标签去重：选 station 时省略重复的 device 展示项，选 fixture_unit 时省略重复的 fixture 展示项；独立 labels 字典仍保留各维原始标签。
+- 旧 `GET /api/ui/dashboard/statistics` 的 `failure_reason_by_device` / `failure_reason_by_station` 字段继续保留兼容，前端不良多维分析不再使用旧设备/工位交叉图。

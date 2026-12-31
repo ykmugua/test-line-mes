@@ -387,3 +387,11 @@
 - 新增 `src/py_server/backup.py`（`python -m py_server.backup`）：SQLite 在线备份 API 生成一致快照；日级 `data/backups/mes-YYYYMMDD-HHmmss.db` 滚动保留 30 天（`MES_BACKUP_KEEP_DAYS`）；月级 `data/backups/monthly/YYYY-MM/`（`mes.db` + `programs/` + `db_to_csv_template/`）当月首次备份时创建、永久保留；`PRAGMA quick_check`；日志 `logs/<date>/backup.log`；失败非 0 退出；`MES_BACKUP_DIR` 可配。
 - 脚本：`scripts/backup.ps1`（薄封装，无定时）、`scripts/backup-task.ps1`（`-Action install|enable|disable|remove|status`，`-At` 默认 02:00，`StartWhenAvailable`）；文档 `docs/guides/BACKUP.md`；测试 `tests/test_backup.py`。每日 02:00 计划任务需要手动执行 `scripts/backup-task.ps1 -Action install` 才生效。
 - 统计页改版（475652a + 6e29780）：总览 KPI 去掉“合格率/目标 98%”卡；合格/不良数量卡加独立醒目“合格率/不合格率”行（19px，与备注分离；产量 0 显示 `--`）；总览 KPI 3 列铺满（`stats-kpi-grid--3`，详情页仍 4 列）；总生产/合格/不良三个详情页图表行改 3 列（`detail-chart-grid--3`）并新增“各设备(工位)占…比率”饼图；`renderPieChart`/`renderHorizontalBar` 过滤值 ≤ 0 的项（折线图保留 0 点）；新增工位级/设备级切换（页头右侧“统计维度”，短标签 设备/工位）：`GET /api/ui/dashboard/statistics` 增加 `unit=device|station`、`station_no`，响应新增 `stations`/`failure_by_station`/`station_production_rows`、`failure_records[].station_no`，`/statistics/options` 新增 `stations`；新增 `tests/test_dashboard_statistics_units.py`、更新 `tests/test_web_dashboard.py`；全量 404 passed。
+
+## 2026-12-31 统计页信息架构与不良多维分析
+- 统计页总览收敛为 3 张 KPI 与 2 个构成分组：生产构成仅保留跟随全局设备/工位维度的产量排行柱图；不良构成展示按失败步骤计数的 TOP 8 原因。
+- 详情收敛为 3 个父页：总生产数、合格数量、不良数量，均使用内置子页签；生产/合格明细为设备或工位 × 产品型号聚合表，不良详情保留失败记录并明确区分不良最终报告数与失败步骤次数。
+- 不良数量详情页签最终为 总览 / 按不良原因 / 多维分析 / 不良记录；按不良原因只保留全局原因排行、占比和表格；原按设备/工位与按产品型号页签合并为多维分析。
+- 多维分析新增 `POST /api/ui/dashboard/statistics/multidim`：支持组件/产品型号、设备、工位、治具、治具测试单元、程序六维任意组合；同维多值 OR、跨维 AND；程序按 `program_code + program_version`，工位按设备+工位、治具单元按治具+单元唯一标识；缺失值按未记录分组；只展示实际组合，图表 TOP 10 + 其他、表格保留全量。
+- 验证：E: 环境全量 pytest 411 passed、7 warnings（38.19s）；8000 服务已重启并验证多维接口、按不良原因旧图移除、多维四图、设备/工位切换保留维度、390px 无横向溢出。
+- 相关提交：2fbb838（多维分析重构）、e082c7d（合入）；此前统计信息架构 aba6e9c/d210670、总览生产构成简化 b0bb789/b22ed37。

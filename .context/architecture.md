@@ -97,3 +97,8 @@ src/py_server/
 
 ## 测试报告幂等键（当前口径）
 - 上传防重键 `test_records.test_no = barcode|devicecode|testexecutetime`，不含耗时/工位/程序字段；旧数据不回填。详见 [ADR-0036](../docs/adr/0036-test-record-idempotency-key.md)（替代 ADR-0005）。
+
+## 8. 统计页当前结构（2026-12-31）
+- 统计详情分为总生产数、合格数量、不良数量三个父详情页；不良数量详情内置 `总览 / 按不良原因 / 多维分析 / 不良记录` 子页签。总览只保留 3 张结果 KPI 与生产构成、不良构成两个分组，生产构成按当前设备/工位维度展示排行柱图。
+- 不良多维分析由 `POST /api/ui/dashboard/statistics/multidim` 提供六维任意组合分组，前端负责同维 OR/跨维 AND 条件编辑、维度值多选、图表 TOP 10 + 其他归并与全量表格/CSV；统计口径统一以最终报告去重和失败步骤计数为准。
+- 相关接口行为见 `.context/api_notes.md`，页面结构详见 `docs/guides/CODEBASE_GUIDE.md` 5.8。

@@ -883,7 +883,7 @@ def test_statistics_kpi_cards_detail_pies_and_unit_switch(client):
 def test_statistics_information_architecture_parent_details_and_tabs(client):
     """总览构成分组、三个父详情页、子页签与统一入口映射。"""
     html = client.get("/ui/dashboard/").text
-    statistics_js = client.get("/ui/dashboard/statistics.js").text
+    statistics_js = client.get("/ui/dashboard/statistics.js").text.replace("\r\n", "\n").replace("\r", "\n")
     css = client.get("/ui/dashboard/dashboard.css").text
 
     # 总览只有 3 张 KPI 和 2 个构成分组，生产拆分在面板内切换。

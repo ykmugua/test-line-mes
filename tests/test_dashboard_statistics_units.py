@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import text
 
 from py_server.repositories.base import with_conn
@@ -36,6 +38,37 @@ def _seed_record(
 
 def _range_params(**extra) -> dict:
     return {"start": "2026-12-29T09:00", "end": "2026-12-29T11:00", **extra}
+
+
+def _seed_failure_record(
+    client,
+    barcode: str,
+    *,
+    device_code: str,
+    station_no: int,
+    steps: list[str],
+    product: str,
+) -> None:
+    _seed_record(
+        client,
+        barcode,
+        device_code=device_code,
+        station_no=station_no,
+        result="FAIL",
+        product=product,
+    )
+    with with_conn() as conn:
+        conn.execute(
+            text(
+                "UPDATE test_records SET fail_test_steps = :steps, fail_count = :count "
+                "WHERE barcode = :barcode"
+            ),
+            {
+                "steps": json.dumps(steps, ensure_ascii=False),
+                "count": len(steps),
+                "barcode": barcode,
+            },
+        )
 
 
 def _seed_station_records(client) -> None:
@@ -156,6 +189,130 @@ def test_dashboard_statistics_station_filter_and_device_ignores_station(client, 
         ("TEST-01", 1),
     }
     assert {row["barcode"] for row in device_body["failure_records"]} == {"ST-010-B", "ST-011-B"}
+
+
+def test_dashboard_statistics_failure_reason_cross_aggregations(client, seeded_master):
+    """失败步骤按原因 × 设备/工位交叉计数，并沿用区间与工位过滤。"""
+    _seed_failure_record(
+        client,
+        "CROSS-01",
+        device_code="TEST-01",
+        station_no=0,
+        steps=["电压异常", "温度异常"],
+        product="P-1001",
+    )
+    _seed_failure_record(
+        client,
+        "CROSS-02",
+        device_code="TEST-01",
+        station_no=1,
+        steps=["电压异常"],
+        product="P-1002",
+    )
+    _seed_failure_record(
+        client,
+        "CROSS-03",
+        device_code="TEST-02",
+        station_no=0,
+        steps=[],
+        product="P-1001",
+    )
+    _seed_record(
+        client,
+        "CROSS-04",
+        device_code="TEST-02",
+        station_no=0,
+        result="PASS",
+        product="P-1001",
+    )
+
+    response = client.get("/api/ui/dashboard/statistics", params=_range_params())
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert [
+        (row["device_code"], row["device_name"], row["reason"], row["count"])
+        for row in body["failure_reason_by_device"]
+    ] == [
+        ("TEST-01", "上电测试机", "电压异常", 2),
+        ("TEST-01", "上电测试机", "温度异常", 1),
+        ("TEST-02", "功能测试机", "未记录失败步骤", 1),
+    ]
+    assert [
+        (
+            row["device_code"],
+            row["device_name"],
+            row["station_no"],
+            row["station_label"],
+            row["reason"],
+            row["count"],
+        )
+        for row in body["failure_reason_by_station"]
+    ] == [
+        ("TEST-01", "上电测试机", 0, "上电测试机 · 工位 1", "温度异常", 1),
+        ("TEST-01", "上电测试机", 0, "上电测试机 · 工位 1", "电压异常", 1),
+        ("TEST-01", "上电测试机", 1, "上电测试机 · 工位 2", "电压异常", 1),
+        ("TEST-02", "功能测试机", 0, "功能测试机 · 工位 1", "未记录失败步骤", 1),
+    ]
+
+    # 原有失败字段口径保持不变：记录与设备计数不按失败步骤数放大。
+    assert body["failures"] == [
+        {"reason": "电压异常", "count": 2},
+        {"reason": "未记录失败步骤", "count": 1},
+        {"reason": "温度异常", "count": 1},
+    ]
+    assert [
+        (row["device_code"], row["fail_count"])
+        for row in body["failure_by_device"]
+    ] == [("TEST-01", 2), ("TEST-02", 1)]
+    assert [
+        (row["device_code"], row["station_no"], row["fail_count"])
+        for row in body["failure_by_station"]
+    ] == [("TEST-01", 0, 1), ("TEST-01", 1, 1), ("TEST-02", 0, 1)]
+    records_by_barcode = {row["barcode"]: row for row in body["failure_records"]}
+    assert set(records_by_barcode) == {"CROSS-01", "CROSS-02", "CROSS-03"}
+    assert records_by_barcode["CROSS-01"]["test_item"] == "电压异常、温度异常"
+    assert records_by_barcode["CROSS-01"]["device_name"] == "上电测试机"
+    assert records_by_barcode["CROSS-03"]["test_item"] == "未记录失败步骤"
+
+    filtered = client.get(
+        "/api/ui/dashboard/statistics",
+        params=_range_params(unit="station", device_code="TEST-01", station_no=1),
+    )
+    assert filtered.status_code == 200, filtered.text
+    filtered_body = filtered.json()
+    assert filtered_body["failure_reason_by_device"] == [
+        {
+            "device_code": "TEST-01",
+            "device_name": "上电测试机",
+            "reason": "电压异常",
+            "count": 1,
+        }
+    ]
+    assert filtered_body["failure_reason_by_station"] == [
+        {
+            "device_code": "TEST-01",
+            "device_name": "上电测试机",
+            "station_no": 1,
+            "station_label": "上电测试机 · 工位 2",
+            "reason": "电压异常",
+            "count": 1,
+        }
+    ]
+    assert filtered_body["failures"] == [{"reason": "电压异常", "count": 1}]
+    assert {
+        (row["device_code"], row["station_no"])
+        for row in filtered_body["failure_by_station"]
+    } == {("TEST-01", 1)}
+    assert {row["barcode"] for row in filtered_body["failure_records"]} == {"CROSS-02"}
+
+    empty = client.get(
+        "/api/ui/dashboard/statistics",
+        params={"start": "2026-12-30T09:00", "end": "2026-12-30T11:00"},
+    )
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["failure_reason_by_device"] == []
+    assert empty.json()["failure_reason_by_station"] == []
 
 
 def test_dashboard_statistics_unit_and_station_validation(client, seeded_master):

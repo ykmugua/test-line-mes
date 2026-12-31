@@ -380,3 +380,10 @@
 - 参数缺省或传 `/` = 不检查该参数；显式空字符串/全空白 → 400；两者都不检查 → 400。
 - `barcodes` 返回：在制有载具时返回该载具全部在制条码（按 `tray_slot` 排序→条码）；无载具返回 `[该条码]`。
 - 相关提交：35ee134、740b182、7be0c88、9c56d9f；全量 390 passed。
+
+## 2026-12-31 数据库自动备份 + 统计页改版
+
+### SQLite 定期备份（e5fd6c0）
+- 新增 `src/py_server/backup.py`（`python -m py_server.backup`）：SQLite 在线备份 API 生成一致快照；日级 `data/backups/mes-YYYYMMDD-HHmmss.db` 滚动保留 30 天（`MES_BACKUP_KEEP_DAYS`）；月级 `data/backups/monthly/YYYY-MM/`（`mes.db` + `programs/` + `db_to_csv_template/`）当月首次备份时创建、永久保留；`PRAGMA quick_check`；日志 `logs/<date>/backup.log`；失败非 0 退出；`MES_BACKUP_DIR` 可配。
+- 脚本：`scripts/backup.ps1`（薄封装，无定时）、`scripts/backup-task.ps1`（`-Action install|enable|disable|remove|status`，`-At` 默认 02:00，`StartWhenAvailable`）；文档 `docs/guides/BACKUP.md`；测试 `tests/test_backup.py`。每日 02:00 计划任务需要手动执行 `scripts/backup-task.ps1 -Action install` 才生效。
+- 统计页改版（475652a + 6e29780）：总览 KPI 去掉“合格率/目标 98%”卡；合格/不良数量卡加独立醒目“合格率/不合格率”行（19px，与备注分离；产量 0 显示 `--`）；总览 KPI 3 列铺满（`stats-kpi-grid--3`，详情页仍 4 列）；总生产/合格/不良三个详情页图表行改 3 列（`detail-chart-grid--3`）并新增“各设备(工位)占…比率”饼图；`renderPieChart`/`renderHorizontalBar` 过滤值 ≤ 0 的项（折线图保留 0 点）；新增工位级/设备级切换（页头右侧“统计维度”，短标签 设备/工位）：`GET /api/ui/dashboard/statistics` 增加 `unit=device|station`、`station_no`，响应新增 `stations`/`failure_by_station`/`station_production_rows`、`failure_records[].station_no`，`/statistics/options` 新增 `stations`；新增 `tests/test_dashboard_statistics_units.py`、更新 `tests/test_web_dashboard.py`；全量 404 passed。
